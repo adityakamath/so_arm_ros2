@@ -61,12 +61,13 @@ class TestMoveItStackSo100(MoveItBasics, unittest.TestCase):
 @launch_testing.post_shutdown_test()
 class TestMoveGroupShutdown(unittest.TestCase):
 
-    def test_move_group_exits_cleanly(self, proc_info):
+    def test_move_group_exits_cleanly(self, proc_info, proc_output):
         processes = [p for p in proc_info.processes()
                      if p.process_details['name'].startswith('move_group-')]
         self.assertEqual(len(processes), 1)
         code = proc_info[processes[0]].returncode
-        issue = known_moveit_shutdown_issue(code)
+        output = b''.join(e.text for e in proc_output[processes[0]]).decode(errors='replace')
+        issue = known_moveit_shutdown_issue(code, output)
         if issue:
             self.skipTest(issue)
         self.assertIn(code, (0, -signal.SIGINT))

@@ -14,7 +14,8 @@ import signal
 import unittest
 
 from _moveit_support import (
-    description, joint_positions, move_to, named_states, require_moveit, SETTLED_TOLERANCE,
+    description, joint_positions, known_moveit_shutdown_issue, move_to, named_states,
+    require_moveit, SETTLED_TOLERANCE,
 )
 import launch_testing
 import pytest
@@ -78,7 +79,11 @@ class TestNamespacedMoveItStack(unittest.TestCase):
             self.assertIsNotNone(match, 'move_group PID was not reported by its launch')
             os.kill(int(match.group(1)), signal.SIGTERM)
         proc_info.assertWaitForShutdown(moveit_process, timeout=20.0)
-        self.assertEqual(proc_info[moveit_process].returncode, 0)
+        output = b''.join(event.text for event in proc_output[moveit_process]).decode(
+            errors='replace')
+        code = proc_info[moveit_process].returncode
+        if not known_moveit_shutdown_issue(code, output):
+            self.assertEqual(code, 0)
         expected = {
             'so_arm_controller': 'active', 'arm_trajectory_controller': 'inactive',
             'gripper_controller': 'inactive', 'forward_position_controller': 'inactive',

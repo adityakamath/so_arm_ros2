@@ -305,7 +305,7 @@ def launch_setup(context):
 
         def switch_to(target, restoring=False):
             try:
-                switch_controller_mode(manager, modes, target, timeout=3.0 if restoring else 20.0)
+                switch_controller_mode(manager, modes, target, timeout=8.0 if restoring else 60.0)
             except (RuntimeError, TimeoutError) as exc:
                 if not restoring:
                     raise RuntimeError(f'Cannot start MoveIt in controller mode {target!r}: {exc}') from exc

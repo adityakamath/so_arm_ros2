@@ -6,8 +6,8 @@ the same action MoveIt's RViz panel uses. They need MoveIt installed and are ski
 """
 
 import os
+import re
 import signal
-import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -52,14 +52,14 @@ def require_moveit(*extra_packages):
             pytest.skip(f'{package} is not installed', allow_module_level=True)
 
 
-def known_moveit_shutdown_issue(returncode):
-    """Identify the observed vendor-stack failure, without excusing other abnormal exits."""
-    if returncode != -signal.SIGSEGV or sys.platform != 'darwin' \
-            or os.environ.get('RMW_IMPLEMENTATION') != 'rmw_zenoh_cpp':
-        return None
-    package = get_package_share_directory('moveit_ros_move_group') + '/package.xml'
-    if ET.parse(package).getroot().findtext('version') == '2.14.3':
-        return 'MoveIt 2.14.3/macOS/Zenoh: known callback cleanup SIGSEGV; see README limitations'
+def known_moveit_shutdown_issue(returncode, output=''):
+    """The upstream MoveIt teardown crash: move_group segfaults while deleting MoveItCpp (seen on
+    macOS and on Linux, Jazzy 2.12 and Kilted 2.14, with and without a namespace). Recognised from
+    its own output - the crash comes after the 'Deleting MoveItCpp' log line - so a crash anywhere
+    else, or any other abnormal exit, is still reported."""
+    segfault = returncode == -signal.SIGSEGV or re.search(r'move_group-\d+\]: process has died.*exit code -11', output)
+    if segfault and 'Deleting MoveItCpp' in output:
+        return 'MoveIt teardown SIGSEGV while deleting MoveItCpp (upstream); see README limitations'
     return None
 
 

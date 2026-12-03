@@ -99,7 +99,7 @@ Look for `PLANNING_BENCHMARK` in the output: planning and execution times, joint
 - The arm has five joints, so a pose goal is only reachable if its orientation matches what the arm can do at that position; unreachable poses fail to plan. Joint goals and named states are always available through the MotionPlanning panel.
 - Position-only goals (no orientation constraint) are unreliable with the default `pick_ik` settings. In `config/kinematics_pick_ik.yaml`, set `rotation_scale: 0.0` and `orientation_threshold: 3.2` for position-only targets; full-pose goals then stop honouring orientation.
 - Servo is currently usable for joint jogging. Cartesian twist and pose commands can halt with a singularity warning on this arm.
-- On the tested MoveIt 2.14.3/macOS/`rmw_zenoh_cpp` stack, `move_group` can crash during shutdown after a successful motion. The SO100 process-exit test reports the observed platform/version/exit-code combination as a known skip.
+- `move_group` can segfault while shutting down (in `MoveItCpp`'s destructor, an upstream MoveIt teardown bug), on macOS and Linux. It happens after the motion is finished, so planning and execution are unaffected, but the process exits with code -11. The SO100 process-exit test reports it as a known skip, and the namespaced shutdown test still checks that the teleop controllers are restored.
 - The tested Servo version may wait for a joint-state change before starting with a stationary mock arm. A command to `/forward_position_controller/commands` can provide that change in mock tests.
 - On macOS RViz does not play the planned-path animation, with or without a namespace; planning and execution still work.
 - MuJoCo and `use_sim_time` execution with MoveIt and Servo have not been verified.
