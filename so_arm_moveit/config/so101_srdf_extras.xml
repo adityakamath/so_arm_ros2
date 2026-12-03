@@ -1,10 +1,9 @@
-  <!-- Inserted into so_arm_control/config/so101.srdf (the generated one, which owns the
-       'manipulator' group and every disable_collisions pair) by move_group.launch.py. -->
+  <!-- Inserted by move_group.launch.py into the SRDF it generates from the URDF (collision_srdf),
+       which owns the 'manipulator' group and the checker's disable_collisions pairs. -->
   <group name="gripper">
     <joint name="gripper_joint" />
   </group>
 
-  <!-- shoulder_lift upper limit is 1.74533, so rest sits just inside it. -->
   <group_state name="zero" group="manipulator">
     <joint name="shoulder_pan_joint" value="0" />
     <joint name="shoulder_lift_joint" value="0" />
@@ -12,11 +11,23 @@
     <joint name="wrist_flex_joint" value="0" />
     <joint name="wrist_roll_joint" value="0" />
   </group_state>
+  <!-- Folded rest pose. The values are COMMANDED, not where the arm settles: the elbow overshoots
+       a command by about 0.018 rad, so -1.55 lands near -1.57, where the collision model has
+       1.65 mm of clearance. At the -1.588 it settles at for a -1.57 command, lower_arm_link and
+       shoulder_link touch and MoveIt refuses to plan from there. -->
   <group_state name="rest" group="manipulator">
     <joint name="shoulder_pan_joint" value="0" />
-    <joint name="shoulder_lift_joint" value="1.74" />
-    <joint name="elbow_flex_joint" value="-1.57" />
-    <joint name="wrist_flex_joint" value="-1.0" />
+    <joint name="shoulder_lift_joint" value="1.72" />
+    <joint name="elbow_flex_joint" value="-1.55" />
+    <joint name="wrist_flex_joint" value="-0.99" />
+    <joint name="wrist_roll_joint" value="0" />
+  </group_state>
+  <!-- Arm raised and forward, clear of the table; a starting pose for reach/pick moves. -->
+  <group_state name="ready" group="manipulator">
+    <joint name="shoulder_pan_joint" value="0" />
+    <joint name="shoulder_lift_joint" value="0.5" />
+    <joint name="elbow_flex_joint" value="0.5" />
+    <joint name="wrist_flex_joint" value="0.5" />
     <joint name="wrist_roll_joint" value="0" />
   </group_state>
   <!-- open is mid-range (-1.4 of [-1.745, 0.1745]); closed is the range's upper end (0.1745). -->

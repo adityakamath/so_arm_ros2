@@ -16,13 +16,15 @@ import unittest
 from _moveit_support import description, require_moveit
 from _servo_cases import ServoCases
 import pytest
+import launch_testing
 
 require_moveit('moveit_servo')
 
 
 @pytest.mark.launch_test
-def generate_test_description():
-    return description(servo=True, wrist_camera_urdf='false')
+@launch_testing.parametrize('model,namespace', [('so100', ''), ('so101', ''), ('so101', 'leader')])
+def generate_test_description(model, namespace):
+    return description(servo=True, wrist_camera_urdf='false', model=model, namespace=namespace)
 
 
 class TestServoStack(ServoCases, unittest.TestCase):

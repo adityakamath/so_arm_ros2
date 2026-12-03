@@ -3,17 +3,19 @@
 publish_period: 0.02  # [s]; matches the controller manager's 50 Hz
 max_expected_latency: 0.1
 command_in_type: speed_units  # m/s and rad/s; "unitless" is -1..1 like a joystick
+incoming_command_timeout: 0.1  # [s]; discard stale commands and stop after input disappears
 scale:
   linear: 0.1  # [m/s] max, Cartesian commands only
   rotational: 0.4  # [rad/s] max, Cartesian commands only
-  joint: 0.3  # [rad/s] max
+  joint: 0.3  # Scale for unitless joint inputs; speed_units joint jogs specify rad/s directly.
 command_out_type: std_msgs/Float64MultiArray
 publish_joint_positions: true
 publish_joint_velocities: false
 publish_joint_accelerations: false
 use_smoothing: true
 smoothing_filter_plugin_name: "online_signal_smoothing::AccelerationLimitedPlugin"
-is_primary_planning_scene_monitor: true
+is_primary_planning_scene_monitor: false
+monitored_planning_scene_topic: monitored_planning_scene
 check_octomap_collisions: false
 move_group_name: manipulator
 # Only joint jog (~/delta_joint_cmds) works on this 5-DOF arm. Servo's Cartesian twist and pose

@@ -7,14 +7,28 @@ request_adapters:
   - default_planning_request_adapters/CheckStartStateCollision
 response_adapters:
   - default_planning_response_adapters/AddTimeOptimalParameterization
+  # Jerk-limits the time-optimal path (max_jerk in joint_limits.yaml) to spare the gearboxes.
+  - default_planning_response_adapters/AddRuckigTrajectorySmoothing
   - default_planning_response_adapters/ValidateSolution
   - default_planning_response_adapters/DisplayMotionPath
+
+# Spacing of the time-parameterized waypoints (AddTimeOptimalParameterization; default 0.1 s). At
+# the default a half-second move is only ~6 waypoints, which RViz's Planned Path plays back as a
+# jump instead of a path; 0.02 s matches the 50 Hz controller.
+totg:
+  resample_dt: 0.02
 
 manipulator:
   default_planner_config: RRTConnectkConfigDefault
   planner_configs:
     - RRTConnectkConfigDefault
     - RRTstarkConfigDefault
+    - BiTRRTkConfigDefault
+    - PRMstarkConfigDefault
+  # Finer collision-check resolution than the 1% default, and a projection for the planners
+  # that need one; the arm is small, so thin links are easy to tunnel through.
+  longest_valid_segment_fraction: 0.005
+  projection_evaluator: joints(shoulder_pan_joint,shoulder_lift_joint)
 gripper:
   default_planner_config: RRTConnectkConfigDefault
   planner_configs:
@@ -28,3 +42,8 @@ planner_configs:
     type: geometric::RRTstar
     range: 0.0
     goal_bias: 0.05
+  BiTRRTkConfigDefault:
+    type: geometric::BiTRRT
+    range: 0.0
+  PRMstarkConfigDefault:
+    type: geometric::PRMstar

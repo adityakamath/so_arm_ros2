@@ -39,6 +39,7 @@ def generate_launch_description():
     wrist_camera = LaunchConfiguration('wrist_camera')
     wrist_camera_urdf = LaunchConfiguration('wrist_camera_urdf')
     servo = LaunchConfiguration('servo')
+    kinematics_solver = LaunchConfiguration('kinematics_solver')
     rviz = LaunchConfiguration('rviz')
 
     pkg_bringup = FindPackageShare('so_arm_bringup')
@@ -108,6 +109,10 @@ def generate_launch_description():
             ),
         ),
         DeclareLaunchArgument(
+            'kinematics_solver', default_value='pick_ik', choices=['pick_ik', 'kdl'],
+            description='IK solver for MoveIt pose goals; kdl is the fallback to pick_ik.',
+        ),
+        DeclareLaunchArgument(
             'rviz', default_value='true', description='Start RViz with the MotionPlanning panel.',
         ),
     ]
@@ -143,6 +148,7 @@ def generate_launch_description():
             'use_sim_time': use_sim_time,
             'wrist_camera_urdf': wrist_camera_urdf,
             'servo': servo,
+            'kinematics_solver': kinematics_solver,
             'rviz': rviz,
             'switch_controllers': 'false',
         }.items(),

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 launch_testing integration test for so_arm_moveit's move_group.launch.py next to a running
-control stack (mock STS hardware, the default camera-equipped so101 model):
+control stack (mock STS hardware, so101 with the wrist camera; test_moveit_no_camera_launch.py covers it without):
 
 - the launch file switches the control stack into `moveit` controller mode by itself
 - a joint-space goal is planned by OMPL and executed through arm_trajectory_controller
-- the SRDF's named states (zero, rest, and the gripper's open/closed) all plan and execute -
+- the SRDF's named states (zero, rest, ready, and the gripper's open/closed) plan and execute -
   `rest` is the folded pose, the one most likely to trip self-collision checking
 
 Talks to /move_action, the action MoveIt's RViz panel uses. Skipped without MoveIt installed.
@@ -13,20 +13,16 @@ Talks to /move_action, the action MoveIt's RViz panel uses. Skipped without Move
 
 import unittest
 
+from _moveit_cases import MOVEIT_MODE, MoveItBasics
 from _moveit_support import (
-    description, joint_positions, JOINT_GOAL, move_to, named_states, require_moveit,
-    SETTLED_TOLERANCE,
+    benchmark_planning, description, interrupted_execution, mock_planning_samples,
+    planning_with_obstacle, planning_only_and_rejected_goals, pose_goal_is_planned_and_executed, require_moveit, stalled_execution,
+    reachable_ik_round_trip, unavailable_execution_controller,
 )
 import pytest
-from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node
+from so_arm_control.so_arm_utils.launch_test_support import controller_states
 
 require_moveit()
-
-SUCCESS = 1
-MOVEIT_MODE = {
-    'arm_trajectory_controller': 'active', 'gripper_controller': 'active',
-    'so_arm_controller': 'inactive', 'forward_position_controller': 'inactive',
-}
 
 
 @pytest.mark.launch_test
@@ -34,37 +30,52 @@ def generate_test_description():
     return description()
 
 
-class TestMoveItStack(unittest.TestCase):
+class TestMoveItStack(MoveItBasics, unittest.TestCase):
+    NODE_NAME = 'test_moveit'
+    REQUIRED_STATES = {'zero', 'rest', 'ready', 'open', 'closed'}
+    # Leave the zero start pose, visit rest, then unfold and exercise the gripper.
+    VISIT = ('ready', 'rest', 'zero', 'rest', 'ready', 'rest', 'closed', 'open')
 
-    @classmethod
-    def setUpClass(cls):
-        cls._node = make_node('test_moveit')
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._node.destroy_node()
-
-    def test_launch_switches_the_stack_into_moveit_mode(self):
-        states = controller_states(self._node, MOVEIT_MODE, timeout=90.0)
-        for name, state in MOVEIT_MODE.items():
-            self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
-
-    def test_joint_goal_is_planned_and_executed(self):
+    def test_plan_only_and_invalid_goals_do_not_move_the_arm(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)
-        self.assertEqual(move_to(self._node, 'manipulator', JOINT_GOAL), SUCCESS)
-        now = joint_positions(self._node, settle=2.5)
-        for joint, target in JOINT_GOAL.items():
-            self.assertAlmostEqual(now[joint], target, delta=SETTLED_TOLERANCE, msg=joint)
+        planning_only_and_rejected_goals(self._node, 'so101')
 
-    def test_named_states_plan_and_execute(self):
+    def test_pose_goal_is_planned_and_executed(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)
-        states = named_states()
-        self.assertTrue({'zero', 'rest', 'open', 'closed'} <= set(states), states.keys())
-        # From the start pose (all zeros) into the folded pose and back, then the gripper.
-        for name in ('rest', 'zero', 'closed', 'open'):
-            group, joints = states[name]
-            self.assertEqual(move_to(self._node, group, joints), SUCCESS, f'state {name!r}')
-            now = joint_positions(self._node, settle=2.5)
-            for joint, target in joints.items():
-                self.assertAlmostEqual(
-                    now[joint], target, delta=SETTLED_TOLERANCE, msg=f'{name}: {joint}')
+        pose_goal_is_planned_and_executed(self._node)
+
+    def test_reachable_and_unreachable_ik(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        reachable_ik_round_trip(self._node)
+
+    def test_planning_benchmark(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        benchmark_planning(self._node)
+
+    def test_repeated_scaled_planning(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        mock_planning_samples(self._node)
+
+    def test_repeated_planning_with_obstacle(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        planning_with_obstacle(self._node)
+
+    def test_unavailable_controller_rejects_execution_and_recovers(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        unavailable_execution_controller(self._node)
+
+    def test_stalled_execution_reports_control_failure(self):
+        from moveit_msgs.msg import MoveItErrorCodes
+
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        for delta in (0.4, 0.12):
+            self.assertEqual(stalled_execution(self._node, delta=delta),
+                             MoveItErrorCodes.CONTROL_FAILED, f'stalled move of {delta} rad')
+
+    def test_cancel_during_execution_stops_the_arm(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        interrupted_execution(self._node)
+
+    def test_emergency_stop_during_execution_aborts_the_move(self):
+        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
+        interrupted_execution(self._node, emergency_stop=True)

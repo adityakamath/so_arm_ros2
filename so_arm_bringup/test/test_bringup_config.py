@@ -126,7 +126,7 @@ class TestMoveitLaunchArgs:
     EXPECTED_ARGS = [
         'model', 'serial_port', 'use_mock', 'use_sim_time', 'ros2_control_hardware_type',
         'mujoco_headless', 'frame_prefix', 'namespace', 'wrist_camera', 'wrist_camera_urdf',
-        'servo', 'rviz',
+        'servo', 'rviz', 'kinematics_solver',
     ]
 
     def test_expected_args_declared(self):
