@@ -1,4 +1,4 @@
-name: CI
+name: CI debug (shutdown segfault)
 
 on:
   push:
@@ -108,86 +108,30 @@ jobs:
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           colcon build --packages-select so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco sts_hardware_interface
 
-      - name: gtest (so_arm_control sag_compensator)
-        # The C++ chainable controller. Only this test is registered with colcon test: the
-        # Python tests below run one file per pytest invocation (numpy ABI), not as one process.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          colcon test --packages-select so_arm_control
-          colcon test-result --verbose
-
-      - name: pytest (so_arm_control)
-        # One pytest invocation PER FILE, not one for the whole directory: pinocchio
-        # (kinematics.py, most of the suite) and python-fcl (self_collision_checker.py) need
-        # incompatible numpy ABIs and can't both be imported in the same process, and which
-        # ROS message package a given test file imports first (e.g. sensor_msgs pulling in
-        # numpy before a pinocchio-dependent file gets a chance) is enough on its own to
-        # trigger the same conflict even between files that don't touch fcl at all - see
-        # so_arm_control/test/conftest.py's note. Every file passes on its own; only a
-        # combined run is unreliable.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_control/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
-            echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_bringup)
-        # Same numpy ABI conflict class as so_arm_control's step - one pytest invocation PER
-        # FILE, so cv2 (test_opencv_camera_node.py) can't contaminate the others. See conftest.py.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_bringup/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
-            echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_description)
-        # No pinocchio/fcl here, so unlike so_arm_control this is a single ordinary pytest run.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_description/test
-          pytest test_urdf_xacro.py
-
-      - name: pytest (so_arm_moveit)
-        # The launch file's helpers, plus launch_testing tests that run the real stack (control on
-        # the mock STS hardware + move_group, MoveIt installed above) and plan/execute through
-        # /move_action: mode switching, joint goals, named states, a namespaced stack, Servo jog.
-        # One pytest invocation per file, like the steps above: each launch test owns the ROS
-        # graph while it runs.
+      - name: shutdown tests with pick_ik (the default)
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           . install/setup.sh
           cd src/so_arm_ros2/so_arm_moveit/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
+          for f in test_moveit_so100_launch.py test_moveit_namespaced_launch.py; do
+            echo "::group::pick_ik $f"
+            pytest "$f" -q 2>&1 | grep -E "passed|failed|FAIL:|exit code -?[0-9]+|Segmentation" | sort | uniq -c | cut -c1-220
             echo "::endgroup::"
           done
-          exit $FAILED
+        continue-on-error: true
 
-      - name: pytest (so_arm_mujoco)
-        # mujoco/gymnasium pull their own numpy - installed last (--user, --ignore-installed,
-        # same ABI-isolation pattern as so_arm_control's step above) so they can't shadow the
-        # numpy pinocchio needs in the earlier steps.
+      - name: switch the MoveIt tests to KDL
+        run: |
+          sed -i "s/kinematics_solver='pick_ik'/kinematics_solver='kdl'/" src/so_arm_ros2/so_arm_moveit/test/_moveit_support.py
+          grep -n "kinematics_solver=" src/so_arm_ros2/so_arm_moveit/test/_moveit_support.py
+
+      - name: shutdown tests with kdl
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           . install/setup.sh
-          pip install --break-system-packages --user --ignore-installed \
-            -r src/so_arm_ros2/so_arm_mujoco/requirements.txt \
-            -r src/so_arm_ros2/so_arm_mujoco/requirements-gym.txt
-          cd src/so_arm_ros2/so_arm_mujoco/test
-          pytest
+          cd src/so_arm_ros2/so_arm_moveit/test
+          for f in test_moveit_so100_launch.py test_moveit_namespaced_launch.py; do
+            echo "::group::kdl $f"
+            pytest "$f" -q 2>&1 | grep -E "passed|failed|FAIL:|exit code -?[0-9]+|Segmentation" | sort | uniq -c | cut -c1-220
+            echo "::endgroup::"
+          done
