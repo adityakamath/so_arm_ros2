@@ -143,13 +143,21 @@ def switch_controller_mode(manager, modes, target, timeout=20.0):
         remaining = max(0.0, deadline - time.monotonic())
         if remaining <= 0 or not client.wait_for_service(timeout_sec=remaining):
             raise TimeoutError(f'{manager}/{name} is unavailable')
-        future = client.call_async(request)
-        rclpy.spin_until_future_complete(
-            node, future, executor=executor,
-            timeout_sec=max(0.0, deadline - time.monotonic()))
-        if not future.done():
+        # A request sent right after the service is discovered can be lost (the server has not
+        # matched the client's response reader yet). Listing is harmless to repeat, so it is asked
+        # again every 2 s; the switch itself is sent once.
+        per_attempt = 2.0 if service_type is ListControllers else None
+        while True:
+            future = client.call_async(request)
+            remaining = max(0.0, deadline - time.monotonic())
+            rclpy.spin_until_future_complete(
+                node, future, executor=executor,
+                timeout_sec=remaining if per_attempt is None else min(per_attempt, remaining))
+            if future.done():
+                break
             future.cancel()
-            raise TimeoutError(f'{manager}/{name} did not respond')
+            if per_attempt is None or time.monotonic() >= deadline:
+                raise TimeoutError(f'{manager}/{name} did not respond')
         response = future.result()
         if response is None:
             raise RuntimeError(f'{manager}/{name} returned no response')

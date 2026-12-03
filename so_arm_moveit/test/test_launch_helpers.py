@@ -148,6 +148,41 @@ def test_controller_switch_waits_and_verifies_the_result(monkeypatch, failure):
         assert requests[0].strictness == requests[0].STRICT
 
 
+def test_list_controllers_is_asked_again_when_the_first_request_is_lost(monkeypatch):
+    import rclpy
+    import rclpy.context
+    import rclpy.executors
+
+    current = {c: 'active' if c in ('arm_trajectory_controller', 'gripper_controller')
+               else 'inactive' for names in MODES['modes'].values() for c in names}
+    calls = []
+
+    class Client:
+        def wait_for_service(self, timeout_sec):
+            return True
+
+        def call_async(self, request):
+            future = Future()
+            calls.append(future)
+            if len(calls) > 1:  # the first request never gets a response
+                future.set_result(SimpleNamespace(controller=[
+                    SimpleNamespace(name=n, state=s) for n, s in current.items()]))
+            return future
+
+    node = SimpleNamespace(create_client=lambda service_type, name: Client(),
+                           destroy_client=lambda client: None, destroy_node=lambda: None)
+    monkeypatch.setattr(rclpy.context, 'Context',
+                        lambda: SimpleNamespace(try_shutdown=lambda: None))
+    monkeypatch.setattr(rclpy.executors, 'SingleThreadedExecutor',
+                        lambda **kwargs: SimpleNamespace(shutdown=lambda: None))
+    monkeypatch.setattr(rclpy, 'init', lambda **kwargs: None)
+    monkeypatch.setattr(rclpy, 'create_node', lambda *args, **kwargs: node)
+    monkeypatch.setattr(rclpy, 'spin_once', lambda *args, **kwargs: None)
+    monkeypatch.setattr(rclpy, 'spin_until_future_complete', lambda *args, **kwargs: None)
+    launch.switch_controller_mode('/controller_manager', MODES, 'moveit')
+    assert len(calls) >= 2 and calls[0].cancelled()
+
+
 def test_each_kinematics_solver_has_a_config_naming_its_plugin():
     import pathlib
 

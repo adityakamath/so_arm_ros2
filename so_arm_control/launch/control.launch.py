@@ -192,14 +192,15 @@ def launch_setup(context):
                    '--param-file', f.name], output='both',
     )
 
-    def inactive_spawner(name):
-        return Node(
-            package='controller_manager', executable='spawner',
-            arguments=[name, '-c', 'controller_manager', '--controller-manager-timeout', '30',
-                       *spawner_params, '--inactive'],
-            output='both',
-        )
-    inactive_spawners = [inactive_spawner(n) for n in motion_controllers if n not in active_motion]
+    # One process for all the inactive controllers: fewer Python processes starting at once, and
+    # overlapping spawners hung the Jazzy test run at shutdown.
+    inactive_names = [n for n in motion_controllers if n not in active_motion]
+    inactive_spawners = [Node(
+        package='controller_manager', executable='spawner',
+        arguments=[*inactive_names, '-c', 'controller_manager', '--controller-manager-timeout',
+                   '30', *spawner_params, '--inactive'],
+        output='both',
+    )] if inactive_names else []
 
     # NOTE: lekiwi_control's stagger pattern (RegisterEventHandler+OnProcessStart) is NOT used
     # here - actions fired from an event handler callback run outside the synchronous visit
@@ -211,7 +212,6 @@ def launch_setup(context):
         TimerAction(period=2.5, actions=[active_spawner]),
         # After the active controllers: overlapping spawners hung the Jazzy test run at shutdown.
         TimerAction(period=3.0, actions=[state_interfaces_broadcaster_spawner]),
-        # Staggered one at a time for the same reason.
         *[TimerAction(period=3.5 + 0.5 * i, actions=[spawner])
           for i, spawner in enumerate(inactive_spawners)],
     ]
