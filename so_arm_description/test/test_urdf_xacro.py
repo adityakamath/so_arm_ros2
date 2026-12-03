@@ -9,6 +9,7 @@ conftest.py does for its so101_robot_description fixture.
 """
 
 import os
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -133,3 +134,49 @@ def test_checked_in_static_urdf_matches_the_xacro(model):
     assert 'package://' not in static, 'static URDF mesh paths must be relative, not package://'
     assert ET.canonicalize(static, strip_text=True) == ET.canonicalize(expected, strip_text=True), (
         f'{model}.urdf is out of date - regenerate it (see the README)')
+
+
+# ── joint-limit arguments ───────────────────────────────────────────────────
+
+def _limit(root, joint):
+    limit = root.find(f"joint[@name='{joint}']/limit")
+    return float(limit.get('lower')), float(limit.get('upper'))
+
+
+def test_so101_joint_limit_arguments_override_the_limits_of_that_joint_only():
+    default = _process_urdf('so101')
+    root = _process_urdf('so101', shoulder_lift_lower=-1.0, shoulder_lift_upper=1.5)
+    assert _limit(root, 'shoulder_lift_joint') == (-1.0, 1.5)
+    for joint in _MOVABLE_JOINTS:
+        if joint != 'shoulder_lift_joint':
+            assert _limit(root, joint) == _limit(default, joint), joint
+
+
+def test_so101_joint_limit_arguments_reach_the_ros2_control_servo_limits():
+    root = _process_urdf('so101', elbow_flex_lower=-1.2, elbow_flex_upper=1.3)
+    params = {p.get('name'): p.text for p in root.findall(
+        "ros2_control/joint[@name='elbow_flex_joint']/param")}
+    assert -1.2 in {float(v) for v in params.values() if _is_number(v)}
+    assert 1.3 in {float(v) for v in params.values() if _is_number(v)}
+
+
+def _is_number(text):
+    try:
+        float(text)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def test_every_urdf_config_key_is_a_declared_xacro_argument():
+    """A typo in urdf_config.yaml would otherwise be silently ignored by xacro."""
+    import yaml
+
+    with open(os.path.join(_SHARE, 'config', 'urdf_config.yaml')) as f:
+        keys = set(yaml.safe_load(f))
+    declared = set()
+    for path in (os.path.join(_SHARE, 'urdf', 'so101', f) for f in os.listdir(
+            os.path.join(_SHARE, 'urdf', 'so101')) if f.endswith('.xacro')):
+        with open(path) as f:
+            declared |= set(re.findall(r'<xacro:arg name="(\w+)"', f.read()))
+    assert keys <= declared, sorted(keys - declared)
