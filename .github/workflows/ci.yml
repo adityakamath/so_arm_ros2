@@ -1,4 +1,4 @@
-name: CI
+name: CI debug (bisect move_group config)
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ros_distro: [kilted, jazzy, lyrical]
+        ros_distro: [kilted, jazzy]
     runs-on: ubuntu-latest
     container: ros:${{ matrix.ros_distro }}
     # The MoveIt launch tests each bring up control + move_group (about a minute apiece), on
@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: src/so_arm_ros2
+          fetch-depth: 0
 
       - name: Clone sts_hardware_interface
         # No longer vendored as a submodule here - it's shared workspace-wide from
@@ -108,86 +109,24 @@ jobs:
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           colcon build --packages-select so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco sts_hardware_interface
 
-      - name: gtest (so_arm_control sag_compensator)
-        # The C++ chainable controller. Only this test is registered with colcon test: the
-        # Python tests below run one file per pytest invocation (numpy ABI), not as one process.
+      - name: bisect the move_group config on the SO100 shutdown test
+        continue-on-error: true
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           . install/setup.sh
-          colcon test --packages-select so_arm_control
-          colcon test-result --verbose
-
-      - name: pytest (so_arm_control)
-        # One pytest invocation PER FILE, not one for the whole directory: pinocchio
-        # (kinematics.py, most of the suite) and python-fcl (self_collision_checker.py) need
-        # incompatible numpy ABIs and can't both be imported in the same process, and which
-        # ROS message package a given test file imports first (e.g. sensor_msgs pulling in
-        # numpy before a pinocchio-dependent file gets a chance) is enough on its own to
-        # trigger the same conflict even between files that don't touch fcl at all - see
-        # so_arm_control/test/conftest.py's note. Every file passes on its own; only a
-        # combined run is unreliable.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_control/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
+          CFG=$PWD/install/so_arm_moveit/share/so_arm_moveit/config
+          cd src/so_arm_ros2
+          for v in current all ompl limits controllers; do
+            for f in ompl_planning joint_limits moveit_controllers; do
+              git show HEAD:so_arm_moveit/config/$f.yaml > $CFG/$f.yaml
+            done
+            case $v in
+              all) for f in ompl_planning joint_limits moveit_controllers; do git show ccc4d40:so_arm_moveit/config/$f.yaml > $CFG/$f.yaml; done ;;
+              ompl) git show ccc4d40:so_arm_moveit/config/ompl_planning.yaml > $CFG/ompl_planning.yaml ;;
+              limits) git show ccc4d40:so_arm_moveit/config/joint_limits.yaml > $CFG/joint_limits.yaml ;;
+              controllers) git show ccc4d40:so_arm_moveit/config/moveit_controllers.yaml > $CFG/moveit_controllers.yaml ;;
+            esac
+            echo "::group::variant $v"
+            (cd so_arm_moveit/test && pytest test_moveit_so100_launch.py -q -s 2>&1 | grep -E "test_move_group_exits_cleanly|[0-9]+ (passed|failed)|exit code -?[0-9]+" | cut -c1-170 | sort | uniq -c)
             echo "::endgroup::"
           done
-          exit $FAILED
-
-      - name: pytest (so_arm_bringup)
-        # Same numpy ABI conflict class as so_arm_control's step - one pytest invocation PER
-        # FILE, so cv2 (test_opencv_camera_node.py) can't contaminate the others. See conftest.py.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_bringup/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
-            echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_description)
-        # No pinocchio/fcl here, so unlike so_arm_control this is a single ordinary pytest run.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_description/test
-          pytest test_urdf_xacro.py
-
-      - name: pytest (so_arm_moveit)
-        # The launch file's helpers, plus launch_testing tests that run the real stack (control on
-        # the mock STS hardware + move_group, MoveIt installed above) and plan/execute through
-        # /move_action: mode switching, joint goals, named states, a namespaced stack, Servo jog.
-        # One pytest invocation per file, like the steps above: each launch test owns the ROS
-        # graph while it runs.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_moveit/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
-            echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_mujoco)
-        # mujoco/gymnasium pull their own numpy - installed last (--user, --ignore-installed,
-        # same ABI-isolation pattern as so_arm_control's step above) so they can't shadow the
-        # numpy pinocchio needs in the earlier steps.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          pip install --break-system-packages --user --ignore-installed \
-            -r src/so_arm_ros2/so_arm_mujoco/requirements.txt \
-            -r src/so_arm_ros2/so_arm_mujoco/requirements-gym.txt
-          cd src/so_arm_ros2/so_arm_mujoco/test
-          pytest
