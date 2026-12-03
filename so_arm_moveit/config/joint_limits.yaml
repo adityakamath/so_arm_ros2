@@ -11,8 +11,6 @@
 #   limits of so_arm_mujoco's so101 model, using the URDF's effort (max_torque_nm = 2.942 N*m,
 #   the STS3215 datasheet figure) rather than MuJoCo's identified 8.54 N*m, to stay
 #   conservative. Rounded down. The shoulder joints carry the most inertia, so they get the least.
-# max_jerk: 200 rad/s^3 for every joint is a chosen value, not derived - about 0.2-0.4 s to ramp
-#   up to max_acceleration. Used by AddRuckigTrajectorySmoothing; lower it for gentler motion.
 # Recompute if the MuJoCo identification or the URDF effort changes.
 #
 # These are the robot's limits; the scaling factors below are what planning actually uses
@@ -26,40 +24,28 @@ joint_limits:
     max_velocity: 8.07
     has_acceleration_limits: true
     max_acceleration: 48.0
-    has_jerk_limits: true
-    max_jerk: 200.0
   shoulder_lift_joint:
     has_velocity_limits: true
     max_velocity: 8.07
     has_acceleration_limits: true
     max_acceleration: 36.0
-    has_jerk_limits: true
-    max_jerk: 200.0
   elbow_flex_joint:
     has_velocity_limits: true
     max_velocity: 8.07
     has_acceleration_limits: true
     max_acceleration: 56.0
-    has_jerk_limits: true
-    max_jerk: 200.0
   wrist_flex_joint:
     has_velocity_limits: true
     max_velocity: 8.07
     has_acceleration_limits: true
     max_acceleration: 78.0
-    has_jerk_limits: true
-    max_jerk: 200.0
   wrist_roll_joint:
     has_velocity_limits: true
     max_velocity: 8.07
     has_acceleration_limits: true
     max_acceleration: 84.0
-    has_jerk_limits: true
-    max_jerk: 200.0
   gripper_joint:
     has_velocity_limits: true
     max_velocity: 8.07
     has_acceleration_limits: true
     max_acceleration: 84.0
-    has_jerk_limits: true
-    max_jerk: 200.0

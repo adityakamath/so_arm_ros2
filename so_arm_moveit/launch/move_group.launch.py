@@ -18,12 +18,11 @@ import yaml
 
 from launch import LaunchDescription
 from launch.actions import (
-    DeclareLaunchArgument, EmitEvent, IncludeLaunchDescription, OpaqueFunction,
-    RegisterEventHandler,
+    DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler,
+    TimerAction,
 )
 from launch.conditions import IfCondition
-from launch.event_handlers import OnProcessExit, OnShutdown
-from launch.events import Shutdown
+from launch.event_handlers import OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node
@@ -45,44 +44,14 @@ def prefix_links(xml: str, prefix: str) -> str:
     return _LINK_ATTR.sub(lambda m: f'{m.group(1)}{prefix}{m.group(2)}"', xml) if prefix else xml
 
 
-_SRDF_BASE = """<?xml version="1.0" encoding="UTF-8" ?>
-<robot name="{model}">
-  <group name="manipulator">
-    <chain base_link="base_link" tip_link="end_effector_link" />
-  </group>
-{disable_collisions}</robot>
-"""
-
-
-def collision_srdf(urdf: str, model: str) -> str:
-    """The SRDF's manipulator group and <disable_collisions> entries, generated from this URDF by
-    so_arm_control's SelfCollisionChecker so they always match the runtime checker and whichever
-    URDF variant (wrist camera, gripper, extra joint) is launched. Every link pair the checker
-    does not check at runtime (adjacent, or never in contact) is disabled; the rest stay enabled."""
-    # Imported here: python-fcl is only needed to build the SRDF, not by this file's other helpers.
-    from so_arm_control.so_arm_utils.self_collision_checker import SelfCollisionChecker
-
-    checker = SelfCollisionChecker(urdf)
-    # Linked (parent, child) pairs, matching the checker's own adjacency test.
-    adjacent = {frozenset((j['parent'], j['child'])) for j in checker._joints.values()}
-    links = sorted(checker._link_models)
-    # Both orderings, since checked_pairs' tuple order isn't guaranteed to match sorted order.
-    checked = {pair for a, b in checker.checked_pairs for pair in ((a, b), (b, a))}
-    lines = ''.join(
-        f'  <disable_collisions link1="{a}" link2="{b}" '
-        f'reason="{"Adjacent" if frozenset((a, b)) in adjacent else "Default"}" />\n'
-        for i, a in enumerate(links) for b in links[i + 1:] if (a, b) not in checked)
-    return _SRDF_BASE.format(model=model, disable_collisions=lines)
-
-
-def merge_srdf(base_srdf: str, extras: str) -> str:
-    """Insert the extras fragment into the generated SRDF, before </robot>."""
-    return base_srdf.replace('</robot>', f'{extras}</robot>')
+def merge_srdf(control_srdf: str, extras: str) -> str:
+    """Insert the extras fragment into so_arm_control's generated SRDF, before </robot>."""
+    return control_srdf.replace('</robot>', f'{extras}</robot>')
 
 
 def adjacent_pairs(urdf: str) -> str:
-    """<disable_collisions> for every joint's parent/child link pair. collision_srdf leaves some
-    adjacent pairs enabled because its runtime checker tolerates small overlaps;
+    """<disable_collisions> for every joint's parent/child link pair. so_arm_control's generated
+    SRDF leaves some adjacent pairs enabled because its runtime checker tolerates small overlaps;
     MoveIt's FCL does not, and reports them as start-state contacts."""
     joints = ET.fromstring(urdf).iter('joint')
     return ''.join(
@@ -106,86 +75,6 @@ def _load_yaml(path):
         return yaml.safe_load(f)
 
 
-def controller_transition(states, modes, target):
-    """The active-set delta, or None while a required controller is not configured."""
-    wanted = set(modes['modes'][target])
-    if any(states.get(name) not in ('active', 'inactive') for name in wanted):
-        return None
-    motion = {name for names in modes['modes'].values() for name in names}
-    active = {name for name, state in states.items() if state == 'active'}
-    return sorted(wanted - active), sorted((motion - wanted) & active)
-
-
-def switch_controller_mode(manager, modes, target, timeout=20.0):
-    """Wait for configured controllers, switch strictly, and verify the resulting mode."""
-    import rclpy
-    from controller_manager_msgs.srv import ListControllers, SwitchController
-    from rclpy.context import Context
-    from rclpy.duration import Duration
-    from rclpy.executors import SingleThreadedExecutor
-    from rclpy.signals import SignalHandlerOptions
-
-    context = Context()
-    rclpy.init(context=context, signal_handler_options=SignalHandlerOptions.NO)
-    node = rclpy.create_node('so_arm_moveit_switch', context=context, use_global_arguments=False)
-    executor = SingleThreadedExecutor(context=context)
-    deadline = time.monotonic() + timeout
-    clients = {}
-
-    def call(service_type, name, request):
-        if name not in clients:
-            clients[name] = node.create_client(service_type, f'{manager}/{name}')
-        client = clients[name]
-        remaining = max(0.0, deadline - time.monotonic())
-        if remaining <= 0 or not client.wait_for_service(timeout_sec=remaining):
-            raise TimeoutError(f'{manager}/{name} is unavailable')
-        future = client.call_async(request)
-        rclpy.spin_until_future_complete(
-            node, future, executor=executor,
-            timeout_sec=max(0.0, deadline - time.monotonic()))
-        if not future.done():
-            future.cancel()
-            raise TimeoutError(f'{manager}/{name} did not respond')
-        response = future.result()
-        if response is None:
-            raise RuntimeError(f'{manager}/{name} returned no response')
-        return response
-
-    def states():
-        response = call(ListControllers, 'list_controllers', ListControllers.Request())
-        return {c.name: c.state for c in response.controller}
-
-    try:
-        current = states()
-        transition = controller_transition(current, modes, target)
-        while transition is None and time.monotonic() < deadline:
-            rclpy.spin_once(node, executor=executor,
-                           timeout_sec=min(0.1, max(0.0, deadline - time.monotonic())))
-            current = states()
-            transition = controller_transition(current, modes, target)
-        if transition is None:
-            raise TimeoutError(f'controllers for mode {target!r} are not ready: {current}')
-        activate, deactivate = transition
-        if activate or deactivate:
-            request = SwitchController.Request()
-            request.activate_controllers = activate
-            request.deactivate_controllers = deactivate
-            request.strictness = SwitchController.Request.STRICT
-            request.timeout = Duration(seconds=max(0.01, min(5.0, deadline - time.monotonic()))).to_msg()
-            response = call(SwitchController, 'switch_controller', request)
-            if not response.ok:
-                raise RuntimeError(f'{manager} rejected controller mode {target!r}')
-        current = states()
-        if controller_transition(current, modes, target) != ([], []):
-            raise RuntimeError(f'controller mode {target!r} is not active: {current}')
-    finally:
-        for client in clients.values():
-            node.destroy_client(client)
-        executor.shutdown()
-        node.destroy_node()
-        context.try_shutdown()
-
-
 def launch_setup(context):
     model = LaunchConfiguration('model').perform(context)
     namespace = LaunchConfiguration('namespace').perform(context)
@@ -206,18 +95,16 @@ def launch_setup(context):
     urdf = subprocess.run(cmd.split(), capture_output=True, text=True, check=True).stdout
     robot_description = {'robot_description': prefix_links(urdf, frame_prefix)}
 
-    with open(f'{pkg_moveit}/config/{model}_srdf_extras.xml') as g:
-        srdf = drop_unknown_links(
-            merge_srdf(collision_srdf(urdf, model),
-                       g.read() + adjacent_pairs(urdf)), urdf)
+    with open(f'{pkg_ctrl}/config/{model}.srdf') as f, \
+            open(f'{pkg_moveit}/config/{model}_srdf_extras.xml') as g:
+        srdf = drop_unknown_links(merge_srdf(f.read(), g.read() + adjacent_pairs(urdf)), urdf)
     robot_description_semantic = {'robot_description_semantic': prefix_links(srdf, frame_prefix)}
 
     cfg = f'{pkg_moveit}/config'
     # so_arm_control's controller modes: `moveit` plans+executes, `servo` streams (servo:=true).
     mode = 'servo' if LaunchConfiguration('servo').perform(context).lower() in ('true', '1') \
         else 'moveit'
-    solver = LaunchConfiguration('kinematics_solver').perform(context)
-    kinematics = {'robot_description_kinematics': _load_yaml(f'{cfg}/kinematics_{solver}.yaml')}
+    kinematics = {'robot_description_kinematics': _load_yaml(f'{cfg}/kinematics.yaml')}
     limits = {'robot_description_planning': _load_yaml(f'{cfg}/joint_limits.yaml')}
     pipelines = {'planning_pipelines': ['ompl'], 'default_planning_pipeline': 'ompl',
                  'ompl': _load_yaml(f'{cfg}/ompl_planning.yaml')}
@@ -301,36 +188,41 @@ def launch_setup(context):
     if LaunchConfiguration('switch_controllers').perform(context).lower() in ('true', '1') \
             and LaunchConfiguration('launch_control').perform(context).lower() not in ('true', '1'):
         modes = _load_yaml(f'{pkg_ctrl}/config/controller_modes.yaml')
+        motion = {c for names in modes['modes'].values() for c in names}
         manager = f"/{namespace.strip('/')}/controller_manager".replace('//', '/')
 
-        def switch_to(target, restoring=False):
-            try:
-                switch_controller_mode(manager, modes, target, timeout=3.0 if restoring else 20.0)
-            except (RuntimeError, TimeoutError) as exc:
-                if not restoring:
-                    raise RuntimeError(f'Cannot start MoveIt in controller mode {target!r}: {exc}') from exc
-                print(f'[so_arm_moveit] could not restore controller mode {target!r}: {exc}')
+        def switch_cmd(target):
+            on = sorted(modes['modes'][target])
+            # No --switch-timeout: it crashes this ros2controlcli (int-string conversion error).
+            return ['ros2', 'control', 'switch_controllers', '-c', manager, '--best-effort',
+                    '--activate', *on, '--deactivate', *sorted(motion - set(on))]
+
+        def switch_to(target, attempts=3, timeout=20):
+            # Retried on failure: a failed switch on the way out would leave teleop's controller
+            # inactive. Not retried on a timeout: the CLI waits forever for a controller manager
+            # that is gone (e.g. everything being shut down together), so a hang means there is
+            # nothing left to switch and retrying would only stall the shutdown.
+            for _ in range(attempts):
+                try:
+                    if subprocess.run(switch_cmd(target), capture_output=True,
+                                      timeout=timeout).returncode == 0:
+                        return
+                except subprocess.TimeoutExpired:
+                    print(f'[so_arm_moveit] controller manager unreachable; '
+                          f'not switching controllers to "{target}"')
+                    return
+                time.sleep(2)
+            print(f'[so_arm_moveit] WARNING: could not switch controllers to "{target}"')
 
         switching = [
+            TimerAction(period=2.0, actions=[OpaqueFunction(function=lambda ctx: switch_to(mode))]),
             RegisterEventHandler(OnShutdown(on_shutdown=lambda event, ctx: switch_to(
-                modes['default_mode'], restoring=True))),
-            OpaqueFunction(function=lambda ctx: switch_to(mode)),
+                modes['default_mode']))),
         ]
-
-    # A critical node exiting must also shut down this launch, which runs the restoration
-    # handler when control is external. This avoids leaving its controllers claimed after a crash.
-    lifetime = [RegisterEventHandler(OnProcessExit(
-        target_action=move_group,
-        on_exit=[EmitEvent(event=Shutdown(reason='move_group exited'))]))]
-    if mode == 'servo':
-        lifetime.append(RegisterEventHandler(OnProcessExit(
-            target_action=servo_node,
-            on_exit=[EmitEvent(event=Shutdown(reason='MoveIt Servo exited'))])))
 
     # control.launch.py pushes the namespace itself (it inherits our `namespace` config), so it
     # is deliberately outside in_namespace - wrapping it too would double it to /ns/ns.
-    return [control, *switching, *lifetime,
-            *in_namespace(namespace, [move_group, rviz, servo_node])]
+    return [control, *switching, *in_namespace(namespace, [move_group, rviz, servo_node])]
 
 
 def generate_launch_description():
@@ -351,9 +243,6 @@ def generate_launch_description():
                               description='Run MoveIt Servo (streams to forward_position_controller) '
                                           'instead of planned execution'),
         DeclareLaunchArgument('wrist_camera_urdf', default_value='true'),
-        DeclareLaunchArgument('kinematics_solver', default_value='pick_ik',
-                              choices=['pick_ik', 'kdl'],
-                              description='IK solver for pose goals; kdl is the fallback'),
         DeclareLaunchArgument('use_mock', default_value='',
                               description='launch_control only: STS driver mock mode'),
         OpaqueFunction(function=launch_setup),

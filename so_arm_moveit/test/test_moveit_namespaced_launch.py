@@ -8,15 +8,11 @@ The RViz panel's own namespace handling (three display properties) is not covere
 a display; see the Namespacing section of the package README. Skipped without MoveIt installed.
 """
 
-import os
-import re
-import signal
 import unittest
 
 from _moveit_support import (
     description, joint_positions, move_to, named_states, require_moveit, SETTLED_TOLERANCE,
 )
-import launch_testing
 import pytest
 from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node
 
@@ -31,9 +27,8 @@ MOVEIT_MODE = {
 
 
 @pytest.mark.launch_test
-@launch_testing.parametrize('stop_target', ['launch', 'move_group'])
-def generate_test_description(stop_target):
-    return description(namespace=NAMESPACE, separate_moveit=True)
+def generate_test_description():
+    return description(namespace=NAMESPACE)
 
 
 class TestNamespacedMoveItStack(unittest.TestCase):
@@ -46,10 +41,13 @@ class TestNamespacedMoveItStack(unittest.TestCase):
     def tearDownClass(cls):
         cls._node.destroy_node()
 
-    def test_launch_switches_to_moveit_mode_and_a_joint_goal_executes_under_the_namespace(self):
+    def test_launch_switches_the_namespaced_stack_into_moveit_mode(self):
         states = controller_states(self._node, MOVEIT_MODE, namespace=NAMESPACE, timeout=90.0)
         for name, state in MOVEIT_MODE.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
+
+    def test_joint_goal_is_planned_and_executed_under_the_namespace(self):
+        controller_states(self._node, MOVEIT_MODE, namespace=NAMESPACE, timeout=90.0)
         goal = {
             'shoulder_pan_joint': 0.4, 'shoulder_lift_joint': 0.5, 'elbow_flex_joint': -0.5,
             'wrist_flex_joint': 0.3, 'wrist_roll_joint': 0.0,
@@ -61,27 +59,8 @@ class TestNamespacedMoveItStack(unittest.TestCase):
 
     def test_gripper_state_executes_under_the_namespace(self):
         controller_states(self._node, MOVEIT_MODE, namespace=NAMESPACE, timeout=90.0)
-        group, joints = named_states(self._node, namespace=NAMESPACE)['closed']
+        group, joints = named_states()['closed']
         self.assertEqual(move_to(self._node, group, joints, namespace=NAMESPACE), SUCCESS)
         now = joint_positions(self._node, namespace=NAMESPACE, settle=2.5)
         for joint, target in joints.items():
             self.assertAlmostEqual(now[joint], target, delta=SETTLED_TOLERANCE, msg=joint)
-
-    def test_z_shutdown_restores_teleop_with_control_still_running(
-            self, proc_info, proc_output, moveit_process, stop_target):
-        if stop_target == 'launch':
-            os.kill(moveit_process.process_details['pid'], signal.SIGINT)
-        else:
-            output = b''.join(event.text for event in proc_output[moveit_process]).decode(
-                errors='replace')
-            match = re.search(r'\[move_group-\d+\]: process started with pid \[(\d+)\]', output)
-            self.assertIsNotNone(match, 'move_group PID was not reported by its launch')
-            os.kill(int(match.group(1)), signal.SIGTERM)
-        proc_info.assertWaitForShutdown(moveit_process, timeout=20.0)
-        self.assertEqual(proc_info[moveit_process].returncode, 0)
-        expected = {
-            'so_arm_controller': 'active', 'arm_trajectory_controller': 'inactive',
-            'gripper_controller': 'inactive', 'forward_position_controller': 'inactive',
-        }
-        states = controller_states(self._node, expected, namespace=NAMESPACE, timeout=10.0)
-        self.assertEqual({name: states.get(name) for name in expected}, expected)

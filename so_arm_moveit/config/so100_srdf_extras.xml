@@ -1,4 +1,4 @@
-  <!-- Inserted by move_group.launch.py into the SRDF it generates from the URDF (collision_srdf). -->
+  <!-- Inserted into so_arm_control/config/so100.srdf by move_group.launch.py. -->
   <group name="gripper">
     <joint name="gripper_joint" />
   </group>
@@ -7,13 +7,6 @@
     <joint name="shoulder_pan_joint" value="0" />
     <joint name="shoulder_lift_joint" value="0" />
     <joint name="elbow_flex_joint" value="0" />
-    <joint name="wrist_flex_joint" value="0" />
-    <joint name="wrist_roll_joint" value="0" />
-  </group_state>
-  <group_state name="ready" group="manipulator">
-    <joint name="shoulder_pan_joint" value="0" />
-    <joint name="shoulder_lift_joint" value="1.5" />
-    <joint name="elbow_flex_joint" value="-1.5" />
     <joint name="wrist_flex_joint" value="0" />
     <joint name="wrist_roll_joint" value="0" />
   </group_state>
