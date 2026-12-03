@@ -1,4 +1,4 @@
-name: CI
+name: CI debug (add new packages to the old tree)
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ros_distro: [kilted, jazzy, lyrical]
+        ros_distro: [kilted]
     runs-on: ubuntu-latest
     container: ros:${{ matrix.ros_distro }}
     # The MoveIt launch tests each bring up control + move_group (about a minute apiece), on
@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: src/so_arm_ros2
+          fetch-depth: 0
 
       - name: Clone sts_hardware_interface
         # No longer vendored as a submodule here - it's shared workspace-wide from
@@ -50,8 +51,10 @@ jobs:
         run: |
           apt-get update && apt-get install -y --no-install-recommends \
             python3-pip python3-yaml python3-numpy python3-opencv git libfcl-dev \
+            ros-${{ matrix.ros_distro }}-ament-cmake-gtest \
             ros-${{ matrix.ros_distro }}-ament-index-python \
             ros-${{ matrix.ros_distro }}-control-msgs \
+            ros-${{ matrix.ros_distro }}-controller-interface \
             ros-${{ matrix.ros_distro }}-controller-manager \
             ros-${{ matrix.ros_distro }}-controller-manager-msgs \
             ros-${{ matrix.ros_distro }}-cv-bridge \
@@ -70,6 +73,7 @@ jobs:
             ros-${{ matrix.ros_distro }}-moveit-servo \
             ros-${{ matrix.ros_distro }}-moveit-simple-controller-manager \
             ros-${{ matrix.ros_distro }}-parallel-gripper-controller \
+            ros-${{ matrix.ros_distro }}-pick-ik \
             ros-${{ matrix.ros_distro }}-pinocchio \
             ros-${{ matrix.ros_distro }}-pluginlib \
             ros-${{ matrix.ros_distro }}-rclcpp-lifecycle \
@@ -105,77 +109,27 @@ jobs:
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           colcon build --packages-select so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco sts_hardware_interface
 
-      - name: pytest (so_arm_control)
-        # One pytest invocation PER FILE, not one for the whole directory: pinocchio
-        # (kinematics.py, most of the suite) and python-fcl (self_collision_checker.py) need
-        # incompatible numpy ABIs and can't both be imported in the same process, and which
-        # ROS message package a given test file imports first (e.g. sensor_msgs pulling in
-        # numpy before a pinocchio-dependent file gets a chance) is enough on its own to
-        # trigger the same conflict even between files that don't touch fcl at all - see
-        # so_arm_control/test/conftest.py's note. Every file passes on its own; only a
-        # combined run is unreliable.
+      - name: add the new packages one at a time to the old tree (SO100 old test)
+        continue-on-error: true
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_control/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
+          NEW=4758233
+          R=src/so_arm_ros2
+          reset() { git -C $R checkout -q HEAD -- . && git -C $R clean -fdq; }
+          probe() {
+            name=$1; shift
+            echo "::group::variant $name"
+            colcon build --packages-select "$@" > /tmp/build_$name.log 2>&1 || { echo "build failed"; tail -5 /tmp/build_$name.log; }
+            . install/setup.sh
+            (cd $R/so_arm_moveit/test && pytest test_moveit_so100_launch.py -q -s 2>&1 | grep -E "[0-9]+ (passed|failed)|exit code -?[0-9]+|Segmentation" | cut -c1-150 | sort | uniq -c)
             echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_bringup)
-        # Same numpy ABI conflict class as so_arm_control's step - one pytest invocation PER
-        # FILE, so cv2 (test_opencv_camera_node.py) can't contaminate the others. See conftest.py.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_bringup/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
-            echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_description)
-        # No pinocchio/fcl here, so unlike so_arm_control this is a single ordinary pytest run.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_description/test
-          pytest test_urdf_xacro.py
-
-      - name: pytest (so_arm_moveit)
-        # The launch file's helpers, plus launch_testing tests that run the real stack (control on
-        # the mock STS hardware + move_group, MoveIt installed above) and plan/execute through
-        # /move_action: mode switching, joint goals, named states, a namespaced stack, Servo jog.
-        # One pytest invocation per file, like the steps above: each launch test owns the ROS
-        # graph while it runs.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          cd src/so_arm_ros2/so_arm_moveit/test
-          FAILED=0
-          for f in test_*.py; do
-            echo "::group::pytest $f"
-            pytest "$f" || FAILED=1
-            echo "::endgroup::"
-          done
-          exit $FAILED
-
-      - name: pytest (so_arm_mujoco)
-        # mujoco/gymnasium pull their own numpy - installed last (--user, --ignore-installed,
-        # same ABI-isolation pattern as so_arm_control's step above) so they can't shadow the
-        # numpy pinocchio needs in the earlier steps.
-        run: |
-          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
-          . install/setup.sh
-          pip install --break-system-packages --user --ignore-installed \
-            -r src/so_arm_ros2/so_arm_mujoco/requirements.txt \
-            -r src/so_arm_ros2/so_arm_mujoco/requirements-gym.txt
-          cd src/so_arm_ros2/so_arm_mujoco/test
-          pytest
+            reset
+          }
+          probe none so_arm_description
+          git -C $R checkout -q $NEW -- so_arm_description
+          probe description so_arm_description so_arm_moveit
+          git -C $R checkout -q $NEW -- so_arm_description so_arm_mujoco
+          probe description_mujoco so_arm_description so_arm_mujoco so_arm_moveit
+          git -C $R checkout -q $NEW -- so_arm_description so_arm_mujoco so_arm_control
+          git -C $R rm -rq --ignore-unmatch so_arm_control/setup.py so_arm_control/setup.cfg so_arm_control/resource
+          probe all_but_moveit so_arm_description so_arm_mujoco so_arm_control so_arm_moveit
