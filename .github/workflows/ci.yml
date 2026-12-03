@@ -50,8 +50,10 @@ jobs:
         run: |
           apt-get update && apt-get install -y --no-install-recommends \
             python3-pip python3-yaml python3-numpy python3-opencv git libfcl-dev \
+            ros-${{ matrix.ros_distro }}-ament-cmake-gtest \
             ros-${{ matrix.ros_distro }}-ament-index-python \
             ros-${{ matrix.ros_distro }}-control-msgs \
+            ros-${{ matrix.ros_distro }}-controller-interface \
             ros-${{ matrix.ros_distro }}-controller-manager \
             ros-${{ matrix.ros_distro }}-controller-manager-msgs \
             ros-${{ matrix.ros_distro }}-cv-bridge \
@@ -70,6 +72,7 @@ jobs:
             ros-${{ matrix.ros_distro }}-moveit-servo \
             ros-${{ matrix.ros_distro }}-moveit-simple-controller-manager \
             ros-${{ matrix.ros_distro }}-parallel-gripper-controller \
+            ros-${{ matrix.ros_distro }}-pick-ik \
             ros-${{ matrix.ros_distro }}-pinocchio \
             ros-${{ matrix.ros_distro }}-pluginlib \
             ros-${{ matrix.ros_distro }}-rclcpp-lifecycle \
@@ -104,6 +107,15 @@ jobs:
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           colcon build --packages-select so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco sts_hardware_interface
+
+      - name: gtest (so_arm_control sag_compensator)
+        # The C++ chainable controller. Only this test is registered with colcon test: the
+        # Python tests below run one file per pytest invocation (numpy ABI), not as one process.
+        run: |
+          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
+          . install/setup.sh
+          colcon test --packages-select so_arm_control
+          colcon test-result --verbose
 
       - name: pytest (so_arm_control)
         # One pytest invocation PER FILE, not one for the whole directory: pinocchio

@@ -8,7 +8,9 @@ ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO1
 
 ## ⚠️ Safety
 
-**This is a real, motorized robot arm with no hardwired physical emergency stop.** `/emergency_stop` is a software service call (toggled via joystick button) that tells the hardware interface to stop issuing motor commands. It is not a hardware kill switch, and it will not help if the software stack itself has hung, crashed, or lost connection to the joystick. Self-collision checking in `joint_trajectory_bridge` rejects self-colliding targets before they're sent to the controller, but it is not a substitute for supervision. While e-stopped, `teleop_ik_node` tracks the arm's live pose as its target instead of driving toward the pre-e-stop target, so releasing e-stop holds the arm where it was left by hand instead of snapping back. On real hardware, `/emergency_stop` is created by `sts_hardware_interface` itself, which releases torque so the arm goes limp — matching what cutting power to the servos actually does. `ros2_control_hardware_type:=mujoco` also serves `/emergency_stop` (via [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins)), and the simulated version **cuts actuation** the same way, so the arm falls under gravity — matching the real failure mode, though the underlying dynamics are still uncalibrated (see [`so_arm_mujoco`'s Limitations](so_arm_mujoco/README.md#limitations)). `use_mock:=true` (with the default `ros2_control_hardware_type:=real`) still loads `sts_hardware_interface` and its `/emergency_stop`, just with servo I/O faked internally.
+**This is a real, motorized robot arm with no hardwired physical emergency stop.** `/emergency_stop` is a software service call (toggled via joystick button) that tells the hardware interface to stop issuing motor commands. It is not a hardware kill switch, and it will not help if the software stack itself has hung, crashed, or lost connection to the joystick. Self-collision checking in `joint_trajectory_bridge` rejects self-colliding targets before they reach the controller, but it is not a substitute for supervision.
+
+On real hardware, `/emergency_stop` is created by `sts_hardware_interface`, which releases torque so the arm goes limp, like cutting power to the servos. While e-stopped, `teleop_ik_node` tracks the arm's live pose, so releasing e-stop holds the arm where it was left instead of snapping back. `ros2_control_hardware_type:=mujoco` serves a simulated `/emergency_stop` that cuts actuation the same way (via [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins)), and `use_mock:=true` loads `sts_hardware_interface` with its `/emergency_stop` and faked servo I/O.
 
 This repository is a work in progress and includes experimental and AI-generated content. Expect breaking changes and incomplete safety coverage. No warranty, express or implied — see [LICENSE](LICENSE).
 
@@ -54,7 +56,7 @@ Requires [ROS 2](https://docs.ros.org/en/kilted/) (CI-tested on Kilted, Jazzy an
 - [Pinocchio](https://github.com/stack-of-tasks/pinocchio) (`sudo apt install ros-kilted-pinocchio`)
 - [`joy`](https://github.com/ros-drivers/joystick_drivers) and [`joy_teleop`](https://index.ros.org/p/joy_teleop/)
 - [rosbag2](https://github.com/ros2/rosbag2) with the mcap storage plugin (`ros-kilted-rosbag2-storage-mcap`), for teach-and-repeat
-- Optional, only for [`so_arm_moveit`](so_arm_moveit/README.md): [MoveIt 2](https://moveit.ai) (`ros-<distro>-moveit-ros-move-group`, `-moveit-kinematics`, `-moveit-planners-ompl`, `-moveit-simple-controller-manager`, plus `-moveit-servo` for Servo) and `ros-<distro>-ros2controlcli`, which its launch file uses to switch controller modes
+- Optional, only for [`so_arm_moveit`](so_arm_moveit/README.md): [MoveIt 2](https://moveit.ai) (`ros-<distro>-moveit-ros-move-group`, `-moveit-kinematics`, `-moveit-planners-ompl`, `-moveit-simple-controller-manager`, plus `-moveit-servo` for Servo and `ros-<distro>-pick-ik` for the default IK solver) and `ros-<distro>-controller-manager-msgs`, which its launch file uses to switch controller modes through services
 
 Clone and build:
 
@@ -97,7 +99,34 @@ ros2 launch so_arm_bringup moveit.launch.py servo:=true use_mock:=true         #
 ros2 launch so_arm_bringup leader_follower.launch.py                           # dual-arm leader-follower
 ```
 
-`so_arm_bringup`'s `teleop.launch.py` composes `so_arm_control`'s `control.launch.py` and `teleop.launch.py` (plus record/replay and the wrist camera) for you. `moveit.launch.py` is its MoveIt counterpart: it starts the same control stack in the MoveIt controller mode and `so_arm_moveit`'s `move_group` on top, with no teleop - MoveIt and teleop can't command the arm at once, so pick one per launch. To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
+`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch:
+
+```mermaid
+flowchart LR
+    subgraph bringup["so_arm_bringup"]
+        TELEOP["teleop.launch.py"]
+        MOVEIT["moveit.launch.py"]
+        LF["leader_follower.launch.py"]
+    end
+    CTRL["so_arm_control<br/>control.launch.py"]
+    TELE["so_arm_control<br/>teleop.launch.py"]
+    RR["record_replay.launch.py"]
+    CAM["wrist_camera.launch.py<br/>real hardware, SO101"]
+    MG["so_arm_moveit<br/>move_group.launch.py<br/>RViz and move_group"]
+
+    TELEOP --> CTRL
+    TELEOP --> TELE
+    TELEOP --> RR
+    TELEOP --> CAM
+    MOVEIT -->|"MoveIt controller mode"| CTRL
+    MOVEIT --> MG
+    MOVEIT --> CAM
+    LF -->|"leader and follower"| CTRL
+    LF -->|"leader only"| TELE
+    LF -->|"leader only"| RR
+```
+
+To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
 
 ```bash
 ros2 launch so_arm_control control.launch.py
@@ -141,14 +170,13 @@ Teleoperation is configured for a **Steam Deck** used as a generic joystick, not
 | Y | Toggle recording (teach-and-repeat) |
 | A | Toggle replay of the latest recording |
 
-Replay always takes priority over manual control while active — see `joint_state_switch_node`'s priority-ordered input switching in [`so_arm_control`](so_arm_control/README.md#how-it-works).
-
 ## Configuration
 
 | File | What it sets |
 |------|--------------|
-| [`so_arm_control/config/urdf_config.yaml`](so_arm_control/config/urdf_config.yaml) | Servo serial port, motor IDs, PID coefficients, mock mode |
+| [`so_arm_description/config/urdf_config.yaml`](so_arm_description/config/urdf_config.yaml) | Servo serial port, motor IDs, PID coefficients, mock mode, optional start pose |
 | [`so_arm_control/config/control.yaml`](so_arm_control/config/control.yaml) | Controller manager and `so_arm_controller` |
+| [`so_arm_control/config/sag_compensator.yaml`](so_arm_control/config/sag_compensator.yaml) | SO101 gravity-sag compensation: fitted per arm, or `enabled: false` (see [Sag compensation](#sag-compensation)) |
 | [`so_arm_control/config/teleop.yaml`](so_arm_control/config/teleop.yaml) | Joystick buttons/axes, `teleop_ik_node` parameters (including gripper compliance) |
 | [`so_arm_control/config/joint_trajectory_bridge.yaml`](so_arm_control/config/joint_trajectory_bridge.yaml) | Self-collision-check tolerances every control path routes through |
 | [`so_arm_bringup/config/record_replay.yaml`](so_arm_bringup/config/record_replay.yaml) | Teach-and-repeat recordings directory, topics, replay loop count |
@@ -156,7 +184,11 @@ Replay always takes priority over manual control while active — see `joint_sta
 
 ## Simulation
 
-`ros2_control_hardware_type:=mujoco` runs the same launch files against a MuJoCo model instead of the hardware. The model is generated at launch from the URDF by [`so_arm_mujoco`](so_arm_mujoco/README.md), which is also usable entirely standalone with no ROS. `mujoco_ros2_plugins` and `mujoco_ros2_control_plugins` add a simulated `/emergency_stop` (cuts actuation so the arm falls, matching real hardware — see the Safety section above) and, for SO101, the wrist camera on `/image_raw`/`/camera_info`, matching the real driver's topics. This closes the ROS-graph gap with real hardware, but the underlying dynamics are still uncalibrated (see [`so_arm_mujoco`'s Limitations](so_arm_mujoco/README.md#limitations)) — this mode is for integration/graph testing, not for validating precise hardware dynamics. To watch a headless run (`mujoco_headless:=true`) from another machine, run `foxglove_bridge` and connect [Foxglove](https://foxglove.dev/) to `ws://<host>:8765`.
+`ros2_control_hardware_type:=mujoco` runs the same launch files against a MuJoCo model instead of the hardware. The model is generated at launch from the URDF by [`so_arm_mujoco`](so_arm_mujoco/README.md), which is also usable standalone with no ROS. `mujoco_ros2_plugins` and `mujoco_ros2_control_plugins` add a simulated `/emergency_stop` and, for SO101, the wrist camera on `/image_raw`/`/camera_info`, matching the real driver's topics. The dynamics are approximate (see [`so_arm_mujoco`'s Limitations](so_arm_mujoco/README.md#limitations)): use this mode for integration and graph testing, not for validating precise hardware dynamics. To watch a headless run (`mujoco_headless:=true`) from another machine, run `foxglove_bridge` and connect [Foxglove](https://foxglove.dev/) to `ws://<host>:8765`.
+
+## Sag compensation
+
+The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chained controller, `sag_compensator`, in front of the hardware offsets every arm command to cancel it, for MoveIt, Servo, teleop and replay alike. The shipped values were fitted on one SO101 and only apply between the `rest` and `ready` poses: refit them for your arm in [`sag_compensator.yaml`](so_arm_control/config/sag_compensator.yaml), or set `enabled: false`. Toggle it live with `ros2 param set /sag_compensator enabled true|false`. See [`so_arm_control`](so_arm_control/README.md#sag-compensator).
 
 ## Gripper compliance (experimental, untested)
 
@@ -178,19 +210,53 @@ ros2 launch so_arm_control control.launch.py use_mock:=true
 ros2 launch so_arm_moveit move_group.launch.py
 ```
 
-MoveIt needs different controllers than teleop (an arm-only trajectory controller and a gripper action controller), so `moveit.launch.py` starts the control stack in that mode directly (and has no teleop or record/replay - the two can't command the arm at once; use `teleop.launch.py` for those). Launched on its own, `move_group.launch.py` instead switches a running control stack into [`moveit` mode](so_arm_control/README.md#controller-modes) and back to the default `teleop` mode on exit - nothing is switched by hand, and teleop, record/replay and the bridge are unaffected. `servo:=true` runs MoveIt Servo instead. It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
+Pose goals are solved by `pick_ik` by default; add `kinematics_solver:=kdl` to either command to fall back to KDL.
+
+MoveIt needs different controllers than teleop, and two controllers can't command the same joint, so the control stack runs in one of three [controller modes](so_arm_control/README.md#controller-modes) at a time:
+
+```mermaid
+flowchart LR
+    subgraph modes["Controller modes, one active at a time"]
+        TM["teleop (default)<br/>so_arm_controller"]
+        MM["moveit<br/>arm_trajectory_controller<br/>gripper_controller"]
+        SM["servo<br/>forward_position_controller<br/>gripper_controller"]
+    end
+    T["teleop.launch.py"] -->|"starts in"| TM
+    M["moveit.launch.py"] -->|"starts in"| MM
+    S["moveit.launch.py servo:=true"] -->|"starts in"| SM
+    G["move_group.launch.py<br/>on a running stack"] -.->|"switches to moveit mode, back to teleop on exit"| MM
+```
+
+`moveit.launch.py` starts the control stack in the right mode directly, with no teleop or record/replay (use `teleop.launch.py` for those). Launched on its own, `move_group.launch.py` switches a running stack for you and restores teleop mode on exit, so nothing is switched by hand. It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
 
 ## Leader-follower (dual arm)
 
-`so_arm_bringup leader_follower.launch.py` runs two arms: the leader under `/leader` with full control and teleop, the follower under `/follower` tracking the leader's realized joint states live. Teach-and-repeat records from the leader; replaying it drives the follower (not the leader) instead, so a recorded demonstration can be played back on a second arm. See [`so_arm_bringup`'s README](so_arm_bringup/README.md#how-it-works) for how the namespacing and topic redirection work.
+`so_arm_bringup leader_follower.launch.py` runs two arms: the leader under `/leader` with full control and teleop, the follower under `/follower` tracking the leader's realized joint states live. Teach-and-repeat records from the leader; replaying it drives the follower (not the leader) instead, so a recorded demonstration can be played back on a second arm. See [`so_arm_bringup`'s README](so_arm_bringup/README.md#design) for how the namespacing and topic redirection work.
 
 ## Tests
 
-CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:<distro>` containers for **Kilted, Jazzy and Lyrical**. Besides unit and config tests, there are `launch_testing` integration tests that bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101 (its own control launch, MoveIt launch and checker tests), and `so_arm_moveit` end to end - mode switching, joint and named-state goals through `/move_action`, a namespaced stack, and Servo joint jog with and without the wrist camera model. The MoveIt tests skip themselves when MoveIt isn't installed.
+```bash
+cd so_arm_control/test && for f in test_*.py; do pytest "$f" -q; done   # one file per invocation, in each package
+```
 
-Each package's README has the exact commands. Two things to know when running them yourself:
-- Run one test file per `pytest` invocation (as CI does): pinocchio and python-fcl need incompatible numpy ABIs, and each launch test owns the ROS graph while it runs.
-- The `launch_testing` pytest plugin needs `pytest<8` (see `requirements-dev.txt`); with a newer pytest the launch tests fail to load.
+Each package's README has its exact commands. Run one test file per `pytest` invocation, as CI does: pinocchio and python-fcl need incompatible numpy ABIs, and each launch test owns the ROS graph while it runs. The `launch_testing` pytest plugin needs `pytest<8` (see `requirements-dev.txt`). The MoveIt tests skip themselves when MoveIt isn't installed.
+
+## Design
+
+Every teleop input reaches the arm along one path, and replay always takes priority over manual control while it is active ([details](so_arm_control/README.md#design)):
+
+```mermaid
+flowchart LR
+    JOY["Joystick"] --> IK["teleop_ik_node"]
+    IK -->|"ik"| SW["joint_state_switch_node<br/>priority: replay, gui, ik"]
+    GUI["GUI sliders"] -->|"gui"| SW
+    REP["record_replay_node"] -->|"replay"| SW
+    SW --> BR["joint_trajectory_bridge_node<br/>self-collision check"]
+    BR --> CTL["so_arm_controller"]
+    CTL --> HW["sts_hardware_interface"]
+```
+
+CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:<distro>` containers for Kilted, Jazzy and Lyrical. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
 
 ## License
 
