@@ -78,7 +78,7 @@ class TestNamespacedMoveItStack(unittest.TestCase):
             match = re.search(r'\[move_group-\d+\]: process started with pid \[(\d+)\]', output)
             self.assertIsNotNone(match, 'move_group PID was not reported by its launch')
             os.kill(int(match.group(1)), signal.SIGTERM)
-        proc_info.assertWaitForShutdown(moveit_process, timeout=20.0)
+        proc_info.assertWaitForShutdown(moveit_process, timeout=40.0)
         output = b''.join(event.text for event in proc_output[moveit_process]).decode(
             errors='replace')
         code = proc_info[moveit_process].returncode

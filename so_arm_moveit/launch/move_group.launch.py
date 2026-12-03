@@ -107,9 +107,13 @@ def _load_yaml(path):
 
 
 def controller_transition(states, modes, target):
-    """The active-set delta, or None while a required controller is not configured."""
+    """The active-set delta, or None until the mode can be switched to: its own controllers must be
+    configured, and the always-active ones (the broadcasters, and the chained sag_compensator the
+    motion controllers write to) must be active, or the controller manager rejects the switch."""
     wanted = set(modes['modes'][target])
-    if any(states.get(name) not in ('active', 'inactive') for name in wanted):
+    always = set(modes.get('always', []))
+    if any(states.get(name) not in ('active', 'inactive') for name in wanted) \
+            or any(states.get(name) != 'active' for name in always):
         return None
     motion = {name for names in modes['modes'].values() for name in names}
     active = {name for name, state in states.items() if state == 'active'}
@@ -305,7 +309,7 @@ def launch_setup(context):
 
         def switch_to(target, restoring=False):
             try:
-                switch_controller_mode(manager, modes, target, timeout=8.0 if restoring else 60.0)
+                switch_controller_mode(manager, modes, target, timeout=10.0 if restoring else 60.0)
             except (RuntimeError, TimeoutError) as exc:
                 if not restoring:
                     raise RuntimeError(f'Cannot start MoveIt in controller mode {target!r}: {exc}') from exc

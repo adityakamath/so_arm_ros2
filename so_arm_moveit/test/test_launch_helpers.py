@@ -77,6 +77,17 @@ def test_controller_transition_waits_for_required_controllers():
         MODES, 'moveit') is None
 
 
+def test_controller_transition_waits_for_the_always_active_controllers():
+    modes = {**MODES, 'always': ['joint_state_broadcaster', 'sag_compensator']}
+    states = {'so_arm_controller': 'active', 'arm_trajectory_controller': 'inactive',
+              'gripper_controller': 'inactive', 'forward_position_controller': 'inactive',
+              'joint_state_broadcaster': 'active', 'sag_compensator': 'inactive'}
+    assert launch.controller_transition(states, modes, 'moveit') is None
+    states['sag_compensator'] = 'active'
+    assert launch.controller_transition(states, modes, 'moveit') == (
+        ['arm_trajectory_controller', 'gripper_controller'], ['so_arm_controller'])
+
+
 @pytest.mark.parametrize('failure', [None, 'unavailable', 'rejected', 'wrong_state'])
 def test_controller_switch_waits_and_verifies_the_result(monkeypatch, failure):
     """Exercise the real switch helper against service doubles, including a false success."""
