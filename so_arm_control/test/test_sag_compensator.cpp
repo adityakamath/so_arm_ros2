@@ -9,11 +9,13 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "controller_interface/controller_interface_params.hpp"
 #include "hardware_interface/handle.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "pinocchio/algorithm/rnea.hpp"
 #include "pinocchio/parsers/urdf.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -21,6 +23,18 @@
 
 namespace
 {
+// Newer ros2_control loans a shared_ptr<CommandInterface>, Jazzy a CommandInterface&.
+template<typename Handle>
+hardware_interface::LoanedCommandInterface loan(const Handle & handle)
+{
+  using Loaned = hardware_interface::LoanedCommandInterface;
+  if constexpr (std::is_constructible_v<Loaned, typename Handle::element_type &>) {
+    return Loaned(*handle);
+  } else {
+    return Loaned(handle);
+  }
+}
+
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kDt = 0.02;
 
@@ -104,7 +118,7 @@ public:
         auto handle = std::make_shared<hardware_interface::CommandInterface>(
           kJoints[j], i == 0 ? "position" : "velocity", &hardware_[j * 2 + i]);
         handles_.push_back(handle);
-        loaned.emplace_back(handle);
+        loaned.push_back(loan(handle));
       }
     }
     controller_.assign_interfaces(std::move(loaned), {});

@@ -24,14 +24,15 @@ CallbackReturn SagCompensator::on_init()
 {
   try {
     auto node = get_node();
-    node->declare_parameter<std::vector<std::string>>("joints", {});
-    node->declare_parameter<std::vector<std::string>>("interfaces", {"position", "velocity"});
-    node->declare_parameter<std::vector<std::string>>("compensated_joints", {});
-    node->declare_parameter<std::vector<double>>("k_eff", {});
-    node->declare_parameter<std::vector<double>>("friction_offset", {});
-    node->declare_parameter<std::vector<double>>("bias", {});
-    node->declare_parameter<std::vector<double>>("command_min", {});
-    node->declare_parameter<std::vector<double>>("command_max", {});
+    node->declare_parameter<std::vector<std::string>>("joints", std::vector<std::string>{});
+    node->declare_parameter<std::vector<std::string>>(
+      "interfaces", std::vector<std::string>{"position", "velocity"});
+    node->declare_parameter<std::vector<std::string>>("compensated_joints", std::vector<std::string>{});
+    node->declare_parameter<std::vector<double>>("k_eff", std::vector<double>{});
+    node->declare_parameter<std::vector<double>>("friction_offset", std::vector<double>{});
+    node->declare_parameter<std::vector<double>>("bias", std::vector<double>{});
+    node->declare_parameter<std::vector<double>>("command_min", std::vector<double>{});
+    node->declare_parameter<std::vector<double>>("command_max", std::vector<double>{});
     node->declare_parameter<double>("max_offset", 0.1);
     node->declare_parameter<double>("offset_slew_rate", 0.35);
     node->declare_parameter<double>("direction_velocity_threshold", 0.02);
@@ -155,13 +156,13 @@ CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
     compensated_.push_back(c);
   }
 
-  reference_interfaces_.assign(joints_.size() * interfaces_.size(), kNaN);
+  reference_values_.assign(joints_.size() * interfaces_.size(), kNaN);
   return CallbackReturn::SUCCESS;
 }
 
 CallbackReturn SagCompensator::on_activate(const rclcpp_lifecycle::State &)
 {
-  std::fill(reference_interfaces_.begin(), reference_interfaces_.end(), kNaN);
+  std::fill(reference_values_.begin(), reference_values_.end(), kNaN);
   for (auto & c : compensated_) {
     c.last_reference = kNaN;
     c.direction = 0.0;
@@ -178,13 +179,15 @@ CallbackReturn SagCompensator::on_deactivate(const rclcpp_lifecycle::State &)
 std::vector<hardware_interface::CommandInterface::SharedPtr>
 SagCompensator::on_export_reference_interfaces_list()
 {
+  // The exported interfaces point into reference_values_, so it must not be resized afterwards.
+  reference_values_.resize(joints_.size() * interfaces_.size(), kNaN);
   std::vector<hardware_interface::CommandInterface::SharedPtr> interfaces;
-  interfaces.reserve(reference_interfaces_.size());
+  interfaces.reserve(reference_values_.size());
   for (size_t j = 0; j < joints_.size(); ++j) {
     for (size_t i = 0; i < interfaces_.size(); ++i) {
       interfaces.push_back(std::make_shared<hardware_interface::CommandInterface>(
         std::string(get_node()->get_name()), joints_[j] + "/" + interfaces_[i],
-        &reference_interfaces_[ref_index(j, i)]));
+        &reference_values_[ref_index(j, i)]));
     }
   }
   return interfaces;
@@ -207,7 +210,7 @@ return_type SagCompensator::update_and_write_commands(
   bool have_pose = false;
   if (enabled) {
     for (size_t j = 0; j < joints_.size(); ++j) {
-      const double ref = reference_interfaces_[ref_index(j, position_interface_)];
+      const double ref = reference_values_[ref_index(j, position_interface_)];
       if (joint_idx_q_[j] != std::numeric_limits<pinocchio::Index>::max() && std::isfinite(ref)) {
         q_[joint_idx_q_[j]] = ref;
         have_pose = true;
@@ -217,7 +220,7 @@ return_type SagCompensator::update_and_write_commands(
   }
 
   for (auto & c : compensated_) {
-    const double ref = reference_interfaces_[ref_index(c.joint_index, position_interface_)];
+    const double ref = reference_values_[ref_index(c.joint_index, position_interface_)];
     if (!std::isfinite(ref)) {continue;}
 
     if (std::isfinite(c.last_reference) && dt > 0.0 &&
@@ -242,7 +245,7 @@ return_type SagCompensator::update_and_write_commands(
   size_t index = 0;
   for (size_t j = 0; j < joints_.size(); ++j) {
     for (size_t i = 0; i < interfaces_.size(); ++i, ++index) {
-      double value = reference_interfaces_[ref_index(j, i)];
+      double value = reference_values_[ref_index(j, i)];
       if (!std::isfinite(value)) {continue;}
       if (i == position_interface_) {
         for (const auto & c : compensated_) {

@@ -62,6 +62,10 @@ private:
 
   size_t ref_index(size_t joint, size_t iface) const {return joint * interfaces_.size() + iface;}
 
+  // Backing store of the exported reference interfaces. The base class's own reference_interfaces_
+  // must stay empty with the current ros2_control API, so this controller keeps its own.
+  std::vector<double> reference_values_;
+
   std::vector<std::string> joints_;
   std::vector<std::string> interfaces_;
   size_t position_interface_ = 0;
