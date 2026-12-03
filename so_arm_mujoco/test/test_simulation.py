@@ -5,6 +5,7 @@ import mujoco
 import numpy as np
 import pytest
 
+from so_arm_mujoco.cli import run_headless
 from so_arm_mujoco.simulation import (
     Simulation,
     build_model_xml,
@@ -131,3 +132,9 @@ def test_ee_pose_is_finite(sim):
     assert np.all(np.isfinite(pose['position']))
     assert np.all(np.isfinite(pose['orientation']))
     assert len(pose['orientation']) == 4
+
+
+def test_cli_run_headless_steps_without_crashing():
+    info = run_headless(model='so101', steps=50)
+
+    assert info['time'] > 0.0

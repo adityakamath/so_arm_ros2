@@ -16,9 +16,9 @@ MuJoCo models of the SO-ARM100 family (SO100, SO101), generated from `so_arm_des
 | `so_arm_mujoco/keyboard.py` | Shared held-key tracking and e-stop, used by both viewers |
 | `so_arm_mujoco/benchmark_mujoco.py` | Per-joint step-response measurement |
 | `so_arm_mujoco/mujoco_env.py` | `SoArmEnv` / `SoArmVecEnv` Gymnasium environments |
-| `mjcf/so_arm.mjcf.xacro`, `sts3215.mjcf.xacro` | MJCF sources: model geometry and the identified servo actuator/joint defaults |
+| `mjcf/so_arm.mjcf.xacro`, `sts3215.mjcf.xacro` | MJCF sources: model geometry, and the servo actuator/joint defaults (scaled per arm for the SO101, see [Configuration](#configuration)) |
 | `mjcf/scenes/flat.mjcf.xacro`, `arena.mjcf.xacro` | Named scenes (`--scene`, see [Configuration](#configuration)) - bare skybox+floor, and a tabletop workspace with graspable cubes/tray |
-| `mjcf/so100.xml`, `so101.xml` | Pre-built models (scene=flat), read directly for default arguments — see [Regenerating](#regenerating-the-committed-models) |
+| `mjcf/so100.xml`, `so101.xml` | Pre-built models (scene=flat), read directly for default arguments — see [Maintaining](#maintaining-the-committed-models) |
 | `config/mujoco_ros2_control_plugins.yaml` | `mujoco_ros2_control` plugin config: the simulated `/emergency_stop`, loaded by `so_arm_control` in ROS mode |
 | `config/mujoco_ros2_control_plugins_so101_camera.yaml` | Same, for the simulated wrist camera — SO101 + `wrist_camera_urdf:=true` only |
 
@@ -76,7 +76,7 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 
 `mujoco_headless:=false` (the default) opens the MuJoCo viewer; `true` needs no display. To watch a headless run from another machine, start `foxglove_bridge` and connect [Foxglove](https://foxglove.dev/) to `ws://<host>:8765`.
 
-`so_arm_control`'s `control.launch.py` loads this package's `config/mujoco_ros2_control_plugins.yaml` into `mujoco_ros2_control`'s node, adding a simulated `/emergency_stop` (`mujoco_ros2_plugins/EmergencyStopPlugin`) and, for SO101 with `wrist_camera_urdf:=true`, the wrist camera (`mujoco_ros2_control_plugins/CameraPlugin`, `config/mujoco_ros2_control_plugins_so101_camera.yaml`) on the same `/image_raw`/`/camera_info` topics the real driver uses. The simulated e-stop **cuts actuation for every actuator**, so the arm falls under gravity (plus its own passive damping/frictionloss) — matching the standalone tools' `keyboard.py` `EStop` and the real gravity-drop on power cut. The underlying dynamics are still uncalibrated (see [Limitations](#limitations)), so treat this as integration testing of the ROS graph and failure-mode behavior, not a precise physics match.
+`so_arm_control`'s `control.launch.py` loads this package's `config/mujoco_ros2_control_plugins.yaml` into `mujoco_ros2_control`'s node, adding a simulated `/emergency_stop` (`mujoco_ros2_plugins/EmergencyStopPlugin`) and, for SO101 with `wrist_camera_urdf:=true`, the wrist camera (`mujoco_ros2_control_plugins/CameraPlugin`, `config/mujoco_ros2_control_plugins_so101_camera.yaml`) on the same `/image_raw`/`/camera_info` topics the real driver uses. The simulated e-stop **cuts actuation for every actuator**, so the arm falls under gravity, like the real arm on a power cut. The dynamics are approximate (see [Limitations](#limitations)): use this for integration testing of the ROS graph and failure modes, not as a precise physics match.
 
 ### Gymnasium (`--gym` extra)
 
@@ -101,13 +101,21 @@ No reward, task or termination logic is defined here on purpose — this provide
 | `--scene` | `flat` | `flat` (skybox+floor), `arena` (flat + three graspable cubes and a tray, all within SO101's reach - `teleop_ik --scene arena` is the natural way to try it), or `none` (compose into an external scene) |
 | `--headless` | off | `cli.py preview` only: step and exit, no GUI |
 
-Timestep, integrator, and the STS3215 servo's actuator gain/damping/friction (identified via [Rhoban's BAM project](https://github.com/Rhoban/bam)) are set directly in `mjcf/so_arm.mjcf.xacro` and `sts3215.mjcf.xacro`; there is no separate `config/mujoco.yaml` here — one servo class and no wheel/payload kinematics leaves little to externalize.
+Timestep, integrator and the STS3215 servo's actuator gain, damping and friction (identified via [Rhoban's BAM project](https://github.com/Rhoban/bam)) are set in `mjcf/so_arm.mjcf.xacro` and `sts3215.mjcf.xacro`.
+
+**Per-arm stiffness (SO101, ROS simulation).** The shoulder, elbow and wrist servos' stiffness follows the `k_eff` values in `so_arm_control`'s [`config/sag_compensator.yaml`](../so_arm_control/README.md#sag-compensator) `so101.real` block, so the simulated arm sags like yours. `control.launch.py` passes them to the model's xacro as `k_eff_shoulder_lift`, `k_eff_elbow_flex` and `k_eff_wrist_flex` and compiles the model at launch; there is nothing to enter here and nothing to regenerate when you refit. The standalone tools and the committed `mjcf/so101.xml` use the defaults (25.74, 7.73, 9.64).
 
 ## Limitations
 
-Contact, friction, servo dynamics and inertias are uncalibrated approximations beyond the identified servo gains, with no torque-speed curves, backlash or sensor noise.
+Contact, friction, servo dynamics and inertias are uncalibrated approximations beyond the identified servo gains, with no torque-speed curves, backlash or sensor noise. A simulated servo is never softer than 30% of the identified STS3215 stiffness, because a softer one is slower than the real servo, so a very soft elbow or wrist sags less in simulation than on the real arm.
 
-## Regenerating the committed models
+## Tests
+
+```bash
+pytest test -q
+```
+
+## Maintaining the committed models
 
 `mjcf/so100.xml` and `mjcf/so101.xml` are pre-compiled from `mjcf/so_arm.mjcf.xacro` and read back directly by `build_model_xml()` for default arguments, so **an edit to the xacro (or to `so_arm_description`'s URDF) does nothing until they're regenerated**:
 
@@ -115,18 +123,12 @@ Contact, friction, servo dynamics and inertias are uncalibrated approximations b
 python3 -m so_arm_mujoco.cli build --commit     # rewrites every committed mjcf/<model>.xml
 ```
 
-`test_generated_assets.py` fails if either file drifts from the xacro, so CI catches a missed regeneration rather than letting the stale copy silently win. It also checks the committed files keep mesh paths relative, resolve all `$(find ...)`/`xacro:include`, and still load.
+## Design
 
-`test_urdf_agreement.py` is the companion check in the other direction: it reimplements the URDF's kinematics independently and verifies the MJCF agrees on link poses, joint limits, joint rotation axes, full forward kinematics, the wrist camera's optical frame, and the `end_effector_link` site.
+The model is compiled from `so_arm_description`'s URDF at launch, so geometry and actuator tuning have one source and the simulation can't drift from the ROS description. There is no separate `config/mujoco.yaml`: one servo class and no wheel/payload kinematics leaves little to externalize.
 
-### Joint sign convention
+**Servo model.** The STS3215 defaults are the identified values for one servo. For the SO101's three load-carrying joints, the xacro scales stiffness to the fitted `k_eff`, and scales damping, armature, friction and force limit by the same factor so the step response stays about as fast as the default (speed matching the real arm matters more here than matching its PID gains). Two floors keep it usable: stiffness never goes below 30% of the default, and passive joint friction never below half the identified value, so a limp arm settles quickly after an e-stop.
 
-Sim joint values match `so_arm_description`'s URDF — and so the real servos through `sts_hardware_interface` — for both models. This is **not** a copy of the URDF's `axis` attributes: some MJCF bodies don't share their URDF link's frame (SO101's `shoulder_link` is turned 180°), so an axis written in this file's frame can need the opposite sign to produce the same physical rotation. `test_joint_axes_reproduce_urdf_world_axes` enforces the frame-agnostic rule directly (`axis_mjcf = R_body_mjcf^T · (R_link_urdf · axis_urdf)`) — don't "tidy" the axes to match the URDF text.
+**Tests.** `test_generated_assets.py` fails if either committed file drifts from the xacro, and checks they keep mesh paths relative, resolve every `$(find ...)`/`xacro:include`, and still load. `test_urdf_agreement.py` is the check in the other direction: it reimplements the URDF's kinematics independently and verifies the MJCF agrees on link poses, joint limits, joint rotation axes, full forward kinematics, the wrist camera's optical frame, and the `end_effector_link` site.
 
-Teleop directions are unaffected: the compensation lives in `teleop_ik.py` (`_wrist_rotation_delta`, and closing the gripper toward its upper limit, matching `so_arm_control`'s `_compute_gripper_target` on the real arm), not in the model.
-
-## Tests
-
-```bash
-pytest test -q
-```
+**Joint sign convention.** Sim joint values match `so_arm_description`'s URDF — and so the real servos through `sts_hardware_interface` — for both models. This is **not** a copy of the URDF's `axis` attributes: some MJCF bodies don't share their URDF link's frame (SO101's `shoulder_link` is turned 180°), so an axis written in this file's frame can need the opposite sign to produce the same physical rotation. `test_joint_axes_reproduce_urdf_world_axes` enforces the frame-agnostic rule directly (`axis_mjcf = R_body_mjcf^T · (R_link_urdf · axis_urdf)`) — don't "tidy" the axes to match the URDF text. Teleop directions are unaffected: the compensation lives in `teleop_ik.py` (`_wrist_rotation_delta`, and closing the gripper toward its upper limit, matching `so_arm_control`'s `_compute_gripper_target` on the real arm), not in the model.

@@ -10,6 +10,22 @@
   <!-- so101 only; mirrors urdf's wrist_camera_urdf arg. False omits the camera bodies below. -->
   <xacro:arg name="wrist_camera_mjcf" default="true"/>
   <xacro:property name="so_arm_config" value="$(arg so_arm_config)"/>
+  <!-- so101: the three load-carrying joints sag under gravity like the real arm. Their stiffness (kp) is the
+       fitted k_eff of the real servo (the k_eff_* arguments; control.launch.py passes the ones from so_arm_control's
+       sag_compensator.yaml), but never below 30% of the default kp: a softer joint is slower than the real servo,
+       because the link's inertia dominates. Damping, armature, frictionloss and forcerange follow kp by the same
+       factor (kp / the default kp), which keeps each joint's step response close to the default's; `tune` holds
+       per-joint multipliers fitted against that step response (link inertias are the same on every SO-101). -->
+  <xacro:arg name="k_eff_shoulder_lift" default="25.74"/>
+  <xacro:arg name="k_eff_elbow_flex" default="7.73"/>
+  <xacro:arg name="k_eff_wrist_flex" default="9.64"/>
+  <xacro:property name="kp_floor" value="${0.3 * sts3215_kp}"/>
+  <!-- Joint friction scales with kp too, but never below half the identified value: gearbox friction exists
+       whether or not the servo is powered, and it alone settles the limp arm after an e-stop. -->
+  <xacro:property name="fl_floor" value="${0.5 * sts3215_frictionloss}"/>
+  <xacro:property name="kp_sim" value="${dict(shoulder_lift=max($(arg k_eff_shoulder_lift), kp_floor), elbow_flex=max($(arg k_eff_elbow_flex), kp_floor), wrist_flex=max($(arg k_eff_wrist_flex), kp_floor))}"/>
+  <xacro:property name="kscale" value="${dict(shoulder_lift=kp_sim['shoulder_lift'] / sts3215_kp, elbow_flex=kp_sim['elbow_flex'] / sts3215_kp, wrist_flex=kp_sim['wrist_flex'] / sts3215_kp)}"/>
+  <xacro:property name="tune" value="${dict(shoulder_lift=dict(damping=1.0, armature=0.75), elbow_flex=dict(damping=1.0, armature=0.2), wrist_flex=dict(damping=1.0, armature=1.0))}"/>
 
   <compiler angle="radian"/>
   <!-- implicitfast trades a bit of speed for much better stability on stiff position actuators
@@ -30,9 +46,26 @@
 
   <actuator>
     <position class="sts3215" name="shoulder_pan_joint" joint="shoulder_pan_joint" inheritrange="1"/>
-    <position class="sts3215" name="shoulder_lift_joint" joint="shoulder_lift_joint" inheritrange="1"/>
-    <position class="sts3215" name="elbow_flex_joint" joint="elbow_flex_joint" inheritrange="1"/>
-    <position class="sts3215" name="wrist_flex_joint" joint="wrist_flex_joint" inheritrange="1"/>
+    <xacro:if value="${so_arm_config == 'so101'}">
+      <!-- shoulder_lift, elbow_flex and wrist_flex use a lower kp so they sag under gravity like the real
+           arm (static sag = torque / kp; measured on the real SO-101 at about 3x what kp 42.9 gives).
+           Their damping, frictionloss, armature (on the joints below) and forcerange are scaled by the same
+           factor as kp, which keeps each joint's step response the same as the sts3215 default. -->
+      <position class="sts3215" name="shoulder_lift_joint" joint="shoulder_lift_joint" inheritrange="1"
+                kp="${round(kp_sim['shoulder_lift'], 3)}"
+                forcerange="-${round(sts3215_forcerange * kscale['shoulder_lift'], 3)} ${round(sts3215_forcerange * kscale['shoulder_lift'], 3)}"/>
+      <position class="sts3215" name="elbow_flex_joint" joint="elbow_flex_joint" inheritrange="1"
+                kp="${round(kp_sim['elbow_flex'], 3)}"
+                forcerange="-${round(sts3215_forcerange * kscale['elbow_flex'], 3)} ${round(sts3215_forcerange * kscale['elbow_flex'], 3)}"/>
+      <position class="sts3215" name="wrist_flex_joint" joint="wrist_flex_joint" inheritrange="1"
+                kp="${round(kp_sim['wrist_flex'], 3)}"
+                forcerange="-${round(sts3215_forcerange * kscale['wrist_flex'], 3)} ${round(sts3215_forcerange * kscale['wrist_flex'], 3)}"/>
+    </xacro:if>
+    <xacro:unless value="${so_arm_config == 'so101'}">
+      <position class="sts3215" name="shoulder_lift_joint" joint="shoulder_lift_joint" inheritrange="1"/>
+      <position class="sts3215" name="elbow_flex_joint" joint="elbow_flex_joint" inheritrange="1"/>
+      <position class="sts3215" name="wrist_flex_joint" joint="wrist_flex_joint" inheritrange="1"/>
+    </xacro:unless>
     <position class="sts3215" name="wrist_roll_joint" joint="wrist_roll_joint" inheritrange="1"/>
     <position class="sts3215" name="gripper_joint" joint="gripper_joint" inheritrange="1"/>
   </actuator>
@@ -205,7 +238,9 @@
                 mesh="rotation_pitch_so101_v1" material="light_grey"/>
 
           <body name="upper_arm_link" pos="-0.0303992 -0.0182778 -0.0542" quat="0.5 -0.5 -0.5 -0.5">
-            <joint axis="0 0 -1" name="shoulder_lift_joint" range="-1.74533 1.74533" class="sts3215"/>
+            <joint axis="0 0 -1" name="shoulder_lift_joint" range="-1.74533 1.74533" class="sts3215"
+                   damping="${round(sts3215_damping * kscale['shoulder_lift'] * tune['shoulder_lift']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['shoulder_lift'], fl_floor), 4)}"
+                   armature="${round(sts3215_armature * kscale['shoulder_lift'] * tune['shoulder_lift']['armature'], 5)}"/>
             <inertial pos="-0.0898471 -0.00838224 0.0184089" mass="0.103"
                       fullinertia="4.08002e-05 0.000147318 0.000142487 -1.97819e-05 -4.03016e-08 8.97326e-09"/>
             <geom class="visual" pos="-0.11257 -0.0155 0.0187" quat="0 -0.707107 0.707107 0"
@@ -218,7 +253,9 @@
                   mesh="upper_arm_so101_v1" material="light_grey"/>
 
             <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.69 1.69" class="sts3215"/>
+              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.69 1.69" class="sts3215"
+                     damping="${round(sts3215_damping * kscale['elbow_flex'] * tune['elbow_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['elbow_flex'], fl_floor), 4)}"
+                     armature="${round(sts3215_armature * kscale['elbow_flex'] * tune['elbow_flex']['armature'], 5)}"/>
               <inertial pos="-0.0980701 0.00324376 0.0182831" mass="0.104"
                         fullinertia="2.87438e-05 0.000159844 0.00014529 7.41152e-06 1.26409e-06 -4.90188e-08"/>
               <geom class="visual" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"
@@ -235,7 +272,9 @@
                     mesh="sts3215_03a_v1" material="charcoal"/>
 
               <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-                <joint axis="0 0 -1" name="wrist_flex_joint" range="-1.65806 1.65806" class="sts3215"/>
+                <joint axis="0 0 -1" name="wrist_flex_joint" range="-1.65806 1.65806" class="sts3215"
+                       damping="${round(sts3215_damping * kscale['wrist_flex'] * tune['wrist_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['wrist_flex'], fl_floor), 4)}"
+                       armature="${round(sts3215_armature * kscale['wrist_flex'] * tune['wrist_flex']['armature'], 5)}"/>
                 <inertial pos="-0.000103312 -0.0386143 0.0281156" mass="0.079"
                           fullinertia="3.68263e-05 2.5391e-05 2.1e-05 1.7893e-08 -5.28128e-08 3.6412e-06"/>
                 <geom class="visual" pos="0 -0.0424 0.0306" quat="0.5 0.5 0.5 -0.5"

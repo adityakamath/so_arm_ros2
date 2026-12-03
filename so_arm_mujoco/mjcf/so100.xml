@@ -32,7 +32,7 @@
          actually applies - bam.to_mujoco's static export omits it, a known gap in that
          deprecated tool). kp/error_gain/max_pwm=32/0.166/0.97 are STS3215Actuator's firmware
          constants (fixed across supply voltages); vin=12 for this identified variant. -->
-      <joint armature="0.032460" damping="1.057835" frictionloss="0.195871"/>
+      <joint armature="0.03246" damping="1.057835" frictionloss="0.195871"/>
       <position forcerange="-8.537717 8.537717" kp="42.911886" kv="0.0"/>
       <default class="visual">
         <geom conaffinity="0" contype="0" density="0" group="2" type="mesh"/>

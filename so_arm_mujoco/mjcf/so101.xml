@@ -32,7 +32,7 @@
          actually applies - bam.to_mujoco's static export omits it, a known gap in that
          deprecated tool). kp/error_gain/max_pwm=32/0.166/0.97 are STS3215Actuator's firmware
          constants (fixed across supply voltages); vin=12 for this identified variant. -->
-      <joint armature="0.032460" damping="1.057835" frictionloss="0.195871"/>
+      <joint armature="0.03246" damping="1.057835" frictionloss="0.195871"/>
       <position forcerange="-8.537717 8.537717" kp="42.911886" kv="0.0"/>
       <default class="visual">
         <geom conaffinity="0" contype="0" density="0" group="2" type="mesh"/>
@@ -44,9 +44,13 @@
   </default>
   <actuator>
     <position class="sts3215" inheritrange="1" joint="shoulder_pan_joint" name="shoulder_pan_joint"/>
-    <position class="sts3215" inheritrange="1" joint="shoulder_lift_joint" name="shoulder_lift_joint"/>
-    <position class="sts3215" inheritrange="1" joint="elbow_flex_joint" name="elbow_flex_joint"/>
-    <position class="sts3215" inheritrange="1" joint="wrist_flex_joint" name="wrist_flex_joint"/>
+    <!-- shoulder_lift, elbow_flex and wrist_flex use a lower kp so they sag under gravity like the real
+           arm (static sag = torque / kp; measured on the real SO-101 at about 3x what kp 42.9 gives).
+           Their damping, frictionloss, armature (on the joints below) and forcerange are scaled by the same
+           factor as kp, which keeps each joint's step response the same as the sts3215 default. -->
+    <position class="sts3215" forcerange="-5.121 5.121" inheritrange="1" joint="shoulder_lift_joint" kp="25.74" name="shoulder_lift_joint"/>
+    <position class="sts3215" forcerange="-2.561 2.561" inheritrange="1" joint="elbow_flex_joint" kp="12.874" name="elbow_flex_joint"/>
+    <position class="sts3215" forcerange="-2.561 2.561" inheritrange="1" joint="wrist_flex_joint" kp="12.874" name="wrist_flex_joint"/>
     <position class="sts3215" inheritrange="1" joint="wrist_roll_joint" name="wrist_roll_joint"/>
     <position class="sts3215" inheritrange="1" joint="gripper_joint" name="gripper_joint"/>
   </actuator>
@@ -97,14 +101,14 @@
         <geom class="visual" material="light_grey" mesh="rotation_pitch_so101_v1" pos="0.0122008 2.22413e-05 0.0464" quat="0.707107 -0.707107 0 0"/>
         <geom class="collision" material="light_grey" mesh="rotation_pitch_so101_v1" pos="0.0122008 2.22413e-05 0.0464" quat="0.707107 -0.707107 0 0"/>
         <body name="upper_arm_link" pos="-0.0303992 -0.0182778 -0.0542" quat="0.5 -0.5 -0.5 -0.5">
-          <joint axis="0 0 -1" class="sts3215" name="shoulder_lift_joint" range="-1.74533 1.74533"/>
+          <joint armature="0.0146" axis="0 0 -1" class="sts3215" damping="0.6345" frictionloss="0.1175" name="shoulder_lift_joint" range="-1.74533 1.74533"/>
           <inertial fullinertia="4.08002e-05 0.000147318 0.000142487 -1.97819e-05 -4.03016e-08 8.97326e-09" mass="0.103" pos="-0.0898471 -0.00838224 0.0184089"/>
           <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="-0.11257 -0.0155 0.0187" quat="0 -0.707107 0.707107 0"/>
           <geom class="collision" material="charcoal" mesh="sts3215_03a_v1" pos="-0.11257 -0.0155 0.0187" quat="0 -0.707107 0.707107 0"/>
           <geom class="visual" material="light_grey" mesh="upper_arm_so101_v1" pos="-0.065085 0.012 0.0182" quat="0 1 0 0"/>
           <geom class="collision" material="light_grey" mesh="upper_arm_so101_v1" pos="-0.065085 0.012 0.0182" quat="0 1 0 0"/>
           <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-            <joint axis="0 0 -1" class="sts3215" name="elbow_flex_joint" range="-1.69 1.69"/>
+            <joint armature="0.00195" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="elbow_flex_joint" range="-1.69 1.69"/>
             <inertial fullinertia="2.87438e-05 0.000159844 0.00014529 7.41152e-06 1.26409e-06 -4.90188e-08" mass="0.104" pos="-0.0980701 0.00324376 0.0182831"/>
             <geom class="visual" material="light_grey" mesh="under_arm_so101_v1" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"/>
             <geom class="collision" material="light_grey" mesh="under_arm_so101_v1" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"/>
@@ -113,7 +117,7 @@
             <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="-0.1224 0.0052 0.0187" quat="0 0 1 0"/>
             <geom class="collision" material="charcoal" mesh="sts3215_03a_v1" pos="-0.1224 0.0052 0.0187" quat="0 0 1 0"/>
             <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-              <joint axis="0 0 -1" class="sts3215" name="wrist_flex_joint" range="-1.65806 1.65806"/>
+              <joint armature="0.00974" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="wrist_flex_joint" range="-1.65806 1.65806"/>
               <inertial fullinertia="3.68263e-05 2.5391e-05 2.1e-05 1.7893e-08 -5.28128e-08 3.6412e-06" mass="0.079" pos="-0.000103312 -0.0386143 0.0281156"/>
               <geom class="visual" material="charcoal" mesh="sts3215_03a_no_horn_v1" pos="0 -0.0424 0.0306" quat="0.5 0.5 0.5 -0.5"/>
               <geom class="collision" material="charcoal" mesh="sts3215_03a_no_horn_v1" pos="0 -0.0424 0.0306" quat="0.5 0.5 0.5 -0.5"/>
