@@ -169,7 +169,13 @@ def test_list_controllers_is_asked_again_when_the_first_request_is_lost(monkeypa
                     SimpleNamespace(name=n, state=s) for n, s in current.items()]))
             return future
 
-    node = SimpleNamespace(create_client=lambda service_type, name: Client(),
+    created = []
+
+    def create_client(service_type, name):
+        created.append(name)
+        return Client()
+
+    node = SimpleNamespace(create_client=create_client,
                            destroy_client=lambda client: None, destroy_node=lambda: None)
     monkeypatch.setattr(rclpy.context, 'Context',
                         lambda: SimpleNamespace(try_shutdown=lambda: None))
@@ -179,8 +185,9 @@ def test_list_controllers_is_asked_again_when_the_first_request_is_lost(monkeypa
     monkeypatch.setattr(rclpy, 'create_node', lambda *args, **kwargs: node)
     monkeypatch.setattr(rclpy, 'spin_once', lambda *args, **kwargs: None)
     monkeypatch.setattr(rclpy, 'spin_until_future_complete', lambda *args, **kwargs: None)
-    launch.switch_controller_mode('/controller_manager', MODES, 'moveit')
+    launch.switch_controller_mode('/controller_manager', MODES, 'moveit', discover=1.0)
     assert len(calls) >= 2 and calls[0].cancelled()
+    assert len(created) >= 2  # the retry went through a freshly created client
 
 
 def test_each_kinematics_solver_has_a_config_naming_its_plugin():
