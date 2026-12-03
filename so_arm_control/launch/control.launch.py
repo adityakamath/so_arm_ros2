@@ -7,6 +7,7 @@ file that composes this with teleop.launch.py.
 import os
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ElementTree
 
 import yaml
 
@@ -22,6 +23,10 @@ from so_arm_control.so_arm_utils.namespacing import (
 )
 from so_arm_control.so_arm_utils.robot_description import urdf_xacro_cmd
 from so_arm_control.so_arm_utils.robot_paths import VALID_MODELS
+
+
+# The joints sag_compensator compensates, in the order of sag_compensator.yaml's lists.
+SAG_JOINTS = ('shoulder_lift', 'elbow_flex', 'wrist_flex')
 
 
 def launch_setup(context):
@@ -52,9 +57,14 @@ def launch_setup(context):
         # so_arm.mjcf.xacro's own "scene" arg - 'none' isn't exposed here since composing this
         # arm into an external scene isn't a launch-time concern.
         scene = 'arena' if mujoco_arena.lower() == 'true' else 'flat'
+        # The simulated SO-101 sags like the real one: its load-carrying joints get the stiffness
+        # fitted in sag_compensator.yaml (so_arm_mujoco's xacro applies its own floor and scaling).
+        sag_fit = yaml.safe_load(open(f'{pkg_ctrl}/config/sag_compensator.yaml'))[model]['real']
+        k_eff_args = ([f'k_eff_{joint}:={k_eff}' for joint, k_eff in zip(
+            SAG_JOINTS, sag_fit['k_eff'])] if model == 'so101' else [])
         mjcf_xml = subprocess.run(
             [xacro, f'{pkg_mujoco}/mjcf/so_arm.mjcf.xacro', f'so_arm_config:={model}',
-             f'scene:={scene}'],
+             f'scene:={scene}', *k_eff_args],
             capture_output=True, text=True, check=True,
         ).stdout
         mjcf_file = tempfile.NamedTemporaryFile(
@@ -157,15 +167,39 @@ def launch_setup(context):
     active_motion = set(modes['modes'][controller_mode])
     motion_controllers = sorted({c for names in modes['modes'].values() for c in names})
 
-    def motion_spawner(name):
+    # sag_compensator is chained in front of the hardware: the motion controllers write to
+    # it, not to the joints. It is active in every mode and is spawned in the same call as the mode's
+    # active motion controllers, which ros2_control then activates together in dependency order (a
+    # separate, earlier spawner raced the activation of the controllers chained to it).
+    # control.yaml's parameters plus the block for this model and hardware type (sag_compensator.yaml,
+    # the file to edit for your own arm) go to that call as one file.
+    sag_profile = ('mujoco' if effective_hw_type == 'mujoco'
+                   else 'mock' if use_mock.lower() == 'true' else 'real')
+    effective_control = yaml.safe_load(open(control_yaml))
+    sag_params = effective_control['/**/sag_compensator']['ros__parameters']
+    sag_params.update(yaml.safe_load(open(f'{pkg_ctrl}/config/sag_compensator.yaml'))[model][sag_profile])
+    if sag_profile == 'mujoco' and model == 'so101':
+        # It has to cancel the stiffness the simulated servos actually got, so read it from the model.
+        actuators = {a.get('name'): a for a in ElementTree.fromstring(mjcf_xml).iter('position')}
+        sag_params['k_eff'] = [float(actuators[f'{joint}_joint'].get('kp')) for joint in SAG_JOINTS]
+    with tempfile.NamedTemporaryFile(
+            mode='w', suffix='.yaml', prefix='so_arm_control_', delete=False) as f:
+        yaml.safe_dump(effective_control, f)
+    active_spawner = Node(
+        package='controller_manager', executable='spawner',
+        arguments=['sag_compensator', *[n for n in motion_controllers if n in active_motion],
+                   '-c', 'controller_manager', '--controller-manager-timeout', '30',
+                   '--param-file', f.name], output='both',
+    )
+
+    def inactive_spawner(name):
         return Node(
             package='controller_manager', executable='spawner',
             arguments=[name, '-c', 'controller_manager', '--controller-manager-timeout', '30',
-                       *spawner_params, *([] if name in active_motion else ['--inactive'])],
+                       *spawner_params, '--inactive'],
             output='both',
         )
-    so_arm_controller_spawner = motion_spawner('so_arm_controller')
-    other_motion_spawners = [motion_spawner(n) for n in motion_controllers if n != 'so_arm_controller']
+    inactive_spawners = [inactive_spawner(n) for n in motion_controllers if n not in active_motion]
 
     # NOTE: lekiwi_control's stagger pattern (RegisterEventHandler+OnProcessStart) is NOT used
     # here - actions fired from an event handler callback run outside the synchronous visit
@@ -174,12 +208,12 @@ def launch_setup(context):
     # controller_manager. Plain TimerActions stay inside that tree and are namespace-safe.
     controller_spawner_actions = [
         TimerAction(period=2.0, actions=[joint_state_broadcaster_spawner]),
-        TimerAction(period=2.5, actions=[so_arm_controller_spawner]),
-        # After so_arm_controller: overlapping spawners hung the Jazzy test run at shutdown.
+        TimerAction(period=2.5, actions=[active_spawner]),
+        # After the active controllers: overlapping spawners hung the Jazzy test run at shutdown.
         TimerAction(period=3.0, actions=[state_interfaces_broadcaster_spawner]),
         # Staggered one at a time for the same reason.
         *[TimerAction(period=3.5 + 0.5 * i, actions=[spawner])
-          for i, spawner in enumerate(other_motion_spawners)],
+          for i, spawner in enumerate(inactive_spawners)],
     ]
 
     return in_namespace(namespace, [

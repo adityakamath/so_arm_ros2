@@ -23,6 +23,8 @@ import launch_testing.actions
 import pytest
 import rclpy
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
+from rcl_interfaces.srv import SetParameters
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node, wait_for_message
@@ -107,7 +109,7 @@ class TestControlStackComesUp(unittest.TestCase):
         """The default (teleop) mode: so_arm_controller drives all six joints for the bridge."""
         want = {
             'joint_state_broadcaster': 'active', 'state_interfaces_broadcaster': 'active',
-            'so_arm_controller': 'active',
+            'so_arm_controller': 'active', 'sag_compensator': 'active',
         }
         states = controller_states(self._node, want=want)
         for name, state in want.items():
@@ -171,6 +173,66 @@ class TestJointTrajectoryBridgeIntegration(unittest.TestCase):
                 f'elbow_flex_joint={elbow} was forwarded essentially unclamped into a '
                 'known self-collision pose',
             )
+
+
+class TestSagCompensatorIntegration(unittest.TestCase):
+    """The compensator is chained in front of the (mock) hardware, which echoes its command back as
+    the joint state: switching it on shifts the settled arm joints by the offset, within the cap."""
+
+    TARGET = {'shoulder_lift_joint': 1.2, 'elbow_flex_joint': -1.2, 'wrist_flex_joint': -0.3}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._node = make_node('test_control_launch_sag')
+        cls._pub = cls._node.create_publisher(JointState, '/joint_commands', 10)
+        cls._set = cls._node.create_client(SetParameters, '/sag_compensator/set_parameters')
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline and cls._pub.get_subscription_count() == 0:
+            rclpy.spin_once(cls._node, timeout_sec=0.2)
+        time.sleep(8.0)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._node.destroy_node()
+
+    def _enable(self, enabled):
+        self.assertTrue(self._set.wait_for_service(timeout_sec=10.0))
+        request = SetParameters.Request(parameters=[
+            Parameter(name='enabled', value=ParameterValue(
+                type=ParameterType.PARAMETER_BOOL, bool_value=enabled))])
+        future = self._set.call_async(request)
+        rclpy.spin_until_future_complete(self._node, future, timeout_sec=5.0)
+        self.assertTrue(future.result().results[0].successful)
+
+    def _settled(self):
+        positions = {name: 0.0 for name in _JOINT_NAMES}
+        positions.update(self.TARGET)
+        samples = []
+
+        def publish():
+            self._pub.publish(JointState(
+                name=_JOINT_NAMES, position=[positions[n] for n in _JOINT_NAMES]))
+
+        for _ in range(4):  # the bridge rate-limits, so keep commanding while it settles
+            for msg in _collect_messages(
+                    self._node, '/joint_states', JointState, duration=2.0,
+                    after_subscribed=publish):
+                samples.append(dict(zip(msg.name, msg.position)))
+        tail = samples[-10:]
+        return {joint: sum(s[joint] for s in tail) / len(tail) for joint in self.TARGET}
+
+    def test_enabling_it_offsets_the_arm_joints_within_the_cap(self):
+        self._enable(False)
+        off = self._settled()
+        self._enable(True)
+        try:
+            on = self._settled()
+        finally:
+            self._enable(False)
+        shifts = {joint: abs(on[joint] - off[joint]) for joint in self.TARGET}
+        self.assertGreater(max(shifts.values()), 0.002, f'compensator changed nothing: {shifts}')
+        for joint, shift in shifts.items():
+            self.assertLessEqual(shift, 0.1 + 0.01, f'{joint} shifted {shift} rad, over max_offset')
 
 
 @launch_testing.post_shutdown_test()

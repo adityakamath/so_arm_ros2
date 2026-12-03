@@ -11,6 +11,11 @@
     so_arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 
+    # Sits between the motion controllers below and the hardware (chained mode) and adds the arm's
+    # gravity sag to the arm joints' position commands. Always active; see sag_compensator.yaml.
+    sag_compensator:
+      type: so_arm_control/SagCompensator
+
     # Motor health + effort for record_replay_node; the interface list comes from control.launch.py (--param-file)
     state_interfaces_broadcaster:
       type: state_interfaces_broadcaster/StateInterfacesBroadcaster
@@ -52,6 +57,14 @@
     state_interfaces:
       - position
       - velocity
+    # Chained: the arm joints are commanded through sag_compensator, the gripper goes straight to the hardware.
+    command_joints:
+      - sag_compensator/shoulder_pan_joint
+      - sag_compensator/shoulder_lift_joint
+      - sag_compensator/elbow_flex_joint
+      - sag_compensator/wrist_flex_joint
+      - sag_compensator/wrist_roll_joint
+      - gripper_joint
     interpolate_from_desired_state: false  # start each trajectory from actual measured position
     allow_partial_joints_goal: true
     # Inert today - teleop_ik_node/GUI sliders always send zero-velocity endpoints.
@@ -73,13 +86,42 @@
     state_interfaces:
       - position
       - velocity
+    command_joints:  # chained through sag_compensator
+      - sag_compensator/shoulder_pan_joint
+      - sag_compensator/shoulder_lift_joint
+      - sag_compensator/elbow_flex_joint
+      - sag_compensator/wrist_flex_joint
+      - sag_compensator/wrist_roll_joint
     interpolate_from_desired_state: false
     allow_partial_joints_goal: true
     allow_nonzero_velocity_at_trajectory_end: true
+    # Check the final position after settling. The servos can lag during a valid move.
+    constraints:
+      goal_time: 0.5
+      stopped_velocity_tolerance: 0.1
+      shoulder_pan_joint: {goal: 0.08}
+      shoulder_lift_joint: {goal: 0.08}
+      elbow_flex_joint: {goal: 0.08}
+      wrist_flex_joint: {goal: 0.08}
+      wrist_roll_joint: {goal: 0.08}
 
 # Streams positions straight to the arm joints (MoveIt Servo's output). No interpolation,
 # velocity shaping or self-collision check - that is what the bridge adds on the teleop path.
 /**/forward_position_controller:
+  ros__parameters:
+    joints:  # chained through sag_compensator
+      - sag_compensator/shoulder_pan_joint
+      - sag_compensator/shoulder_lift_joint
+      - sag_compensator/elbow_flex_joint
+      - sag_compensator/wrist_flex_joint
+      - sag_compensator/wrist_roll_joint
+    interface_name: position
+
+# Adds the gravity sag to the arm joints' position commands (gripper not included: gripper_controller
+# commands it directly). The hardware-specific part (enabled, k_eff, friction_offset, bias) comes from
+# sag_compensator.yaml, merged in by control.launch.py. Turn it off at run time with
+#   ros2 param set /sag_compensator enabled false
+/**/sag_compensator:
   ros__parameters:
     joints:
       - shoulder_pan_joint
@@ -87,7 +129,16 @@
       - elbow_flex_joint
       - wrist_flex_joint
       - wrist_roll_joint
-    interface_name: position
+    interfaces:
+      - position
+      - velocity
+    compensated_joints:
+      - shoulder_lift_joint
+      - elbow_flex_joint
+      - wrist_flex_joint
+    max_offset: 0.1  # rad, cap on the offset of any joint
+    offset_slew_rate: 0.35  # rad/s, how fast the offset follows its target (no step at the start of a move)
+    direction_velocity_threshold: 0.02  # rad/s of commanded motion needed to flip the direction term
 
 # `gripper_cmd` (control_msgs/ParallelGripperCommand) for MoveIt. allow_stalling lets a grasp
 # succeed when the jaw stops on an object instead of reaching the commanded position.

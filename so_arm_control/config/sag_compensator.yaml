@@ -1,0 +1,57 @@
+# Parameters of sag_compensator that belong to one particular arm. This is the only file to edit to
+# fit the compensator to your own SO-101 or SO-100 (procedure: so_arm_control's README,
+# "Fitting your arm"). control.launch.py merges the block for the running model and hardware type into
+# the controller's parameters; everything else is in control.yaml.
+#
+# Per compensated joint (shoulder_lift, elbow_flex, wrist_flex, in that order):
+#   offset = tau(q) / k_eff + dir * friction_offset - bias
+#   tau(q)           gravity torque of the URDF at the commanded pose (N*m)
+#   k_eff            effective stiffness of the servo (N*m/rad), must be positive
+#   friction_offset  rad, applied in the direction of the last commanded motion (backlash/friction)
+#   bias             rad, direction-independent offset
+#   command_min/max  optional, rad: the offset never takes a command outside this range (default:
+#                    the URDF joint limits)
+#
+# real:   fitted on the real arm against the URDF's gravity torque
+# mujoco: the simulated servos' own stiffness, no friction or bias. For the SO-101, control.launch.py derives
+#         the simulated stiffness from the `real` k_eff above (so_arm_mujoco's xacro applies a floor and scaling)
+#         and sets this block's k_eff to the result, so there is nothing to fit or enter for the simulation.
+# mock:   the mock hardware does not sag, so the controller only passes commands through
+so101:
+  real:
+    enabled: true
+    # Fitted on one SO-101 (deadband 4, wrist camera off). Yours will differ: refit, or set enabled: false.
+    k_eff: [25.74, 7.73, 9.64]
+    friction_offset: [0.01291, 0.02485, 0.01324]
+    bias: [-0.00516, 0.01885, 0.00294]
+    # The range it was validated in (between the `rest` and `ready` named states).
+    command_min: [0.5, -1.55, -0.99]
+    command_max: [1.72, 0.5, 0.5]
+  mujoco:
+    enabled: true
+    k_eff: [25.74, 12.87, 12.87]  # overwritten by control.launch.py with the stiffness of the simulated servos
+    friction_offset: [0.0, 0.0, 0.0]
+    bias: [0.0, 0.0, 0.0]
+  mock:
+    enabled: false
+    k_eff: [25.74, 7.73, 9.64]
+    friction_offset: [0.0, 0.0, 0.0]
+    bias: [0.0, 0.0, 0.0]
+# No fit for the SO-100 yet: the values below are placeholders and the compensator passes commands
+# through. Measure your arm (see the README's "Fitting your arm"), fill in k_eff, friction_offset and bias, then set enabled: true.
+so100:
+  real:
+    enabled: false
+    k_eff: [25.0, 10.0, 10.0]
+    friction_offset: [0.0, 0.0, 0.0]
+    bias: [0.0, 0.0, 0.0]
+  mujoco:
+    enabled: false
+    k_eff: [25.0, 10.0, 10.0]
+    friction_offset: [0.0, 0.0, 0.0]
+    bias: [0.0, 0.0, 0.0]
+  mock:
+    enabled: false
+    k_eff: [25.0, 10.0, 10.0]
+    friction_offset: [0.0, 0.0, 0.0]
+    bias: [0.0, 0.0, 0.0]

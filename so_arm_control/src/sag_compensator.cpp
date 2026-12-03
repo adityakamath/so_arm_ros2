@@ -1,0 +1,260 @@
+#include "so_arm_control/sag_compensator.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "pinocchio/algorithm/rnea.hpp"
+#include "pinocchio/parsers/urdf.hpp"
+#include "pluginlib/class_list_macros.hpp"
+
+namespace so_arm_control
+{
+
+using controller_interface::CallbackReturn;
+using controller_interface::InterfaceConfiguration;
+using controller_interface::return_type;
+
+namespace
+{
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+}
+
+CallbackReturn SagCompensator::on_init()
+{
+  try {
+    auto node = get_node();
+    node->declare_parameter<std::vector<std::string>>("joints", {});
+    node->declare_parameter<std::vector<std::string>>("interfaces", {"position", "velocity"});
+    node->declare_parameter<std::vector<std::string>>("compensated_joints", {});
+    node->declare_parameter<std::vector<double>>("k_eff", {});
+    node->declare_parameter<std::vector<double>>("friction_offset", {});
+    node->declare_parameter<std::vector<double>>("bias", {});
+    node->declare_parameter<std::vector<double>>("command_min", {});
+    node->declare_parameter<std::vector<double>>("command_max", {});
+    node->declare_parameter<double>("max_offset", 0.1);
+    node->declare_parameter<double>("offset_slew_rate", 0.35);
+    node->declare_parameter<double>("direction_velocity_threshold", 0.02);
+    node->declare_parameter<bool>("enabled", false);
+    parameter_callback_ = node->add_on_set_parameters_callback(
+      [this](const std::vector<rclcpp::Parameter> & parameters) {
+        rcl_interfaces::msg::SetParametersResult result;
+        result.successful = true;
+        for (const auto & p : parameters) {
+          if (p.get_name() == "enabled" && p.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
+            enabled_ = p.as_bool();
+            RCLCPP_INFO(get_node()->get_logger(), "sag compensator %s", enabled_ ? "enabled" : "disabled");
+          }
+        }
+        return result;
+      });
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(get_node()->get_logger(), "on_init failed: %s", e.what());
+    return CallbackReturn::ERROR;
+  }
+  return CallbackReturn::SUCCESS;
+}
+
+InterfaceConfiguration SagCompensator::command_interface_configuration() const
+{
+  InterfaceConfiguration config;
+  config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  for (const auto & joint : joints_) {
+    for (const auto & iface : interfaces_) {
+      config.names.push_back(joint + "/" + iface);
+    }
+  }
+  return config;
+}
+
+InterfaceConfiguration SagCompensator::state_interface_configuration() const
+{
+  return {controller_interface::interface_configuration_type::NONE, {}};
+}
+
+CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
+{
+  auto node = get_node();
+  joints_ = node->get_parameter("joints").as_string_array();
+  interfaces_ = node->get_parameter("interfaces").as_string_array();
+  const auto names = node->get_parameter("compensated_joints").as_string_array();
+  const auto k_eff = node->get_parameter("k_eff").as_double_array();
+  const auto friction = node->get_parameter("friction_offset").as_double_array();
+  const auto bias = node->get_parameter("bias").as_double_array();
+  const auto cmin = node->get_parameter("command_min").as_double_array();
+  const auto cmax = node->get_parameter("command_max").as_double_array();
+  max_offset_ = node->get_parameter("max_offset").as_double();
+  offset_slew_rate_ = node->get_parameter("offset_slew_rate").as_double();
+  direction_velocity_threshold_ = node->get_parameter("direction_velocity_threshold").as_double();
+  enabled_ = node->get_parameter("enabled").as_bool();
+
+  if (joints_.empty() || interfaces_.empty()) {
+    RCLCPP_ERROR(node->get_logger(), "'joints' and 'interfaces' must not be empty");
+    return CallbackReturn::ERROR;
+  }
+  const auto position = std::find(interfaces_.begin(), interfaces_.end(), "position");
+  if (position == interfaces_.end()) {
+    RCLCPP_ERROR(node->get_logger(), "'interfaces' must contain 'position'");
+    return CallbackReturn::ERROR;
+  }
+  position_interface_ = static_cast<size_t>(position - interfaces_.begin());
+  if (k_eff.size() != names.size() || friction.size() != names.size() || bias.size() != names.size()) {
+    RCLCPP_ERROR(node->get_logger(), "k_eff, friction_offset and bias need one value per compensated joint");
+    return CallbackReturn::ERROR;
+  }
+  if ((!cmin.empty() && cmin.size() != names.size()) || (!cmax.empty() && cmax.size() != names.size())) {
+    RCLCPP_ERROR(node->get_logger(), "command_min / command_max need one value per compensated joint (or none)");
+    return CallbackReturn::ERROR;
+  }
+
+  const std::string urdf = get_robot_description();
+  if (urdf.empty()) {
+    RCLCPP_ERROR(node->get_logger(), "no robot_description available");
+    return CallbackReturn::ERROR;
+  }
+  try {
+    model_ = pinocchio::Model();
+    pinocchio::urdf::buildModelFromXML(urdf, model_);
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(node->get_logger(), "cannot build the gravity model from robot_description: %s", e.what());
+    return CallbackReturn::ERROR;
+  }
+  data_ = std::make_unique<pinocchio::Data>(model_);
+  q_ = pinocchio::neutral(model_);
+
+  joint_idx_q_.assign(joints_.size(), std::numeric_limits<pinocchio::Index>::max());
+  for (size_t j = 0; j < joints_.size(); ++j) {
+    if (model_.existJointName(joints_[j])) {
+      joint_idx_q_[j] = model_.joints[model_.getJointId(joints_[j])].idx_q();
+    }
+  }
+
+  compensated_.clear();
+  for (size_t k = 0; k < names.size(); ++k) {
+    const auto at = std::find(joints_.begin(), joints_.end(), names[k]);
+    if (at == joints_.end() || !model_.existJointName(names[k])) {
+      RCLCPP_ERROR(node->get_logger(), "compensated joint '%s' is not in 'joints' or the URDF", names[k].c_str());
+      return CallbackReturn::ERROR;
+    }
+    if (k_eff[k] <= 0.0) {
+      RCLCPP_ERROR(node->get_logger(), "k_eff of '%s' must be positive", names[k].c_str());
+      return CallbackReturn::ERROR;
+    }
+    const auto id = model_.getJointId(names[k]);
+    Compensated c;
+    c.joint_index = static_cast<size_t>(at - joints_.begin());
+    c.idx_v = model_.joints[id].idx_v();
+    c.k_eff = k_eff[k];
+    c.friction_offset = friction[k];
+    c.bias = bias[k];
+    c.command_min = cmin.empty() ? model_.lowerPositionLimit[model_.joints[id].idx_q()] : cmin[k];
+    c.command_max = cmax.empty() ? model_.upperPositionLimit[model_.joints[id].idx_q()] : cmax[k];
+    c.last_reference = kNaN;
+    c.direction = 0.0;
+    c.offset = 0.0;
+    compensated_.push_back(c);
+  }
+
+  reference_interfaces_.assign(joints_.size() * interfaces_.size(), kNaN);
+  return CallbackReturn::SUCCESS;
+}
+
+CallbackReturn SagCompensator::on_activate(const rclcpp_lifecycle::State &)
+{
+  std::fill(reference_interfaces_.begin(), reference_interfaces_.end(), kNaN);
+  for (auto & c : compensated_) {
+    c.last_reference = kNaN;
+    c.direction = 0.0;
+    c.offset = 0.0;
+  }
+  return CallbackReturn::SUCCESS;
+}
+
+CallbackReturn SagCompensator::on_deactivate(const rclcpp_lifecycle::State &)
+{
+  return CallbackReturn::SUCCESS;
+}
+
+std::vector<hardware_interface::CommandInterface::SharedPtr>
+SagCompensator::on_export_reference_interfaces_list()
+{
+  std::vector<hardware_interface::CommandInterface::SharedPtr> interfaces;
+  interfaces.reserve(reference_interfaces_.size());
+  for (size_t j = 0; j < joints_.size(); ++j) {
+    for (size_t i = 0; i < interfaces_.size(); ++i) {
+      interfaces.push_back(std::make_shared<hardware_interface::CommandInterface>(
+        std::string(get_node()->get_name()), joints_[j] + "/" + interfaces_[i],
+        &reference_interfaces_[ref_index(j, i)]));
+    }
+  }
+  return interfaces;
+}
+
+bool SagCompensator::on_set_chained_mode(bool) {return true;}
+
+return_type SagCompensator::update_reference_from_subscribers(
+  const rclcpp::Time &, const rclcpp::Duration &)
+{
+  return return_type::OK;  // references come from the controllers chained in front of this one
+}
+
+return_type SagCompensator::update_and_write_commands(
+  const rclcpp::Time &, const rclcpp::Duration & period)
+{
+  const double dt = period.seconds();
+  const bool enabled = enabled_;
+
+  bool have_pose = false;
+  if (enabled) {
+    for (size_t j = 0; j < joints_.size(); ++j) {
+      const double ref = reference_interfaces_[ref_index(j, position_interface_)];
+      if (joint_idx_q_[j] != std::numeric_limits<pinocchio::Index>::max() && std::isfinite(ref)) {
+        q_[joint_idx_q_[j]] = ref;
+        have_pose = true;
+      }
+    }
+    if (have_pose) {pinocchio::computeGeneralizedGravity(model_, *data_, q_);}
+  }
+
+  for (auto & c : compensated_) {
+    const double ref = reference_interfaces_[ref_index(c.joint_index, position_interface_)];
+    if (!std::isfinite(ref)) {continue;}
+
+    if (std::isfinite(c.last_reference) && dt > 0.0 &&
+      std::abs(ref - c.last_reference) > direction_velocity_threshold_ * dt)
+    {
+      c.direction = ref > c.last_reference ? 1.0 : -1.0;
+    }
+    c.last_reference = ref;
+
+    double target = 0.0;
+    if (enabled && have_pose) {
+      target = data_->g[c.idx_v] / c.k_eff + c.direction * c.friction_offset - c.bias;
+      // Stay inside the command range (a reference already outside it gets no offset), then the cap.
+      const double lo = std::min(c.command_min - ref, 0.0);
+      const double hi = std::max(c.command_max - ref, 0.0);
+      target = std::clamp(target, std::max(lo, -max_offset_), std::min(hi, max_offset_));
+    }
+    const double step = offset_slew_rate_ * dt;
+    c.offset += std::clamp(target - c.offset, -step, step);
+  }
+
+  size_t index = 0;
+  for (size_t j = 0; j < joints_.size(); ++j) {
+    for (size_t i = 0; i < interfaces_.size(); ++i, ++index) {
+      double value = reference_interfaces_[ref_index(j, i)];
+      if (!std::isfinite(value)) {continue;}
+      if (i == position_interface_) {
+        for (const auto & c : compensated_) {
+          if (c.joint_index == j) {value += c.offset;}
+        }
+      }
+      (void)command_interfaces_[index].set_value(value);
+    }
+  }
+  return return_type::OK;
+}
+
+}  // namespace so_arm_control
+
+PLUGINLIB_EXPORT_CLASS(so_arm_control::SagCompensator, controller_interface::ChainableControllerInterface)

@@ -62,6 +62,16 @@ class TestControlYaml:
         assert 'gripper_joint' in joints
         assert len(joints) == 6
 
+    def test_moveit_controller_checks_tracking_for_every_arm_joint(self):
+        params = self.cfg['arm_trajectory_controller']['ros__parameters']
+        constraints = params['constraints']
+        assert constraints['goal_time'] > 0
+        assert constraints['stopped_velocity_tolerance'] > 0
+        for joint in params['joints']:
+            assert constraints[joint]['goal'] > 0
+            assert constraints[joint].get('trajectory', 0) == 0
+        assert 'gripper_joint' not in constraints
+
     def test_joint_state_broadcaster_covers_every_commanded_joint(self):
         jsb_joints = set(self.cfg['joint_state_broadcaster']['ros__parameters']['joints'])
         commanded_joints = set(self.cfg['so_arm_controller']['ros__parameters']['joints'])

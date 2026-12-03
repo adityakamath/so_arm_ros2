@@ -168,7 +168,8 @@ class TestSyntheticPositiveControl:
     """Minimal two-link URDF, one real mesh at a small offset - exercises FCL directly."""
 
     @pytest.fixture(scope='class')
-    def synthetic_checker(self):
+    @classmethod
+    def synthetic_checker(cls):
         mesh_uri = 'package://so_arm_description/meshes/so101/base_so101_v2.stl'
         urdf = f"""<?xml version="1.0"?>
 <robot name="synthetic_collision">

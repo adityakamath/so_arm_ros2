@@ -1,0 +1,10 @@
+<library path="sag_compensator">
+  <class name="so_arm_control/SagCompensator"
+         type="so_arm_control::SagCompensator"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>
+      Chainable controller that adds the arm's gravity sag (URDF gravity torque / k_eff, plus a
+      direction-dependent friction term) to the position commands of the controllers in front of it.
+    </description>
+  </class>
+</library>

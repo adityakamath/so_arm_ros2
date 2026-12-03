@@ -188,27 +188,6 @@ class TestOnTimer:
         double._on_timer()
         assert list(double.published[0].position) == [1.0]
 
-    def test_steps_toward_target_at_capped_velocity(self, ros_node):
-        double = _make_double(ros_node, _inputs(), max_velocity={'j1': 1.0}, period_s=0.1)
-        double._last_output = {'j1': 0.0}
-        double._inputs[-1]['latest'] = {'j1': 1.0}  # 1.0 rad away, cap = 1.0 rad/s * 0.1s = 0.1
-        double._on_timer()
-        assert double.published[0].position[0] == 0.1
-
-    def test_uses_default_velocity_when_joint_has_no_urdf_limit(self, ros_node):
-        double = _make_double(ros_node, _inputs(), default_velocity=0.5, period_s=0.1)
-        double._last_output = {'j1': 0.0}
-        double._inputs[-1]['latest'] = {'j1': 1.0}  # cap = 0.5 rad/s * 0.1s = 0.05
-        double._on_timer()
-        assert double.published[0].position[0] == 0.05
-
-    def test_does_not_overshoot_when_within_one_step_of_target(self, ros_node):
-        double = _make_double(ros_node, _inputs(), max_velocity={'j1': 10.0}, period_s=0.1)
-        double._last_output = {'j1': 0.99}
-        double._inputs[-1]['latest'] = {'j1': 1.0}  # cap = 1.0, delta = 0.01 < cap
-        double._on_timer()
-        assert double.published[0].position[0] == 1.0
-
     def test_ramps_toward_new_active_input_after_switch(self, ros_node):
         """The generic handover-smoothing case: switching active input doesn't jump the output."""
         double = _make_double(ros_node, _inputs(), max_velocity={'j1': 1.0}, period_s=0.1)

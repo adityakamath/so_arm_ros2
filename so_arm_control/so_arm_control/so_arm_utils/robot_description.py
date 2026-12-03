@@ -13,7 +13,7 @@ def urdf_xacro_cmd(
     mujoco_model: str = '', mujoco_headless: str = '', wrist_camera_urdf: str = 'true',
 ) -> str:
     """xacro command line for `model`'s URDF, with urdf_config.yaml's keys applied as args."""
-    with open(f'{pkg_ctrl}/config/urdf_config.yaml') as f:
+    with open(f'{pkg_desc}/config/urdf_config.yaml') as f:
         urdf_config = yaml.safe_load(f)
 
     cmd = f'{xacro} {urdf_xacro_path(pkg_desc, model)}'
