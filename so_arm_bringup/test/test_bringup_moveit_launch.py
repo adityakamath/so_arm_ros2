@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-launch_testing integration test for moveit.launch.py, the single-command MoveIt bringup: the
-control stack comes up directly in the `moveit` controller mode (no teleop controller active, no
-teleop or record/replay nodes) and move_group serves /move_action. Uses use_mock:=true, so it needs
-sts_hardware_interface built, and is skipped without MoveIt installed. The planning, namespacing
-and Servo behaviour themselves are covered by so_arm_moveit's own launch tests.
+launch_testing integration test for moveit.launch.py, the single-command MoveIt bringup, with and
+without `servo:=true`: the control stack comes up directly in the matching controller mode (`moveit`
+or `servo`, with no teleop controller active), no teleop or record/replay nodes run, and move_group
+serves /move_action. Uses use_mock:=true, so it needs sts_hardware_interface built, and is skipped
+without MoveIt installed. The planning, namespacing and Servo behaviour themselves are covered by
+so_arm_moveit's own launch tests.
 """
 
 import unittest
@@ -20,8 +21,9 @@ import pytest
 from rclpy.action import ActionClient
 from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node
 
-for _package in ('moveit_ros_move_group', 'moveit_kinematics', 'moveit_planners_ompl',
-                 'moveit_simple_controller_manager', 'moveit_msgs', 'so_arm_moveit'):
+for _package in ('moveit_ros_move_group', 'moveit_servo', 'moveit_kinematics',
+                 'moveit_planners_ompl', 'moveit_simple_controller_manager', 'moveit_msgs',
+                 'so_arm_moveit'):
     try:
         get_package_prefix(_package)
     except PackageNotFoundError:
@@ -29,42 +31,52 @@ for _package in ('moveit_ros_move_group', 'moveit_kinematics', 'moveit_planners_
 
 from moveit_msgs.action import MoveGroup  # noqa: E402
 
-MOVEIT_MODE = {
-    'joint_state_broadcaster': 'active',
-    'arm_trajectory_controller': 'active', 'gripper_controller': 'active',
-    'so_arm_controller': 'inactive', 'forward_position_controller': 'inactive',
+MODES = {
+    'false': {
+        'joint_state_broadcaster': 'active',
+        'arm_trajectory_controller': 'active', 'gripper_controller': 'active',
+        'so_arm_controller': 'inactive', 'forward_position_controller': 'inactive',
+    },
+    'true': {
+        'joint_state_broadcaster': 'active',
+        'forward_position_controller': 'active', 'gripper_controller': 'active',
+        'so_arm_controller': 'inactive', 'arm_trajectory_controller': 'inactive',
+    },
 }
 
 
 @pytest.mark.launch_test
-def generate_test_description():
-    moveit_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_bringup'), 'launch',
-        'moveit.launch.py',
-    ])
-    moveit = launch.actions.IncludeLaunchDescription(
-        launch.launch_description_sources.PythonLaunchDescriptionSource(moveit_launch),
+@launch_testing.parametrize('servo', list(MODES))
+def generate_test_description(servo):
+    bringup = launch.actions.IncludeLaunchDescription(
+        launch.launch_description_sources.PythonLaunchDescriptionSource(
+            launch.substitutions.PathJoinSubstitution([
+                launch_ros.substitutions.FindPackageShare('so_arm_bringup'), 'launch',
+                'moveit.launch.py',
+            ])),
         # No camera hardware in CI and no display for RViz.
         launch_arguments={
             'model': 'so101', 'use_mock': 'true', 'wrist_camera': 'false', 'rviz': 'false',
+            'servo': servo,
         }.items(),
     )
-    return launch.LaunchDescription([moveit, launch_testing.actions.ReadyToTest()]), {}
+    return launch.LaunchDescription([bringup, launch_testing.actions.ReadyToTest()]), {}
 
 
 class TestMoveitBringup(unittest.TestCase):
 
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls, servo):
         cls._node = make_node('test_bringup_moveit')
+        cls._want = MODES[servo]
 
     @classmethod
     def tearDownClass(cls):
         cls._node.destroy_node()
 
-    def test_control_stack_starts_in_moveit_mode(self):
-        states = controller_states(self._node, MOVEIT_MODE, timeout=90.0)
-        for name, state in MOVEIT_MODE.items():
+    def test_control_stack_starts_in_the_matching_mode(self):
+        states = controller_states(self._node, self._want, timeout=90.0)
+        for name, state in self._want.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
 
     def test_move_group_serves_move_action(self):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 launch_testing integration test for so_arm_moveit's move_group.launch.py next to a running
-control stack (mock STS hardware, so101 with the wrist camera; test_moveit_no_camera_launch.py covers it without):
+control stack (mock STS hardware, so101 with the wrist camera; test_moveit_variants_launch.py covers it without):
 
 - the launch file switches the control stack into `moveit` controller mode by itself
 - a joint-space goal is planned by OMPL and executed through arm_trajectory_controller

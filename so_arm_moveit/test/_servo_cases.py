@@ -1,6 +1,5 @@
-"""The Servo test body shared by test_moveit_servo_launch.py (no wrist camera) and
-test_moveit_servo_camera_launch.py (with it). A mixin, not a TestCase, so pytest only collects it
-through the subclasses; each file supplies its own generate_test_description()."""
+"""The Servo test body used by test_moveit_servo_launch.py. A mixin, not a TestCase, so pytest only
+collects it through the subclass, which supplies generate_test_description()."""
 
 import time
 

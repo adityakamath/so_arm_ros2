@@ -40,8 +40,8 @@ The configured MoveIt velocity and acceleration limits are model-derived. The de
 ## MoveIt Servo
 
 ```bash
-ros2 launch so_arm_bringup servo.launch.py model:=so101 use_mock:=true \
-  wrist_camera:=false
+ros2 launch so_arm_bringup moveit.launch.py model:=so101 use_mock:=true \
+  wrist_camera:=false servo:=true
 ```
 
 Publish `control_msgs/msg/JointJog` messages to `/servo_node/delta_joint_cmds`. Servo uses `forward_position_controller`; planned trajectory execution is inactive in this mode. Servo checks the planning scene for collisions. For a namespaced arm, prefix the topic with its namespace.
