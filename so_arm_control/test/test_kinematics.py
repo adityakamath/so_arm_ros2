@@ -2,7 +2,7 @@
 """
 Pure-logic unit tests for so_arm_utils.kinematics.
 
-Covers _PinocchioIK, KinematicLimiter, _parse_max_velocity. No ROS graph - rclpy is only
+Covers _PinocchioIK, KinematicLimiter and the velocity-limit parsing it relies on. No ROS graph - rclpy is only
 initialized by conftest.py because some of these modules transitively import
 rclpy-adjacent packages, not because these tests use it.
 """
@@ -11,10 +11,10 @@ import random
 
 import pytest
 from so_arm_control.so_arm_utils.kinematics import (
-    _parse_max_velocity,
     _PinocchioIK,
     KinematicLimiter,
 )
+from so_arm_control.so_arm_utils.urdf import parse_joint_velocity_and_limits
 
 _JOINT_NAMES = [
     'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
@@ -105,7 +105,7 @@ class TestPinocchioIKSolve:
             assert lo <= angle <= hi
 
 
-# ── _parse_max_velocity ─────────────────────────────────────────────────────
+# ── parse_joint_velocity_and_limits ─────────────────────────────────────────
 
 _SYNTHETIC_URDF = """<?xml version="1.0"?>
 <robot name="synthetic">
@@ -127,22 +127,22 @@ _SYNTHETIC_URDF = """<?xml version="1.0"?>
 """
 
 
-class TestParseMaxVelocity:
+class TestParseJointVelocity:
 
     def test_prefers_ros2_control_param_over_limit_velocity(self):
-        found = _parse_max_velocity(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
+        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
         assert found['joint_a'] == 1.5  # not 9.9 from <limit velocity>
 
     def test_falls_back_to_limit_velocity(self):
-        found = _parse_max_velocity(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
+        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
         assert found['joint_b'] == 2.5
 
     def test_joint_with_neither_is_absent(self):
-        found = _parse_max_velocity(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
+        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
         assert 'joint_c' not in found
 
     def test_unrequested_joint_ignored(self):
-        found = _parse_max_velocity(_SYNTHETIC_URDF, ['joint_b'])
+        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_b'])
         assert set(found) == {'joint_b'}
 
 
@@ -161,6 +161,10 @@ class TestKinematicLimiterLoadMaxVelocity:
         missing = limiter.load_max_velocity(_SYNTHETIC_URDF)
         assert missing == ['joint_c']
         assert limiter.max_velocity == {'joint_a': 1.5, 'joint_b': 2.5}
+
+    def test_malformed_urdf_leaves_every_joint_missing(self, limiter):
+        assert limiter.load_max_velocity('<robot') == ['joint_a', 'joint_b', 'joint_c']
+        assert limiter.max_velocity == {}
 
 
 class TestKinematicLimiterCurrentState:

@@ -26,15 +26,6 @@ def _rotvec(R: np.ndarray) -> np.ndarray:
     return axis * angle
 
 
-def _parse_max_velocity(urdf_xml: str, joint_names: list[str]) -> dict[str, float]:
-    """Parse per-joint max_velocity (rad/s), preferring ros2_control's own param over <limit>."""
-    try:
-        max_velocity, _limits = parse_joint_velocity_and_limits(urdf_xml, joint_names)
-    except ElementTree.ParseError:
-        return {}
-    return max_velocity
-
-
 class _PinocchioIK:
     """Task-priority damped Gauss-Newton IK (position primary, roll in its nullspace)."""
 
@@ -183,7 +174,10 @@ class KinematicLimiter:
 
     def load_max_velocity(self, urdf_xml: str) -> list[str]:
         """Load max_velocity from robot_description; returns joints missing one."""
-        self.max_velocity = _parse_max_velocity(urdf_xml, self.joint_names)
+        try:
+            self.max_velocity, _limits = parse_joint_velocity_and_limits(urdf_xml, self.joint_names)
+        except ElementTree.ParseError:
+            self.max_velocity = {}
         return [name for name in self.joint_names if name not in self.max_velocity]
 
     def current_state(self) -> dict | None:
