@@ -34,6 +34,9 @@ jobs:
     # The MoveIt launch tests each bring up control + move_group (about a minute apiece), on
     # top of the existing launch tests.
     timeout-minutes: 45
+    env:
+      # The tests run on rmw_zenoh, as everything else here does (the ROS default would be Fast DDS).
+      RMW_IMPLEMENTATION: rmw_zenoh_cpp
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,6 +80,7 @@ jobs:
             ros-${{ matrix.ros_distro }}-pluginlib \
             ros-${{ matrix.ros_distro }}-rclcpp-lifecycle \
             ros-${{ matrix.ros_distro }}-robot-state-publisher \
+            ros-${{ matrix.ros_distro }}-rmw-zenoh-cpp \
             ros-${{ matrix.ros_distro }}-ros2controlcli \
             ros-${{ matrix.ros_distro }}-ros2-control \
             ros-${{ matrix.ros_distro }}-ros2-controllers \
@@ -107,6 +111,14 @@ jobs:
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           colcon build --packages-select so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco sts_hardware_interface
+
+      - name: Start the Zenoh router
+        # rmw_zenoh needs a router for nodes in different processes to find each other.
+        run: |
+          . /opt/ros/${{ matrix.ros_distro }}/setup.sh
+          nohup ros2 run rmw_zenoh_cpp rmw_zenohd > /tmp/rmw_zenohd.log 2>&1 &
+          sleep 3
+          tail -n 3 /tmp/rmw_zenohd.log || true
 
       - name: gtest (so_arm_control sag_compensator)
         # The C++ chainable controller. Only this test is registered with colcon test: the
