@@ -101,6 +101,11 @@ class ServoCases:
         deadline = time.monotonic() + 5.0
         while latest['shoulder_pan_joint'] - before <= 0.1 and time.monotonic() < deadline:
             jog_pan(0.3)
+        # The status subscription may still be connecting (discovery takes a moment); keep jogging
+        # until the first status arrives.
+        deadline = time.monotonic() + 5.0
+        while not statuses and time.monotonic() < deadline:
+            jog_pan(0.3)
         self.assertTrue(statuses, 'no Servo status received')
         self.assertEqual(statuses[-1].code, ServoStatus.NO_WARNING, statuses[-1].message)
         after = latest['shoulder_pan_joint']

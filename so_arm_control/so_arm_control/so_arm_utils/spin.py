@@ -24,4 +24,9 @@ def spin_and_shutdown(node: Node | list[Node], executor: Executor | None = None)
             executor.shutdown()
         for n in nodes:
             n.destroy_node()
-        rclpy.try_shutdown()
+        try:
+            rclpy.try_shutdown()
+        except RuntimeError:
+            # Jazzy's rclpy can raise "rcl_shutdown already called" when the signal handler has
+            # shut the context down at the same moment; it is shut down either way.
+            pass
