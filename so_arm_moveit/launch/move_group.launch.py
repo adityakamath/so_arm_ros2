@@ -120,10 +120,8 @@ def controller_transition(states, modes, target):
     return sorted(wanted - active), sorted((motion - wanted) & active)
 
 
-def switch_controller_mode(manager, modes, target, timeout=20.0, discover=None):
-    """Wait for configured controllers, switch strictly, and verify the resulting mode. `discover`
-    caps how long to wait for the controller manager to appear (None: the whole timeout), so a
-    stack that is already gone is given up on quickly."""
+def switch_controller_mode(manager, modes, target, timeout=20.0):
+    """Wait for configured controllers, switch strictly, and verify the resulting mode."""
     import rclpy
     from controller_manager_msgs.srv import ListControllers, SwitchController
     from rclpy.context import Context
@@ -143,28 +141,15 @@ def switch_controller_mode(manager, modes, target, timeout=20.0, discover=None):
             clients[name] = node.create_client(service_type, f'{manager}/{name}')
         client = clients[name]
         remaining = max(0.0, deadline - time.monotonic())
-        wait = remaining if discover is None else min(discover, remaining)
-        if remaining <= 0 or not client.wait_for_service(timeout_sec=wait):
+        if remaining <= 0 or not client.wait_for_service(timeout_sec=remaining):
             raise TimeoutError(f'{manager}/{name} is unavailable')
-        # A request sent right after the service is discovered can be lost (the server has not
-        # matched the client's response reader yet). Listing is harmless to repeat, so it is asked
-        # again every 2 s; the switch itself is sent once.
-        per_attempt = 2.0 if service_type is ListControllers else None
-        while True:
-            future = client.call_async(request)
-            remaining = max(0.0, deadline - time.monotonic())
-            rclpy.spin_until_future_complete(
-                node, future, executor=executor,
-                timeout_sec=remaining if per_attempt is None else min(per_attempt, remaining))
-            if future.done():
-                break
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(
+            node, future, executor=executor,
+            timeout_sec=max(0.0, deadline - time.monotonic()))
+        if not future.done():
             future.cancel()
-            if per_attempt is None or time.monotonic() >= deadline:
-                raise TimeoutError(f'{manager}/{name} did not respond')
-            # Ask through a fresh client: new endpoints, in case the old pair never matched.
-            node.destroy_client(client)
-            client = clients[name] = node.create_client(service_type, f'{manager}/{name}')
-            client.wait_for_service(timeout_sec=max(0.0, min(1.0, deadline - time.monotonic())))
+            raise TimeoutError(f'{manager}/{name} did not respond')
         response = future.result()
         if response is None:
             raise RuntimeError(f'{manager}/{name} returned no response')
@@ -324,9 +309,7 @@ def launch_setup(context):
 
         def switch_to(target, restoring=False):
             try:
-                switch_controller_mode(
-                    manager, modes, target, timeout=20.0 if restoring else 60.0,
-                    discover=3.0 if restoring else None)
+                switch_controller_mode(manager, modes, target, timeout=3.0 if restoring else 20.0)
             except (RuntimeError, TimeoutError) as exc:
                 if not restoring:
                     raise RuntimeError(f'Cannot start MoveIt in controller mode {target!r}: {exc}') from exc
