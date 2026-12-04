@@ -23,6 +23,8 @@ jobs:
 
   test:
     name: pytest (ros:${{ matrix.ros_distro }})
+    # Lyrical is informational: it runs, but a failure there does not fail the workflow.
+    continue-on-error: ${{ matrix.ros_distro == 'lyrical' }}
     # rclpy and the ROS message packages the test suite needs aren't on PyPI, so this
     # runs inside a ROS image instead of alongside the pip-only lint job above.
     strategy:
