@@ -150,7 +150,7 @@ for f in test_*.py; do pytest "$f" -q; done      # one file at a time, as CI doe
 
 The C++ `sag_compensator` has a gtest (`test/test_sag_compensator.cpp`), built when testing is on: `colcon build --packages-select so_arm_control --cmake-args -DBUILD_TESTING=ON`, then `colcon test --packages-select so_arm_control`.
 
-The `launch_testing` tests start the real stack on the mock STS hardware (`use_mock:=true`, so `sts_hardware_interface` must be built), and need `pytest<8` (see `requirements-dev.txt`) and, with `rmw_zenoh_cpp`, a running `rmw_zenohd`.
+The `launch_testing` tests start the real stack on the mock STS hardware (`use_mock:=true`, so `sts_hardware_interface` must be built), and need `pytest<8` (see `requirements-dev.txt`).
 
 ## Design
 

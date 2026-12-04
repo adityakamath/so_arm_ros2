@@ -83,7 +83,7 @@ cd src/so_arm_ros2/so_arm_moveit/test
 for f in test_*.py; do pytest "$f" -q; done
 ```
 
-The integration tests launch control with mock hardware and skip when MoveIt is unavailable. The static geometry tests also need `python-fcl`; the `launch_testing` plugin needs `pytest<8`, and with `rmw_zenoh_cpp` a running `rmw_zenohd`.
+The integration tests launch control with mock hardware and skip when MoveIt is unavailable. The static geometry tests also need `python-fcl`; and the `launch_testing` plugin needs `pytest<8`.
 
 To print the SO101 planning benchmark, run from the package directory:
 
