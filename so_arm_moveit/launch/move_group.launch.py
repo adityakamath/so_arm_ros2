@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """MoveIt move_group + RViz for so100/so101. Plans against whatever is publishing joint_states and
-executes through so_arm_control's so_arm_controller. Run it alone next to a control launch, or pass
-launch_control:=true to bring that up too.
+executes through so_arm_control's controllers. Run it next to a control stack that was started in the
+matching controller mode (`controller_mode:=moveit`, or `servo` with servo:=true) - so_arm_bringup's
+moveit.launch.py does both - or pass launch_control:=true to bring that stack up too. Nothing here
+changes the mode of a running stack.
 
 namespace:=leader mirrors so_arm_bringup's leader_follower convention: every node is pushed into
 /leader and tf frames carry the "leader/" prefix. MoveIt's model has no prefix option, so the
@@ -11,19 +13,15 @@ prefix is baked into the URDF/SRDF link names here to match robot_state_publishe
 import re
 import subprocess
 import tempfile
-import time
 import xml.etree.ElementTree as ET
 
 import yaml
 
 from launch import LaunchDescription
 from launch.actions import (
-    DeclareLaunchArgument, EmitEvent, IncludeLaunchDescription, OpaqueFunction,
-    RegisterEventHandler,
+    DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
 )
 from launch.conditions import IfCondition
-from launch.event_handlers import OnProcessExit, OnShutdown
-from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node
@@ -104,90 +102,6 @@ def drop_unknown_links(srdf: str, urdf: str) -> str:
 def _load_yaml(path):
     with open(path) as f:
         return yaml.safe_load(f)
-
-
-def controller_transition(states, modes, target):
-    """The active-set delta, or None until the mode can be switched to: its own controllers must be
-    configured, and the always-active ones (the broadcasters, and the chained sag_compensator the
-    motion controllers write to) must be active, or the controller manager rejects the switch."""
-    wanted = set(modes['modes'][target])
-    always = set(modes.get('always', []))
-    if any(states.get(name) not in ('active', 'inactive') for name in wanted) \
-            or any(states.get(name) != 'active' for name in always):
-        return None
-    motion = {name for names in modes['modes'].values() for name in names}
-    active = {name for name, state in states.items() if state == 'active'}
-    return sorted(wanted - active), sorted((motion - wanted) & active)
-
-
-def switch_controller_mode(manager, modes, target, timeout=20.0):
-    """Wait for configured controllers, switch strictly, and verify the resulting mode."""
-    import rclpy
-    from controller_manager_msgs.srv import ListControllers, SwitchController
-    from rclpy.context import Context
-    from rclpy.duration import Duration
-    from rclpy.executors import SingleThreadedExecutor
-    from rclpy.signals import SignalHandlerOptions
-
-    context = Context()
-    rclpy.init(context=context, signal_handler_options=SignalHandlerOptions.NO)
-    node = rclpy.create_node('so_arm_moveit_switch', context=context, use_global_arguments=False)
-    executor = SingleThreadedExecutor(context=context)
-    deadline = time.monotonic() + timeout
-    clients = {}
-
-    def call(service_type, name, request):
-        if name not in clients:
-            clients[name] = node.create_client(service_type, f'{manager}/{name}')
-        client = clients[name]
-        remaining = max(0.0, deadline - time.monotonic())
-        if remaining <= 0 or not client.wait_for_service(timeout_sec=remaining):
-            raise TimeoutError(f'{manager}/{name} is unavailable')
-        future = client.call_async(request)
-        rclpy.spin_until_future_complete(
-            node, future, executor=executor,
-            timeout_sec=max(0.0, deadline - time.monotonic()))
-        if not future.done():
-            future.cancel()
-            raise TimeoutError(f'{manager}/{name} did not respond')
-        response = future.result()
-        if response is None:
-            raise RuntimeError(f'{manager}/{name} returned no response')
-        return response
-
-    def states():
-        response = call(ListControllers, 'list_controllers', ListControllers.Request())
-        return {c.name: c.state for c in response.controller}
-
-    try:
-        current = states()
-        transition = controller_transition(current, modes, target)
-        while transition is None and time.monotonic() < deadline:
-            rclpy.spin_once(node, executor=executor,
-                           timeout_sec=min(0.1, max(0.0, deadline - time.monotonic())))
-            current = states()
-            transition = controller_transition(current, modes, target)
-        if transition is None:
-            raise TimeoutError(f'controllers for mode {target!r} are not ready: {current}')
-        activate, deactivate = transition
-        if activate or deactivate:
-            request = SwitchController.Request()
-            request.activate_controllers = activate
-            request.deactivate_controllers = deactivate
-            request.strictness = SwitchController.Request.STRICT
-            request.timeout = Duration(seconds=max(0.01, min(5.0, deadline - time.monotonic()))).to_msg()
-            response = call(SwitchController, 'switch_controller', request)
-            if not response.ok:
-                raise RuntimeError(f'{manager} rejected controller mode {target!r}')
-        current = states()
-        if controller_transition(current, modes, target) != ([], []):
-            raise RuntimeError(f'controller mode {target!r} is not active: {current}')
-    finally:
-        for client in clients.values():
-            node.destroy_client(client)
-        executor.shutdown()
-        node.destroy_node()
-        context.try_shutdown()
 
 
 def launch_setup(context):
@@ -296,45 +210,9 @@ def launch_setup(context):
         condition=IfCondition(LaunchConfiguration('servo')),
     )
 
-    # An already-running control stack is put into this launch's controller mode, and back to the
-    # default (teleop) on exit, per so_arm_control's controller_modes.yaml. With launch_control
-    # the stack is started in the right mode and goes down with us, so there is nothing to switch;
-    # likewise switch_controllers:=false for a caller (so_arm_bringup's moveit.launch.py) that
-    # started the stack in this launch's mode itself.
-    switching = []
-    if LaunchConfiguration('switch_controllers').perform(context).lower() in ('true', '1') \
-            and LaunchConfiguration('launch_control').perform(context).lower() not in ('true', '1'):
-        modes = _load_yaml(f'{pkg_ctrl}/config/controller_modes.yaml')
-        manager = f"/{namespace.strip('/')}/controller_manager".replace('//', '/')
-
-        def switch_to(target, restoring=False):
-            try:
-                switch_controller_mode(manager, modes, target, timeout=3.0 if restoring else 20.0)
-            except (RuntimeError, TimeoutError) as exc:
-                if not restoring:
-                    raise RuntimeError(f'Cannot start MoveIt in controller mode {target!r}: {exc}') from exc
-                print(f'[so_arm_moveit] could not restore controller mode {target!r}: {exc}')
-
-        switching = [
-            RegisterEventHandler(OnShutdown(on_shutdown=lambda event, ctx: switch_to(
-                modes['default_mode'], restoring=True))),
-            OpaqueFunction(function=lambda ctx: switch_to(mode)),
-        ]
-
-    # A critical node exiting must also shut down this launch, which runs the restoration
-    # handler when control is external. This avoids leaving its controllers claimed after a crash.
-    lifetime = [RegisterEventHandler(OnProcessExit(
-        target_action=move_group,
-        on_exit=[EmitEvent(event=Shutdown(reason='move_group exited'))]))]
-    if mode == 'servo':
-        lifetime.append(RegisterEventHandler(OnProcessExit(
-            target_action=servo_node,
-            on_exit=[EmitEvent(event=Shutdown(reason='MoveIt Servo exited'))])))
-
     # control.launch.py pushes the namespace itself (it inherits our `namespace` config), so it
     # is deliberately outside in_namespace - wrapping it too would double it to /ns/ns.
-    return [control, *switching, *lifetime,
-            *in_namespace(namespace, [move_group, rviz, servo_node])]
+    return [control, *in_namespace(namespace, [move_group, rviz, servo_node])]
 
 
 def generate_launch_description():
@@ -347,10 +225,6 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('launch_control', default_value='false',
                               description='Also launch so_arm_control control.launch.py'),
-        DeclareLaunchArgument('switch_controllers', default_value='true',
-                              description='Switch an already-running control stack into this '
-                                          "launch's controller mode (and back on exit); false "
-                                          'when the caller started it in that mode already'),
         DeclareLaunchArgument('servo', default_value='false',
                               description='Run MoveIt Servo (streams to forward_position_controller) '
                                           'instead of planned execution'),

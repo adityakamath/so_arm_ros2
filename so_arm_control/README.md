@@ -75,7 +75,7 @@ Two `ros2_control` controllers can't command the same joint at once, so `control
 | `moveit` | `arm_trajectory_controller` (arm only) + `gripper_controller` (`gripper_cmd` action) | MoveIt planned execution |
 | `servo` | `forward_position_controller` (arm only) + `gripper_controller` | MoveIt Servo |
 
-You don't switch modes by hand when using MoveIt: [`so_arm_moveit`](../so_arm_moveit/README.md)'s launch file puts a running stack into its mode and back to `teleop` on exit. `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
+Each launch path starts the stack in its own mode and nothing switches it while it runs: `so_arm_bringup`'s `teleop.launch.py`, `moveit.launch.py` and `servo.launch.py` pass the matching `controller_mode`, and a standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
 
 ## Configuration
 

@@ -88,7 +88,20 @@ class ServoCases:
             _spin_for(self._node, 0.05)
         for joint in ARM_JOINTS:
             self.assertAlmostEqual(latest[joint], ready[joint], delta=0.02, msg=joint)
-        _spin_for(self._node, 0.2)
+        # Servo starts its loop only once it sees a joint state change after its own subscription
+        # has connected. With slow discovery (the first launch on a cold CI machine) the nudge
+        # above can land before that, leaving the arm still at ready for good, so keep moving one
+        # joint by 0.02 rad until Servo reports a status, then go back to ready.
+        step = 0
+        deadline = time.monotonic() + 30.0
+        while not statuses and time.monotonic() < deadline:
+            step += 1
+            wiggled = [ready[j] + (0.02 if j == 'wrist_roll_joint' and step % 2 else 0.0)
+                       for j in ARM_JOINTS]
+            nudge.publish(Float64MultiArray(data=wiggled))
+            _spin_for(self._node, 0.25)
+        nudge.publish(Float64MultiArray(data=[ready[j] for j in ARM_JOINTS]))
+        _spin_for(self._node, 0.5)
         def jog_pan(speed):
             msg = JointJog()
             msg.header.stamp = self._node.get_clock().now().to_msg()
@@ -100,11 +113,6 @@ class ServoCases:
         before = latest['shoulder_pan_joint']
         deadline = time.monotonic() + 5.0
         while latest['shoulder_pan_joint'] - before <= 0.1 and time.monotonic() < deadline:
-            jog_pan(0.3)
-        # The status subscription may still be connecting (discovery takes a moment); keep jogging
-        # until the first status arrives.
-        deadline = time.monotonic() + 5.0
-        while not statuses and time.monotonic() < deadline:
             jog_pan(0.3)
         self.assertTrue(statuses, 'no Servo status received')
         self.assertEqual(statuses[-1].code, ServoStatus.NO_WARNING, statuses[-1].message)

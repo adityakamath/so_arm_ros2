@@ -137,8 +137,6 @@ def generate_launch_description():
             'controller_mode': controller_mode,
         }.items(),
     )
-    # switch_controllers:=false - the stack above is already in the right mode, so move_group has
-    # nothing to switch (and nothing to restore on exit).
     move_group = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(move_group_launch),
         launch_arguments={
@@ -150,7 +148,6 @@ def generate_launch_description():
             'servo': servo,
             'kinematics_solver': kinematics_solver,
             'rviz': rviz,
-            'switch_controllers': 'false',
         }.items(),
     )
     # Same gating as teleop.launch.py: no camera under mock/mujoco, none without the URDF mount.

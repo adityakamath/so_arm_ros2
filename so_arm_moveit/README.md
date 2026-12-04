@@ -40,8 +40,8 @@ The configured MoveIt velocity and acceleration limits are model-derived. The de
 ## MoveIt Servo
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py model:=so101 use_mock:=true \
-  wrist_camera:=false servo:=true
+ros2 launch so_arm_bringup servo.launch.py model:=so101 use_mock:=true \
+  wrist_camera:=false
 ```
 
 Publish `control_msgs/msg/JointJog` messages to `/servo_node/delta_joint_cmds`. Servo uses `forward_position_controller`; planned trajectory execution is inactive in this mode. Servo checks the planning scene for collisions. For a namespaced arm, prefix the topic with its namespace.
@@ -71,7 +71,6 @@ These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined
 | `use_sim_time` | `false` | Use simulator time |
 | `launch_control` | `false` | Also launch `so_arm_control` |
 | `use_mock` | empty | Select mock hardware when `launch_control:=true` |
-| `switch_controllers` | `true` | Switch an already-running control stack into the selected mode and request its default mode on exit |
 
 See the [bringup README](../so_arm_bringup/README.md#moveit) for serial-port, mock and MuJoCo options.
 

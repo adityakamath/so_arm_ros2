@@ -6,8 +6,8 @@
 #   moveit - MoveIt plans and executes: arm trajectories + the gripper action
 #   servo  - MoveIt Servo streams arm positions + the gripper action
 #
-# control.launch.py starts in `controller_mode:=<mode>`; so_arm_moveit's move_group.launch.py
-# switches a running stack into its mode and back to default_mode on exit. (Same shape as a
+# control.launch.py starts in `controller_mode:=<mode>`; each launch path (teleop, moveit, servo)
+# starts its stack in its own mode and nothing switches it afterwards. (Same shape as a
 # ros-controls/foreman scenario's profiles, should that replace this later.)
 default_mode: teleop
 

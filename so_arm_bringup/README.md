@@ -7,7 +7,8 @@ Top-level orchestration for the SO-ARM100 family. One launch file starts control
 | Path | Purpose |
 |------|---------|
 | `launch/teleop.launch.py` | Single-arm teleop bringup: composes `so_arm_control`'s control + teleop with record/replay and the wrist camera |
-| `launch/moveit.launch.py` | Single-arm MoveIt bringup: control in the `moveit` (or `servo`) controller mode + `so_arm_moveit`'s `move_group` and RViz, and the wrist camera |
+| `launch/moveit.launch.py` | Single-arm MoveIt bringup: control in the `moveit` controller mode + `so_arm_moveit`'s `move_group` and RViz, and the wrist camera |
+| `launch/servo.launch.py` | Same as `moveit.launch.py` with `servo:=true`: control in the `servo` controller mode + MoveIt Servo (joint jog) |
 | `launch/leader_follower.launch.py` | Two arms under `/leader` and `/follower` namespaces; the follower tracks the leader's realized joint states |
 | `launch/record_replay.launch.py` | `record_replay_node` alone |
 | `launch/wrist_camera.launch.py` | The wrist camera driver alone |
@@ -31,7 +32,7 @@ ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     #
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + cubes/tray
 ros2 launch so_arm_bringup moveit.launch.py                                    # MoveIt instead of teleop, real hardware
-ros2 launch so_arm_bringup moveit.launch.py use_mock:=true servo:=true         # no hardware, MoveIt Servo (joint jog)
+ros2 launch so_arm_bringup servo.launch.py use_mock:=true                       # no hardware, MoveIt Servo (joint jog)
 ros2 launch so_arm_bringup leader_follower.launch.py                           # two arms, leader-follower
 ros2 launch so_arm_bringup record_replay.launch.py                             # record/replay alone
 ros2 launch so_arm_bringup wrist_camera.launch.py                              # wrist camera alone
@@ -99,7 +100,7 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 
 ## Design
 
-`teleop.launch.py` includes `so_arm_control`'s `control.launch.py` and `teleop.launch.py`, then adds `record_replay.launch.py` (always) and `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`). `moveit.launch.py` starts `control.launch.py` directly in the `moveit` (or `servo`) mode, then `so_arm_moveit`'s `move_group.launch.py` 12 s later, once the controllers are up, with `switch_controllers:=false` since there is nothing left to switch.
+`teleop.launch.py` includes `so_arm_control`'s `control.launch.py` and `teleop.launch.py`, then adds `record_replay.launch.py` (always) and `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`). `moveit.launch.py` starts `control.launch.py` directly in the `moveit` mode (`servo` with `servo:=true`, which `servo.launch.py` sets), then `so_arm_moveit`'s `move_group.launch.py` 12 s later, once the controllers are up.
 
 `leader_follower.launch.py` pushes the leader's control, teleop and record/replay into a `/leader` namespace and the follower's control into `/follower`, with a 5-second stagger so both namespaces' controller spawners don't hit the ROS graph at once. The follower gets its own `bool_toggle_node`/`joint_state_switch_node` instead of the full teleop stack: `joint_state_switch_node` arbitrates between the leader's replayed recording (redirected across the namespace boundary) and live tracking of `/leader/joint_states`, so the follower mirrors the leader by default and can independently replay a recording made from it.
 

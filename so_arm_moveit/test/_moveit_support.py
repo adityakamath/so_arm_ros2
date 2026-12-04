@@ -64,11 +64,10 @@ def known_moveit_shutdown_issue(returncode, output=''):
 
 
 def description(namespace='', servo=False, wrist_camera_urdf='true', model='so101',
-                kinematics_solver='pick_ik',
-                separate_moveit=False):
-    """control (mock hardware) first, MoveIt a bit later: the controller-mode switch needs the
-    controllers already spawned, as when a user launches the two in order. Both get the same
-    wrist_camera_urdf, as they must (the planning model has to match the robot)."""
+                kinematics_solver='pick_ik'):
+    """control (mock hardware) started in the moveit (or servo) controller mode, MoveIt a bit
+    later so the controllers are up when planning starts. Both get the same wrist_camera_urdf, as
+    they must (the planning model has to match the robot)."""
     control_launch = launch.substitutions.PathJoinSubstitution([
         launch_ros.substitutions.FindPackageShare('so_arm_control'), 'launch',
         'control.launch.py',
@@ -82,6 +81,7 @@ def description(namespace='', servo=False, wrist_camera_urdf='true', model='so10
         launch_arguments={
             'model': model, 'use_mock': 'true', 'namespace': namespace,
             'wrist_camera_urdf': wrist_camera_urdf,
+            'controller_mode': 'servo' if servo else 'moveit',
         }.items(),
     )
     moveit = launch.actions.IncludeLaunchDescription(
@@ -92,19 +92,11 @@ def description(namespace='', servo=False, wrist_camera_urdf='true', model='so10
             'kinematics_solver': kinematics_solver,
         }.items(),
     )
-    if separate_moveit:
-        # An independently stoppable launch tests restoration while control remains alive.
-        moveit = launch.actions.ExecuteProcess(cmd=[
-            'ros2', 'launch', 'so_arm_moveit', 'move_group.launch.py',
-            f'model:={model}', 'rviz:=false', f'namespace:={namespace}',
-            f'servo:={str(servo).lower()}', f'wrist_camera_urdf:={wrist_camera_urdf}',
-            f'kinematics_solver:={kinematics_solver}',
-        ], output='screen')
     return launch.LaunchDescription([
         control,
-        launch.actions.TimerAction(period=0.0 if separate_moveit else 12.0, actions=[moveit]),
+        launch.actions.TimerAction(period=12.0, actions=[moveit]),
         launch_testing.actions.ReadyToTest(),
-    ]), {'moveit_process': moveit, 'namespace': namespace, 'model': model}
+    ]), {'namespace': namespace, 'model': model}
 
 
 def _prefix(namespace):
