@@ -3,7 +3,7 @@
 joint_state_switch_node, target_visualizer_node. None of these touch the actuation path or
 need an isolated numpy ABI (unlike teleop_ik_node/joint_trajectory_bridge_node/
 opencv_camera_node, which stay their own processes for exactly that reason) - sharing one
-process/executor cuts DDS participant count and per-process overhead for a group that always
+process/executor cuts participant count and per-process overhead for a group that always
 launches together anyway.
 """
 

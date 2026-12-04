@@ -66,7 +66,7 @@ def _collect_messages(node, topic, msg_type, duration, after_subscribed=None):
     """
     If after_subscribed is given, it's called (e.g. to publish a one-shot trigger message)
     only once this subscription has actually matched a publisher on the topic - otherwise a
-    trigger fired immediately after create_subscription() can beat DDS discovery and never be
+    trigger fired immediately after create_subscription() can beat discovery and never be
     seen, since nothing here re-sends it.
     """
     received = []

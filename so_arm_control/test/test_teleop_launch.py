@@ -9,11 +9,10 @@ test - and none of these nodes require the control.launch.py stack to be running
 Scope note: this only checks that every expected service/topic comes up and that publishing
 to the teleop topics doesn't crash the process - it does NOT call the toggle services and
 check their response values. That was tried here first, but launch_testing's in-process launch
-service combined with this environment's rmw_zenoh_cpp setup made request/response round trips
-to bool_toggle_node's nested-service-call handler (_handle_trigger -> await call_async(...))
+service made request/response round trips to bool_toggle_node's nested-service-call handler (_handle_trigger -> await call_async(...))
 hang indefinitely, while the identical call against the identical code succeeds instantly both
 via a plain `ros2 launch` subprocess and via test_bool_toggle_node.py's node-level tests (which
-don't go through launch_testing) - pointing at a launch_testing/rmw interaction, not a bug in
+don't go through launch_testing) - pointing at launch_testing, not a bug in
 bool_toggle_node itself. The actual trigger/target-service response behavior (success,
 graceful-failure-when-target-missing, external-sync) is already covered there instead.
 """

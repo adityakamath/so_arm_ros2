@@ -5,7 +5,6 @@ the same action MoveIt's RViz panel uses. They need MoveIt installed and are ski
 (the launch-helper unit tests in test_launch_helpers.py don't).
 """
 
-import os
 import re
 import signal
 import time
@@ -563,7 +562,6 @@ def benchmark_planning(node):
         'scene': '0.04m box at (0.12, 0.06, 0.30)m; blocks direct forward path',
         'goals_rad': goals, 'gripper_start_rad': start['gripper_joint'],
         'planning_attempts': 3, 'planning_time_limit_s': 5.0, 'goal_tolerance_rad': 0.00001,
-        'rmw': os.environ.get('RMW_IMPLEMENTATION', 'system default'),
         'measurements': measurements,
     }, sort_keys=True), flush=True)
     # Report all trials first, even when a clear goal could not be solved.

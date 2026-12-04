@@ -17,7 +17,7 @@ from launch_ros.substitutions import FindPackageShare
 from so_arm_control.so_arm_utils.robot_paths import VALID_MODELS
 
 # Head start for the leader's controller_manager/spawners so both namespaces' spawners don't
-# hit the shared rmw_zenoh_cpp router at once.
+# hit the ROS graph at once.
 FOLLOWER_STAGGER_PERIOD = 5.0
 
 

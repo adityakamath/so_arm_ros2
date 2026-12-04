@@ -83,7 +83,7 @@ class TestNamespacedStack(unittest.TestCase):
         # The global /tf: tf2's broadcaster publishes there whatever the node's namespace, which
         # is exactly why frame_prefix exists - arms are told apart by frame name, not by topic.
         # (The dynamic /tf, not /tf_static: a late subscriber's view of that latched topic
-        # varies by RMW, while joint transforms are republished continuously.)
+        # is unreliable, while joint transforms are republished continuously.)
         msg = wait_for_message(self._node, '/tf', TFMessage)
         self.assertIsNotNone(msg, '/tf never published')
         frames = {t.child_frame_id for t in msg.transforms}
