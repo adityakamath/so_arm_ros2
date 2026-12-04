@@ -1,6 +1,6 @@
 # SO-ARM ROS 2
 
-[![ROS 2](https://img.shields.io/badge/ROS_2-Kilted_%7C_Jazzy-blue?logo=ros)](https://docs.ros.org)
+[![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy_%7C_Kilted-blue?logo=ros)](https://docs.ros.org)
 [![CI](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
