@@ -1,25 +1,35 @@
 #!/usr/bin/env python3
-"""Integrate a joystick Twist into a target pose, IK-drive the arm to it (Pinocchio-based), and
+"""
+Drive arm IK and gripper commands from joystick input through one arbitration gate.
+
+Integrate a joystick Twist into a target pose, IK-drive the arm to it (Pinocchio-based), and
 drive gripper_joint alongside it from a raw joystick axis - one combined output, one arbitration
-gate (see joint_state_switch_node) for the whole 6-joint arm+gripper set."""
+gate (see joint_state_switch_node) for the whole 6-joint arm+gripper set.
+"""
 
 import math
 import xml.etree.ElementTree as ElementTree
 
-# Must be the first non-stdlib import: runs so_arm_utils.kinematics' numpy-ABI sys.path fix
+# Must be the first non-stdlib import: runs utilities.kinematics' numpy-ABI sys.path fix
 # before rclpy/geometry_msgs/sensor_msgs transitively import the wrong numpy.
-from so_arm_control.so_arm_utils.kinematics import _PinocchioIK, KinematicLimiter
+from so_arm_control.utilities.kinematics import _PinocchioIK, KinematicLimiter
 
-from geometry_msgs.msg import TransformStamped, TwistStamped
+# isort: split
+
+from geometry_msgs.msg import TransformStamped, TwistStamped  # noqa: I100
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import JointState
-from so_arm_control.so_arm_utils.params import require_parameter
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS, REALTIME_QOS, ROBOT_DESCRIPTION_QOS
-from so_arm_control.so_arm_utils.rotation import rpy_to_quaternion
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
-from so_arm_control.so_arm_utils.urdf import parse_joint_velocity_and_limits
+from so_arm_control.utilities import parse_joint_velocity_and_limits
+from so_arm_control.utilities.ros import (
+    LATCHED_BOOL_QOS,
+    REALTIME_QOS,
+    require_parameter,
+    ROBOT_DESCRIPTION_QOS,
+    spin_and_shutdown,
+)
 from std_msgs.msg import Bool, Float64, String
 import tf2_ros
 
@@ -31,8 +41,12 @@ def _remap(raw: float, lo: float, hi: float) -> float:
 
 
 class TeleopIkNode(Node):
-    """Integrate a joystick twist into a target pose, IK-drive the arm there, and drive
-    gripper_joint from a raw joystick axis - same output, same arbitration gate as the arm."""
+    """
+    Integrate joystick motion into an IK target and publish arm and gripper commands.
+
+    Integrate a joystick twist into a target pose, IK-drive the arm there, and drive
+    gripper_joint from a raw joystick axis - same output, same arbitration gate as the arm.
+    """
 
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('teleop_ik_node', parameter_overrides=parameter_overrides)
@@ -51,6 +65,8 @@ class TeleopIkNode(Node):
         self.declare_parameter('shoulder_lift_joint', 'shoulder_lift_joint')
         self.declare_parameter('elbow_flex_joint', 'elbow_flex_joint')
         self.declare_parameter('wrist_flex_joint', 'wrist_flex_joint')
+        self.declare_parameter('6dof', False)
+        self.declare_parameter('wrist_yaw_joint', 'wrist_yaw_joint')
         self.declare_parameter('wrist_roll_joint', 'wrist_roll_joint')
         self.declare_parameter('gripper_joint', 'gripper_joint')
         self.declare_parameter('gripper_teleop_topic', 'gripper_teleop')
@@ -94,6 +110,8 @@ class TeleopIkNode(Node):
             self.get_parameter('wrist_flex_joint').value,
             self.get_parameter('wrist_roll_joint').value,
         ]
+        if self.get_parameter('6dof').value:
+            self._joint_names.insert(-1, self.get_parameter('wrist_yaw_joint').value)
         self._gripper_joint = self.get_parameter('gripper_joint').value
         self._all_joint_names = [*self._joint_names, self._gripper_joint]
         gripper_teleop_topic = self.get_parameter('gripper_teleop_topic').value
@@ -110,6 +128,7 @@ class TeleopIkNode(Node):
         # meters, the ik_target's own clamp; set once _ik is built.
         self._target_max_reach: float | None = None
         self._seeded_from_fk = False
+        self._motion_requested = False
         self._frame_warned = False
         self._estop_active = False
         self._own_input_name = self.get_parameter('own_input_name').value
@@ -119,25 +138,39 @@ class TeleopIkNode(Node):
 
         self.create_subscription(TwistStamped, twist_topic, self._on_twist, REALTIME_QOS)
         self.create_subscription(
-            Float64, gripper_teleop_topic, self._on_gripper_teleop, REALTIME_QOS,
+            Float64,
+            gripper_teleop_topic,
+            self._on_gripper_teleop,
+            REALTIME_QOS,
         )
         self._joint_pub = self.create_publisher(JointState, output_topic, 10)
         self._tf_broadcaster = tf2_ros.TransformBroadcaster(self)
 
         self.create_subscription(
-            String, robot_description_topic, self._on_robot_description, ROBOT_DESCRIPTION_QOS,
+            String,
+            robot_description_topic,
+            self._on_robot_description,
+            ROBOT_DESCRIPTION_QOS,
         )
         self.create_subscription(
-            JointState, joint_states_topic, self._on_joint_states, REALTIME_QOS,
+            JointState,
+            joint_states_topic,
+            self._on_joint_states,
+            REALTIME_QOS,
         )
         estop_status_topic = self.get_parameter('estop_status_topic').value
         self.create_subscription(
-            Bool, estop_status_topic, lambda msg: setattr(self, '_estop_active', msg.data),
+            Bool,
+            estop_status_topic,
+            lambda msg: setattr(self, '_estop_active', msg.data),
             LATCHED_BOOL_QOS,
         )
         active_input_topic = self.get_parameter('active_input_topic').value
         self.create_subscription(
-            String, active_input_topic, self._on_active_input, LATCHED_BOOL_QOS,
+            String,
+            active_input_topic,
+            self._on_active_input,
+            LATCHED_BOOL_QOS,
         )
         self._seed_timeout_timer = self.create_timer(5.0, self._on_seed_timeout)
 
@@ -152,7 +185,10 @@ class TeleopIkNode(Node):
     def _on_robot_description(self, msg: String) -> None:
         try:
             self._ik = _PinocchioIK(
-                msg.data, self._joint_names, self._end_effector_link, self._default_orientation,
+                msg.data,
+                self._joint_names,
+                self._end_effector_link,
+                self._default_orientation,
             )
         except Exception as exc:
             self.get_logger().error(f'Failed to build IK model from robot_description: {exc}')
@@ -180,7 +216,8 @@ class TeleopIkNode(Node):
             )
         try:
             _velocity, gripper_limits = parse_joint_velocity_and_limits(
-                msg.data, joint_names=[self._gripper_joint],
+                msg.data,
+                joint_names=[self._gripper_joint],
             )
         except ElementTree.ParseError as exc:
             self.get_logger().error(f'Failed to parse robot_description as XML: {exc}')
@@ -193,11 +230,18 @@ class TeleopIkNode(Node):
     def _on_joint_states(self, msg: JointState) -> None:
         self._limiter.on_joint_states(msg)
         if self._gripper_joint in msg.name and msg.effort:
-            self._current_effort = msg.effort[msg.name.index(self._gripper_joint)]
+            index = msg.name.index(self._gripper_joint)
+            if index < len(msg.effort) and math.isfinite(msg.effort[index]):
+                self._current_effort = msg.effort[index]
         self._try_seed_from_fk()
 
     def _try_seed_from_fk(self) -> None:
-        if self._seeded_from_fk or self._ik is None or self._limiter.latest_joint_state is None:
+        if (
+            self._seeded_from_fk
+            or self._ik is None
+            or self._limiter.latest_joint_state is None
+            or not all(name in self._limiter.latest_joint_state for name in self._all_joint_names)
+        ):
             return
         position = self._ik.fk_position(self._limiter.latest_joint_state)
         if position is None:
@@ -206,14 +250,11 @@ class TeleopIkNode(Node):
             )
             return
         self._position = list(position)
-        try:
-            self._limiter.prev_solution = {
-                name: self._limiter.latest_joint_state[name] for name in self._all_joint_names
-            }
-            # wrist_roll_joint is last in _joint_names; avoids a jump on power-on.
-            self._target_roll = self._limiter.prev_solution[self._joint_names[-1]]
-        except KeyError:
-            pass
+        self._limiter.prev_solution = {
+            name: self._limiter.latest_joint_state[name] for name in self._all_joint_names
+        }
+        # wrist_roll_joint is last in _joint_names; avoids a jump on power-on.
+        self._target_roll = self._limiter.prev_solution[self._joint_names[-1]]
         self._seeded_from_fk = True
         self.get_logger().info(
             f"Seeded target start from '{self._end_effector_link}': {self._position}"
@@ -223,7 +264,8 @@ class TeleopIkNode(Node):
         self._active_input = msg.data
 
     def _on_gripper_teleop(self, msg: Float64) -> None:
-        self._gripper_raw = msg.data
+        if math.isfinite(msg.data):
+            self._gripper_raw = msg.data
 
     def _compute_gripper_target(self) -> float | None:
         if self._gripper_limit is None or self._gripper_raw is None:
@@ -233,18 +275,35 @@ class TeleopIkNode(Node):
         open_position = (lower + upper) / 2
         target = _remap(self._gripper_raw, open_position, upper)
         if self._effort_gain and self._current_effort is not None:
-            target = min(max(target - self._effort_gain * self._current_effort, open_position), upper)
+            target = min(
+                max(target - self._effort_gain * self._current_effort, open_position), upper
+            )
         return target
 
     def _on_seed_timeout(self) -> None:
         if not self._seeded_from_fk:
             self.get_logger().warning(
                 'No FK-based seed after 5s (robot_description/joint_states not received) - '
-                'using start_x/y/z.'
+                'holding commands until valid robot_description and joint_states arrive.'
             )
         self._seed_timeout_timer.cancel()
 
     def _on_twist(self, msg: TwistStamped) -> None:
+        values = (
+            msg.twist.linear.x,
+            msg.twist.linear.y,
+            msg.twist.linear.z,
+            msg.twist.angular.x,
+            msg.twist.angular.y,
+            msg.twist.angular.z,
+        )
+        if not all(math.isfinite(value) for value in values):
+            self.get_logger().warning(
+                'Ignoring non-finite teleop twist', throttle_duration_sec=5.0
+            )
+            return
+        if any(value != 0.0 for value in values):
+            self._motion_requested = True
         if msg.header.frame_id:
             self._parent_frame = msg.header.frame_id
 
@@ -283,9 +342,10 @@ class TeleopIkNode(Node):
         transform.transform.translation.y = self._position[1]
         transform.transform.translation.z = self._position[2]
 
-        qx, qy, qz, qw = rpy_to_quaternion(
-            self._target_roll, self._default_orientation[1], self._default_orientation[2],
-        )
+        qx, qy, qz, qw = Rotation.from_euler(
+            'xyz',
+            [self._target_roll, self._default_orientation[1], self._default_orientation[2]],
+        ).as_quat()
         transform.transform.rotation.x = qx
         transform.transform.rotation.y = qy
         transform.transform.rotation.z = qz
@@ -293,7 +353,7 @@ class TeleopIkNode(Node):
 
         self._tf_broadcaster.sendTransform(transform)
 
-        if self._ik is None:
+        if self._ik is None or not self._seeded_from_fk:
             return
         if not self._frame_warned and self._parent_frame != self._default_parent_frame:
             self._frame_warned = True
@@ -306,6 +366,7 @@ class TeleopIkNode(Node):
         current = self._limiter.current_state()
 
         if self._estop_active or self._active_input != self._own_input_name:
+            self._motion_requested = False
             # Not the active joint_state_switch_node input (or torque's off) - track the arm
             # instead of driving it, so handing control back to ik never snaps to a stale target.
             if current is not None:
@@ -317,13 +378,22 @@ class TeleopIkNode(Node):
                 self._limiter.prev_solution = dict(current)
             return
 
-        warm_start = self._limiter.solve_warm_start(current)
-        solution = self._ik.solve(tuple(self._position), warm_start, self._target_roll)
-        if solution is None:
-            self.get_logger().warning(
-                'No IK solution converged for current target', throttle_duration_sec=2.0,
-            )
-            return
+        if not self._motion_requested:
+            # Fixed IK orientation may differ from the measured startup pose.
+            # Latch the seeded joint command until an operator requests motion;
+            # continuously following feedback here would accumulate gravity droop.
+            if current is None:
+                return
+            solution = dict(self._limiter.prev_solution or current)
+        else:
+            warm_start = self._limiter.solve_warm_start(current)
+            solution = self._ik.solve(tuple(self._position), warm_start, self._target_roll)
+            if solution is None:
+                self.get_logger().warning(
+                    'No IK solution converged for current target',
+                    throttle_duration_sec=2.0,
+                )
+                return
 
         gripper_target = self._compute_gripper_target()
         if gripper_target is None:

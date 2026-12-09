@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Pinocchio IK solver + warm-start/velocity-limiting helpers shared across arm-motion nodes."""
+"""Provide Pinocchio IK, warm-start and velocity-limiting helpers for arm motion."""
 
-import math
 import sys
 from xml.etree import ElementTree
 
@@ -9,21 +8,10 @@ from xml.etree import ElementTree
 # Must be the first non-stdlib import in any file using this module.
 sys.path = [p for p in sys.path if '/.local/lib/' not in p]
 
-import numpy as np
-import pinocchio as pin
-
-from so_arm_control.so_arm_utils.rotation import rpy_to_R
-from so_arm_control.so_arm_utils.urdf import parse_joint_velocity_and_limits
-
-
-def _rotvec(R: np.ndarray) -> np.ndarray:
-    """Small-angle log map of a rotation matrix -> world-frame axis*angle error vector."""
-    angle = math.acos(min(max((np.trace(R) - 1) / 2, -1.0), 1.0))
-    if angle < 1e-9:
-        return np.zeros(3)
-    axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
-    axis = axis / (2 * math.sin(angle))
-    return axis * angle
+import numpy as np  # noqa: E402
+import pinocchio as pin  # noqa: E402
+from scipy.spatial.transform import Rotation  # noqa: E402
+from so_arm_control.utilities import joint_positions, parse_joint_velocity_and_limits  # noqa: E402
 
 
 class _PinocchioIK:
@@ -54,7 +42,11 @@ class _PinocchioIK:
         return self._DAMPING_FLOOR + (1.0 - ratio * ratio) * self._DAMPING_MAX
 
     def __init__(
-        self, urdf_xml: str, joint_names: list[str], tip_link: str, default_orientation: tuple,
+        self,
+        urdf_xml: str,
+        joint_names: list[str],
+        tip_link: str,
+        default_orientation: tuple,
     ):
         self._model = pin.buildModelFromXML(urdf_xml)
         if not self._model.existFrame(tip_link):
@@ -114,10 +106,12 @@ class _PinocchioIK:
         return np.array(self._data.oMf[self._tip_frame_id].translation)
 
     def solve(self, target_xyz: tuple, current: dict | None, target_roll: float) -> dict | None:
-        """Return {joint_name: angle} for target_xyz+target_roll, warm-started from `current`."""
+        """Solve for joint angles at the requested position and roll using a warm start."""
         q = self._cold_start_q.copy() if current is None else self._q_from_joint_values(current)
         target_xyz = np.array(target_xyz)
-        target_R = rpy_to_R(target_roll, self._default_pitch, self._default_yaw)
+        target_R = Rotation.from_euler(
+            'xyz', [target_roll, self._default_pitch, self._default_yaw]
+        ).as_matrix()
 
         for _ in range(self._MAX_ITERS):
             pin.framesForwardKinematics(self._model, self._data, q)
@@ -136,7 +130,7 @@ class _PinocchioIK:
             v = pos_pinv @ pos_err
 
             # Secondary task: orientation, projected into position's nullspace.
-            rot_err = _rotvec(target_R @ current_R.T)
+            rot_err = pin.log3(target_R @ current_R.T)
             ori_damping = self._adaptive_damping(J_ori) * self._eye3
             ori_pinv = J_ori.T @ np.linalg.solve(J_ori @ J_ori.T + ori_damping, rot_err)
             nullspace = self._eye_dof - pos_pinv @ J_pos
@@ -170,12 +164,17 @@ class KinematicLimiter:
         self._publish_period = 1.0 / publish_rate
 
     def on_joint_states(self, msg) -> None:
-        self.latest_joint_state = dict(zip(msg.name, msg.position))
+        try:
+            self.latest_joint_state = joint_positions(msg)
+        except ValueError:
+            pass  # retain the last valid warm-start state
 
     def load_max_velocity(self, urdf_xml: str) -> list[str]:
         """Load max_velocity from robot_description; returns joints missing one."""
         try:
-            self.max_velocity, _limits = parse_joint_velocity_and_limits(urdf_xml, self.joint_names)
+            self.max_velocity, _limits = parse_joint_velocity_and_limits(
+                urdf_xml, self.joint_names
+            )
         except ElementTree.ParseError:
             self.max_velocity = {}
         return [name for name in self.joint_names if name not in self.max_velocity]

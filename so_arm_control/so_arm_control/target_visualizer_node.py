@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Publishes the IK target marker, colored by whichever configured mode is currently active.
+"""
+Publishes the IK target marker, colored by whichever configured mode is currently active.
 
 Reads the target's pose from TF (broadcast by teleop_ik_node, whether or not teleop_ik_node is
 the currently-active joint_state_switch_node input) - no coupling to teleop_ik_node beyond that.
@@ -14,8 +15,7 @@ import functools
 import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
+from so_arm_control.utilities.ros import LATCHED_BOOL_QOS, spin_and_shutdown
 from std_msgs.msg import Bool
 import tf2_ros
 from visualization_msgs.msg import Marker
@@ -85,7 +85,8 @@ class TargetVisualizerNode(Node):
             if not status_topic:
                 raise ValueError(f"mode '{name}' is missing status_topic")
             self.create_subscription(
-                Bool, status_topic,
+                Bool,
+                status_topic,
                 functools.partial(self._on_status_topic, name, active_value),
                 LATCHED_BOOL_QOS,
             )
@@ -113,8 +114,10 @@ class TargetVisualizerNode(Node):
 
     def _resolve_color(self) -> Color:
         if (
-            self._record_color and self._estop_color
-            and self._resolver.is_active('record') and self._resolver.is_active('estop')
+            self._record_color
+            and self._estop_color
+            and self._resolver.is_active('record')
+            and self._resolver.is_active('estop')
         ):
             phase = int(self.get_clock().now().nanoseconds // int(self._flash_period * 1e9)) % 2
             return self._record_color if phase == 0 else self._estop_color
@@ -123,7 +126,9 @@ class TargetVisualizerNode(Node):
     def _on_timer(self) -> None:
         try:
             transform = self._tf_buffer.lookup_transform(
-                self._parent_frame, self._target_frame, Time(),
+                self._parent_frame,
+                self._target_frame,
+                Time(),
             )
         except tf2_ros.TransformException:
             return

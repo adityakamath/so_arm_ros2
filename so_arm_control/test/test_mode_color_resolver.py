@@ -51,7 +51,9 @@ def test_set_active_on_unknown_mode_raises():
 
 def test_construction_rejects_order_entry_without_color():
     with pytest.raises(ValueError):
-        ModeColorResolver(order=['estop', 'missing'], colors={'estop': _RED}, default_color=_DEFAULT)
+        ModeColorResolver(
+            order=['estop', 'missing'], colors={'estop': _RED}, default_color=_DEFAULT
+        )
 
 
 def test_is_active_reflects_set_active():

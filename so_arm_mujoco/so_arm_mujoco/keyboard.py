@@ -1,18 +1,24 @@
-"""Shared keyboard-input primitives for so_arm_mujoco's interactive tools (`cli.py preview` and
+"""
+Share held-key tracking and torque-cutting emergency stops across MuJoCo tools.
+
+Shared keyboard-input primitives for so_arm_mujoco's interactive tools (`cli.py preview` and
 `teleop_ik.py`): held-key tracking via a raw GLFW callback, and an e-stop that releases actuator
 torque so the arm goes limp, matching real hardware behavior on power cut.
 """
+
 from queue import SimpleQueue
 from threading import Lock
 
 import glfw
 import mujoco
-
 from so_arm_mujoco.simulation import Simulation
 
 
 class HeldKeys:
-    """Tracks which of `bound`'s keys are currently held, via a raw GLFW callback bootstrapped
+    """
+    Track held keys using a raw GLFW callback attached through the MuJoCo viewer.
+
+    Tracks which of `bound`'s keys are currently held, via a raw GLFW callback bootstrapped
     through mujoco.viewer's key_callback (pass `bootstrap` as the viewer's key_callback):
     mujoco.viewer's simple key_callback only exposes a bare keycode with no modifier/release
     info, so Shift+Arrow (or a clean release edge) can't be detected through it - HeldKeys
@@ -81,7 +87,10 @@ class HeldKeys:
 
 
 class EStop:
-    """Releases actuator torque and any active equality constraint on trip, so the arm goes
+    """
+    Release actuator torque and active equality constraints when the stop is tripped.
+
+    Releases actuator torque and any active equality constraint on trip, so the arm goes
     limp and falls under gravity/passive joint friction - same spirit as
     sts_hardware_interface's /emergency_stop, but here it's local state, not a ROS service
     (this package has no ROS).

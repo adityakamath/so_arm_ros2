@@ -26,15 +26,17 @@ def _load(name):
 def _show_arguments(package, launch_file):
     result = subprocess.run(
         ['ros2', 'launch', '--show-arguments', package, launch_file],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     return result.stdout + result.stderr
 
 
 # ── control.yaml ─────────────────────────────────────────────────────────────
 
-class TestControlYaml:
 
+class TestControlYaml:
     def setup_method(self):
         self.cfg = _load('control.yaml')
 
@@ -82,15 +84,19 @@ class TestControlYaml:
 
 # ── controller_modes.yaml ────────────────────────────────────────────────────
 
+
 class TestControllerModes:
-    """Motion controllers that fight over a joint are loaded together but never active together."""
+    """Check that controllers sharing joints are loaded together but never active together."""
 
     def setup_method(self):
         with open(os.path.join(_CFG, 'controller_modes.yaml')) as f:
             self.modes = yaml.safe_load(f)
-        self.declared = set(_load('control.yaml')['controller_manager']['ros__parameters']) \
-            - {'update_rate', 'statistics_publish_rate', 'enforce_command_limits',
-               'handle_exceptions'}
+        self.declared = set(_load('control.yaml')['controller_manager']['ros__parameters']) - {
+            'update_rate',
+            'statistics_publish_rate',
+            'enforce_command_limits',
+            'handle_exceptions',
+        }
 
     def test_default_mode_is_teleop_with_the_bridge_controller(self):
         assert self.modes['default_mode'] == 'teleop'
@@ -122,22 +128,35 @@ class TestControllerModes:
 
 
 class TestJointTrajectoryBridgeYaml:
-
     def setup_method(self):
         self.cfg = _load('joint_trajectory_bridge.yaml')
         self.params = self.cfg['joint_trajectory_bridge']['ros__parameters']
 
     def test_required_keys_present(self):
-        for key in ('input_topic', 'output_topic', 'robot_description_topic',
-                    'joint_states_topic', 'joint_names', 'min_time_from_start',
-                    'enable_self_collision_check'):
+        for key in (
+            'input_topic',
+            'output_topic',
+            'robot_description_topic',
+            'joint_states_topic',
+            'joint_names',
+            'min_time_from_start',
+            'enable_self_collision_check',
+        ):
             assert key in self.params, f"Missing key '{key}' in joint_trajectory_bridge.yaml"
 
     def test_topics_are_relative_for_namespace_support(self):
-        """Absolute (leading '/') topics/services can't be isolated by leader/follower
-        namespacing - see docs/plans/2026-08-14-leader-follower-launch-design.md."""
-        for key in ('input_topic', 'output_topic', 'robot_description_topic',
-                    'joint_states_topic'):
+        """
+        Check that command topics and services can be isolated by ROS namespaces.
+
+        Absolute (leading '/') topics/services can't be isolated by leader/follower
+        namespacing - see docs/plans/2026-08-14-leader-follower-launch-design.md.
+        """
+        for key in (
+            'input_topic',
+            'output_topic',
+            'robot_description_topic',
+            'joint_states_topic',
+        ):
             assert not self.params[key].startswith('/'), f"'{key}' must not be absolute"
 
     def test_joint_names_include_gripper(self):
@@ -156,8 +175,8 @@ class TestJointTrajectoryBridgeYaml:
 
 # ── teleop.yaml ──────────────────────────────────────────────────────────────
 
-class TestTeleopYaml:
 
+class TestTeleopYaml:
     def setup_method(self):
         self.cfg = _load('teleop.yaml')
 
@@ -221,7 +240,7 @@ class TestTeleopYaml:
         assert 'ik.status_topic' not in params
 
     def test_teleop_ik_publish_rate_matches_control_yaml_update_rate(self):
-        """teleop_ik_node's publish_rate must match control.yaml's rate or slew-limits desync."""
+        """Check that teleop IK and the controller manager use the same publication rate."""
         ik_rate = self.cfg['teleop_ik_node']['ros__parameters']['publish_rate']
         control_cfg = _load('control.yaml')
         update_rate = control_cfg['controller_manager']['ros__parameters']['update_rate']
@@ -234,10 +253,20 @@ class TestTeleopYaml:
 
 # ── launch argument surface ───────────────────────────────────────────────────
 
+
 class TestControlLaunchArgs:
     EXPECTED_ARGS = [
-        'model', 'serial_port', 'use_mock', 'use_sim_time', 'ros2_control_hardware_type',
-        'mujoco_headless', 'frame_prefix', 'namespace', 'controller_mode', 'wrist_camera_urdf',
+        'model',
+        '6dof',
+        'serial_port',
+        'use_mock',
+        'use_sim_time',
+        'ros2_control_hardware_type',
+        'mujoco_headless',
+        'frame_prefix',
+        'namespace',
+        'controller_mode',
+        'wrist_camera_urdf',
     ]
 
     def test_expected_args_declared(self):
@@ -255,9 +284,14 @@ class TestTeleopLaunchArgs:
     EXPECTED_ARGS = ['frame_prefix', 'namespace']
 
     def test_expected_args_declared(self):
-        """teleop.launch.py loads teleop.yaml directly, plus this leader-follower override arg -
-        see control.launch.py's own frame_prefix for the matching control-side arg. record/replay
-        args moved to so_arm_bringup's record_replay.launch.py along with record_replay_node."""
+        """
+        Check that teleop exposes its expected launch arguments.
+
+        teleop.launch.py loads teleop.yaml directly, plus this leader-follower override arg -
+        see control.launch.py's own frame_prefix for the matching control-side arg.
+        record/replay args moved to so_arm_bringup's record_replay.launch.py along with
+        record_replay_node.
+        """
         output = _show_arguments('so_arm_control', 'teleop.launch.py')
         for arg in self.EXPECTED_ARGS:
             assert arg in output, f"Expected argument '{arg}' not in teleop.launch.py"

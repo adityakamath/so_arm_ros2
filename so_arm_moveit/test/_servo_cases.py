@@ -1,21 +1,27 @@
-"""The Servo test body used by test_moveit_servo_launch.py. A mixin, not a TestCase, so pytest only
-collects it through the subclass, which supplies generate_test_description()."""
+"""
+The Servo test body used by test_moveit_servo_launch.py.
+
+A mixin, not a TestCase, so pytest only collects it through the subclass, which supplies
+generate_test_description().
+"""
 
 import time
 
 from _moveit_support import ARM_JOINTS, named_states, set_emergency_stop, state_validity
 from control_msgs.msg import JointJog
+from launch_test_support import controller_states, make_node
 from moveit_msgs.msg import CollisionObject, ServoStatus
 from moveit_msgs.srv import ApplyPlanningScene, ServoCommandType
 import rclpy
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
-from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node
 from std_msgs.msg import Float64MultiArray
 
 SERVO_MODE = {
-    'forward_position_controller': 'active', 'gripper_controller': 'active',
-    'so_arm_controller': 'inactive', 'arm_trajectory_controller': 'inactive',
+    'forward_position_controller': 'active',
+    'gripper_controller': 'active',
+    'so_arm_controller': 'inactive',
+    'arm_trajectory_controller': 'inactive',
 }
 
 
@@ -26,7 +32,6 @@ def _spin_for(node, seconds):
 
 
 class ServoCases:
-
     @classmethod
     def setUpClass(cls, namespace=''):
         cls._node = make_node('test_moveit_servo')
@@ -45,19 +50,23 @@ class ServoCases:
     def test_joint_jog_moves_the_arm(self):
         controller_states(self._node, SERVO_MODE, namespace=self._namespace, timeout=90.0)
         jog = self._node.create_publisher(
-            JointJog, f'{self._prefix}/servo_node/delta_joint_cmds', 10)
+            JointJog, f'{self._prefix}/servo_node/delta_joint_cmds', 10
+        )
         nudge = self._node.create_publisher(
-            Float64MultiArray, f'{self._prefix}/forward_position_controller/commands', 10)
+            Float64MultiArray, f'{self._prefix}/forward_position_controller/commands', 10
+        )
         deadline = time.monotonic() + 90.0
-        while (jog.get_subscription_count() == 0 or nudge.get_subscription_count() == 0) \
-                and time.monotonic() < deadline:
+        while (
+            jog.get_subscription_count() == 0 or nudge.get_subscription_count() == 0
+        ) and time.monotonic() < deadline:
             rclpy.spin_once(self._node, timeout_sec=0.2)
         self.assertGreater(jog.get_subscription_count(), 0, 'servo_node never started')
 
         # The apt Servo (Kilted, Jazzy) drops jog input until a command type is set; newer builds
         # infer it. Setting it explicitly works for both.
         switch = self._node.create_client(
-            ServoCommandType, f'{self._prefix}/servo_node/switch_command_type')
+            ServoCommandType, f'{self._prefix}/servo_node/switch_command_type'
+        )
         self.assertTrue(switch.wait_for_service(timeout_sec=30.0), 'no switch_command_type')
         request = ServoCommandType.Request(command_type=ServoCommandType.Request.JOINT_JOG)
         future = switch.call_async(request)
@@ -70,11 +79,15 @@ class ServoCases:
         # Servo needs at startup; it is not a collision-checked or real-hardware motion.
         statuses = []
         self._node.create_subscription(
-            ServoStatus, f'{self._prefix}/servo_node/status', statuses.append, 10)
+            ServoStatus, f'{self._prefix}/servo_node/status', statuses.append, 10
+        )
         latest = {}
         self._node.create_subscription(
-            JointState, f'{self._prefix}/joint_states',
-            lambda m: latest.update(zip(m.name, m.position)), 10)
+            JointState,
+            f'{self._prefix}/joint_states',
+            lambda m: latest.update(zip(m.name, m.position)),
+            10,
+        )
         deadline = time.monotonic() + 30.0
         while 'shoulder_pan_joint' not in latest and time.monotonic() < deadline:
             rclpy.spin_once(self._node, timeout_sec=0.1)
@@ -95,12 +108,15 @@ class ServoCases:
         deadline = time.monotonic() + 30.0
         while not statuses and time.monotonic() < deadline:
             step += 1
-            wiggled = [ready[j] + (0.02 if j == 'wrist_roll_joint' and step % 2 else 0.0)
-                       for j in ARM_JOINTS]
+            wiggled = [
+                ready[j] + (0.02 if j == 'wrist_roll_joint' and step % 2 else 0.0)
+                for j in ARM_JOINTS
+            ]
             nudge.publish(Float64MultiArray(data=wiggled))
             _spin_for(self._node, 0.25)
         nudge.publish(Float64MultiArray(data=[ready[j] for j in ARM_JOINTS]))
         _spin_for(self._node, 0.5)
+
         def jog_pan(speed):
             msg = JointJog()
             msg.header.stamp = self._node.get_clock().now().to_msg()
@@ -127,8 +143,9 @@ class ServoCases:
 
         # A continuing stream of old messages must not restart the arm either.
         stale = JointJog()
-        stale.header.stamp = (self._node.get_clock().now()
-                              - rclpy.duration.Duration(seconds=1.0)).to_msg()
+        stale.header.stamp = (
+            self._node.get_clock().now() - rclpy.duration.Duration(seconds=1.0)
+        ).to_msg()
         stale.joint_names = ['shoulder_pan_joint']
         stale.velocities = [0.3]
         end = time.monotonic() + 0.5
@@ -163,7 +180,8 @@ class ServoCases:
 
         # Apply an obstacle through MoveGroup, then check Servo sees the same world update.
         scene = self._node.create_client(
-            ApplyPlanningScene, f'{self._prefix}/apply_planning_scene')
+            ApplyPlanningScene, f'{self._prefix}/apply_planning_scene'
+        )
         self.assertTrue(scene.wait_for_service(timeout_sec=10.0))
 
         def update_obstacle(add):
@@ -171,13 +189,16 @@ class ServoCases:
             request.scene.is_diff = True
             obstacle = CollisionObject()
             obstacle.id = 'servo_test_obstacle'
-            obstacle.header.frame_id = (f'{self._namespace}/base_link'
-                                        if self._namespace else 'base_link')
+            obstacle.header.frame_id = (
+                f'{self._namespace}/base_link' if self._namespace else 'base_link'
+            )
             obstacle.operation = CollisionObject.ADD if add else CollisionObject.REMOVE
             if add:
-                obstacle.primitives = [SolidPrimitive(type=SolidPrimitive.BOX,
-                                                      dimensions=[1.0, 1.0, 1.0])]
+                obstacle.primitives = [
+                    SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[1.0, 1.0, 1.0])
+                ]
                 from geometry_msgs.msg import Pose
+
                 pose = Pose()
                 pose.orientation.w = 1.0
                 pose.position.z = 0.2
@@ -195,8 +216,11 @@ class ServoCases:
                 jog_pan(0.3)
                 if statuses[-1].code == ServoStatus.HALT_FOR_COLLISION:
                     break
-            self.assertEqual(statuses[-1].code, ServoStatus.HALT_FOR_COLLISION,
-                             'Servo did not receive the MoveGroup obstacle')
+            self.assertEqual(
+                statuses[-1].code,
+                ServoStatus.HALT_FOR_COLLISION,
+                'Servo did not receive the MoveGroup obstacle',
+            )
             _spin_for(self._node, 0.3)
             halted = dict(latest)
             _spin_for(self._node, 0.3)
@@ -221,8 +245,9 @@ class ServoCases:
             while time.monotonic() - start < 1.0:
                 jog_pan(requested)
             observed = (latest['shoulder_pan_joint'] - angle) / (time.monotonic() - start)
-            print(f'mock Servo requested {requested:.3f}, observed {observed:.3f} rad/s',
-                  flush=True)
+            print(
+                f'mock Servo requested {requested:.3f}, observed {observed:.3f} rad/s', flush=True
+            )
             self.assertGreater(observed, requested * 0.3)
             self.assertLess(observed, requested * 0.7)
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Real-construction smoke test for TargetVisualizerNode's config parsing.
+"""
+Real-construction smoke test for TargetVisualizerNode's config parsing.
 
 Mirrors teleop.yaml's target_visualizer_node block via parameter_overrides - this is what
 would catch a mode missing a required key (e.g. status_topic) or a bad values.
@@ -37,7 +38,6 @@ def _teleop_yaml_overrides():
 
 
 class TestRealConstruction:
-
     def test_constructs_with_all_five_modes(self):
         node = TargetVisualizerNode(parameter_overrides=_teleop_yaml_overrides())
         try:
@@ -53,14 +53,15 @@ class TestRealConstruction:
             slider_active_value = node.get_parameter('slider.active_value').value
             ik_teleop_active_value = node.get_parameter('ik_teleop.active_value').value
             assert node.get_parameter('slider.status_topic').value == 'joint_state_switch_active'
-            assert node.get_parameter('ik_teleop.status_topic').value == 'joint_state_switch_active'
+            assert (
+                node.get_parameter('ik_teleop.status_topic').value == 'joint_state_switch_active'
+            )
             assert slider_active_value is not ik_teleop_active_value
         finally:
             node.destroy_node()
 
 
 class TestRecordEstopFlash:
-
     def test_flashes_between_record_and_estop_when_both_active(self):
         node = TargetVisualizerNode(parameter_overrides=_teleop_yaml_overrides())
         try:

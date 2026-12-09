@@ -13,6 +13,10 @@ elbow_flex_motor_id: 3
 wrist_flex_motor_id: 4
 wrist_roll_motor_id: 5
 gripper_motor_id: 6
+# SO101 6DOF bus order; the normal arm keeps roll=5 and gripper=6.
+wrist_yaw_motor_id: 5
+wrist_roll_6dof_motor_id: 6
+gripper_6dof_motor_id: 7
 
 # Per-joint PID (Mode 0) - must be tuned per motor, not shared system-wide (different joints
 # carry different loads). Start all six from the same values, then tune independently.

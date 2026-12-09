@@ -20,8 +20,12 @@ _SHARE = get_package_share_directory('so_arm_description')
 
 _MODELS = ('so100', 'so101')
 _MOVABLE_JOINTS = (
-    'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
-    'wrist_flex_joint', 'wrist_roll_joint', 'gripper_joint',
+    'shoulder_pan_joint',
+    'shoulder_lift_joint',
+    'elbow_flex_joint',
+    'wrist_flex_joint',
+    'wrist_roll_joint',
+    'gripper_joint',
 )
 _HARDWARE_PLUGINS = {
     'mock_components': 'mock_components/GenericSystem',
@@ -32,7 +36,10 @@ _HARDWARE_PLUGINS = {
 
 def _run_xacro(*args):
     result = subprocess.run(
-        ['xacro', *args], capture_output=True, text=True, timeout=30,
+        ['xacro', *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert result.returncode == 0, f'xacro failed for {args}:\n{result.stderr}'
     return result.stdout
@@ -53,9 +60,9 @@ def _mesh_paths(root):
 
 # ── URDF xacro ──────────────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize('model', _MODELS)
 class TestUrdfXacroDefaults:
-
     def test_processes_to_valid_xml(self, model):
         root = _process_urdf(model)
         assert root.tag == 'robot'
@@ -121,22 +128,29 @@ def test_position_operating_mode_is_default(model):
 
 # ── checked-in static URDFs ─────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize('model', _MODELS)
 def test_checked_in_static_urdf_matches_the_xacro(model):
-    """urdf/<model>/<model>.urdf is the xacro's output with default arguments and its
-    package:// mesh URIs rewritten to paths relative to the file (see the README's
-    "Regenerating the pre-built URDFs"); it must not fall behind the xacro."""
+    """
+    Check that each committed URDF matches the default xacro output.
+
+    urdf/<model>/<model>.urdf is the xacro's output with default arguments and its package://
+    mesh URIs rewritten to paths relative to the file (see the README's "Regenerating the pre-
+    built URDFs"); it must not fall behind the xacro.
+    """
     urdf_dir = os.path.join(_SHARE, 'urdf', model)
     expanded = _run_xacro(os.path.join(urdf_dir, f'{model}.urdf.xacro'))
     expected = expanded.replace('package://so_arm_description/', '../../')
     with open(os.path.join(urdf_dir, f'{model}.urdf')) as f:
         static = f.read()
     assert 'package://' not in static, 'static URDF mesh paths must be relative, not package://'
-    assert ET.canonicalize(static, strip_text=True) == ET.canonicalize(expected, strip_text=True), (
-        f'{model}.urdf is out of date - regenerate it (see the README)')
+    assert ET.canonicalize(static, strip_text=True) == ET.canonicalize(
+        expected, strip_text=True
+    ), f'{model}.urdf is out of date - regenerate it (see the README)'
 
 
 # ── joint-limit arguments ───────────────────────────────────────────────────
+
 
 def _limit(root, joint):
     limit = root.find(f"joint[@name='{joint}']/limit")
@@ -154,8 +168,10 @@ def test_so101_joint_limit_arguments_override_the_limits_of_that_joint_only():
 
 def test_so101_joint_limit_arguments_reach_the_ros2_control_servo_limits():
     root = _process_urdf('so101', elbow_flex_lower=-1.2, elbow_flex_upper=1.3)
-    params = {p.get('name'): p.text for p in root.findall(
-        "ros2_control/joint[@name='elbow_flex_joint']/param")}
+    params = {
+        p.get('name'): p.text
+        for p in root.findall("ros2_control/joint[@name='elbow_flex_joint']/param")
+    }
     assert -1.2 in {float(v) for v in params.values() if _is_number(v)}
     assert 1.3 in {float(v) for v in params.values() if _is_number(v)}
 
@@ -175,8 +191,152 @@ def test_every_urdf_config_key_is_a_declared_xacro_argument():
     with open(os.path.join(_SHARE, 'config', 'urdf_config.yaml')) as f:
         keys = set(yaml.safe_load(f))
     declared = set()
-    for path in (os.path.join(_SHARE, 'urdf', 'so101', f) for f in os.listdir(
-            os.path.join(_SHARE, 'urdf', 'so101')) if f.endswith('.xacro')):
+    for path in (
+        os.path.join(_SHARE, 'urdf', 'so101', f)
+        for f in os.listdir(os.path.join(_SHARE, 'urdf', 'so101'))
+        if f.endswith('.xacro')
+    ):
         with open(path) as f:
             declared |= set(re.findall(r'<xacro:arg name="(\w+)"', f.read()))
     assert keys <= declared, sorted(keys - declared)
+
+
+@pytest.mark.parametrize('camera', ('true', 'false'))
+@pytest.mark.parametrize('mode', ('0', '2'))
+def test_so101_6dof_chain_meshes_and_control_interfaces(camera, mode):
+    root = _process_urdf(
+        'so101',
+        **{
+            '6dof': 'true',
+            'wrist_camera_urdf': camera,
+            'arm_operating_mode': mode,
+            'wrist_yaw_motor_id': '8',
+            'wrist_yaw_lower': '-1.1',
+            'wrist_yaw_upper': '1.2',
+            'wrist_yaw_initial_position': '0.2',
+        },
+    )
+    expected = set(_MOVABLE_JOINTS) | {'wrist_yaw_joint'}
+    movable = {j.get('name') for j in root.findall('joint') if j.get('type') != 'fixed'}
+    controlled = {j.get('name') for j in root.findall('ros2_control/joint')}
+    assert movable == controlled == expected
+    links = [link.get('name') for link in root.findall('link')]
+    assert len(links) == len(set(links))
+    # Each non-root link must have exactly one incoming edge, including the gripper.
+    children = [j.find('child').get('link') for j in root.findall('joint')]
+    assert len(children) == len(set(children))
+    assert set(children) == set(links) - {'base_footprint'}
+    for name, parent, child in (
+        ('wrist_flex_joint', 'lower_arm_link', 'wrist_link'),
+        ('wrist_yaw_joint', 'wrist_link', 'wrist_yaw_link'),
+        ('wrist_roll_joint', 'wrist_yaw_link', 'gripper_link'),
+    ):
+        joint = root.find(f"joint[@name='{name}']")
+        assert joint.find('parent').get('link') == parent
+        assert joint.find('child').get('link') == child
+    paths = list(_mesh_paths(root))
+    assert any('6dof/wrist_yaw_back.stl' in p for p in paths)
+    assert any('6dof/wrist_yaw_front.stl' in p for p in paths)
+    assert not any('wrist_roll_pitch_so101' in p for p in paths)
+    assert not any('no_horn' in p for p in paths)
+    for path in paths:
+        with open(os.path.join(_SHARE, path), 'rb') as mesh:
+            assert not mesh.read(100).startswith(b'version https://git-lfs')
+    assert ('wrist_camera_mount_link' in links) == (camera == 'true')
+    assert _limit(root, 'wrist_yaw_joint') == (-1.1, 1.2)
+    yaw = root.find("ros2_control/joint[@name='wrist_yaw_joint']")
+    params = {p.get('name'): p.text for p in yaw.findall('param')}
+    assert params['motor_id'] == '8'
+    assert float(params['min_position']) == -1.1
+    assert float(params['max_position']) == 1.2
+    assert float(params['initial_position']) == 0.2
+    assert {c.get('name') for c in yaw.findall('command_interface')} == (
+        {'effort'} if mode == '2' else {'position', 'velocity'}
+    )
+
+
+def test_so101_6dof_is_opt_in_and_uses_sequential_servo_ids():
+    default = _process_urdf('so101')
+    disabled = _process_urdf('so101', **{'6dof': 'false'})
+    assert ET.tostring(default) == ET.tostring(disabled)
+    assert default.find("joint[@name='wrist_yaw_joint']") is None
+    assert (
+        default.find("ros2_control/joint[@name='wrist_roll_joint']/param[@name='motor_id']").text
+        == '5'
+    )
+    assert (
+        default.find("ros2_control/joint[@name='gripper_joint']/param[@name='motor_id']").text
+        == '6'
+    )
+    root = _process_urdf('so101', **{'6dof': 'true'})
+    ids = {
+        j.get('name'): j.find("param[@name='motor_id']").text
+        for j in root.findall('ros2_control/joint')
+    }
+    assert len(set(ids.values())) == 7
+    assert ids['wrist_yaw_joint'] == '5'
+    assert ids['wrist_roll_joint'] == '6'
+    assert ids['gripper_joint'] == '7'
+
+
+def test_checked_in_so101_6dof_matches_xacro():
+    folder = os.path.join(_SHARE, 'urdf', 'so101')
+    expanded = _run_xacro(os.path.join(folder, 'so101.urdf.xacro'), '6dof:=true')
+    expected = expanded.replace('package://so_arm_description/', '../../')
+    with open(os.path.join(folder, 'so101_6dof.urdf')) as f:
+        static = f.read()
+    assert 'package://' not in static
+    assert ET.canonicalize(static, strip_text=True) == ET.canonicalize(expected, strip_text=True)
+
+
+def test_six_dof_limits_clamp_calibration_overrides_in_urdf_and_hardware():
+    import math
+
+    root = _process_urdf(
+        'so101',
+        **{
+            '6dof': 'true',
+            'wrist_yaw_lower': -10,
+            'wrist_yaw_upper': 10,
+            'wrist_roll_lower': -10,
+            'wrist_roll_upper': 10,
+            'wrist_flex_upper': 10,
+        },
+    )
+    for name, degrees in [('wrist_yaw_joint', (-70, 70)), ('wrist_roll_joint', (-150, 150))]:
+        assert _limit(root, name) == pytest.approx(tuple(map(math.radians, degrees)))
+    assert _limit(root, 'wrist_flex_joint')[1] == pytest.approx(math.radians(80))
+    for name in ('wrist_yaw_joint', 'wrist_roll_joint', 'wrist_flex_joint'):
+        low, high = _limit(root, name)
+        params = {
+            p.get('name'): p.text
+            for p in root.findall(f"ros2_control/joint[@name='{name}']/param")
+        }
+        assert float(params['min_position']) == low
+        assert float(params['max_position']) == high
+
+
+@pytest.mark.parametrize('model', _MODELS)
+def test_native_mujoco_exports_only_position_commands(model):
+    root = _process_urdf(model, ros2_control_hardware_type='mujoco')
+    for joint in root.findall('ros2_control/joint'):
+        assert {item.get('name') for item in joint.findall('command_interface')} == {'position'}
+
+
+def test_so100_simulation_starts_in_ready_pose_without_changing_real_or_mock_start():
+    expected = {
+        'shoulder_pan_joint': 0.0,
+        'shoulder_lift_joint': 1.5,
+        'elbow_flex_joint': -1.5,
+        'wrist_flex_joint': 0.0,
+        'wrist_roll_joint': 0.0,
+        'gripper_joint': 0.0,
+    }
+    for hardware in ('real', 'mock_components', 'mujoco'):
+        root = _process_urdf('so100', ros2_control_hardware_type=hardware)
+        for joint in root.findall('ros2_control/joint'):
+            initial = joint.find("state_interface[@name='position']/param[@name='initial_value']")
+            if hardware == 'mujoco':
+                assert float(initial.text) == expected[joint.get('name')]
+            else:
+                assert initial is None

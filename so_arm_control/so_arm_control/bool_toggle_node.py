@@ -5,8 +5,7 @@ import rclpy
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 from service_msgs.msg import ServiceEventInfo
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS, STATE_SERVICE_QOS
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
+from so_arm_control.utilities.ros import LATCHED_BOOL_QOS, spin_and_shutdown, STATE_SERVICE_QOS
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, SetBool_Event, Trigger
 
@@ -14,8 +13,12 @@ _MAX_PENDING = 16  # defensive cap on a service-event correlation dict, shouldn'
 
 
 def correlate_service_event(msg: SetBool_Event, pending: dict) -> bool | None:
-    """Track msg in `pending` (by client_gid+sequence_number); return the resolved bool on a
-    successful response, else None. `pending` is owned by the caller and mutated in place."""
+    """
+    Correlate service requests and responses and return a successful boolean result.
+
+    Track msg in `pending` (by client_gid+sequence_number); return the resolved bool on a
+    successful response, else None. `pending` is owned by the caller and mutated in place.
+    """
     key = (bytes(msg.info.client_gid), msg.info.sequence_number)
 
     if msg.info.event_type == ServiceEventInfo.REQUEST_RECEIVED:
@@ -35,9 +38,13 @@ def correlate_service_event(msg: SetBool_Event, pending: dict) -> bool | None:
 
 
 def subscribe_service_event(node: Node, service_name: str, on_change) -> None:
-    """Call on_change(value) whenever service_name's own '_service_event' introspection stream
+    """
+    Observe successful emergency-stop service calls through introspection events.
+
+    Call on_change(value) whenever service_name's own '_service_event' introspection stream
     reports a successful call - used only for emergency_stop, served outside so_arm_control
-    with no status topic of its own to subscribe to instead (see every other toggle below)."""
+    with no status topic of its own to subscribe to instead (see every other toggle below).
+    """
     pending: dict = {}
 
     def _on_event(msg: SetBool_Event) -> None:
@@ -46,7 +53,10 @@ def subscribe_service_event(node: Node, service_name: str, on_change) -> None:
             on_change(value)
 
     node.create_subscription(
-        SetBool_Event, f'{service_name}/_service_event', _on_event, STATE_SERVICE_QOS,
+        SetBool_Event,
+        f'{service_name}/_service_event',
+        _on_event,
+        STATE_SERVICE_QOS,
     )
 
 
@@ -63,7 +73,8 @@ class BoolToggle:
         status_topic: str = '',
         publish_status_topic: str = '',
     ):
-        """Create the Trigger server and SetBool client for this toggle.
+        """
+        Create the Trigger server and SetBool client for this toggle.
 
         status_topic: target_service's owner already publishes its state here - subscribe
         instead of introspecting. publish_status_topic: target_service has no such topic (e.g.
@@ -88,7 +99,10 @@ class BoolToggle:
 
         if status_topic:
             node.create_subscription(
-                Bool, status_topic, lambda msg: self._on_target_change(msg.data), LATCHED_BOOL_QOS,
+                Bool,
+                status_topic,
+                lambda msg: self._on_target_change(msg.data),
+                LATCHED_BOOL_QOS,
             )
         else:
             # Syncs _active to every successful call to target_service, from any caller - not
@@ -174,14 +188,17 @@ class BoolToggleNode(Node):
             publish_status_topic = self.get_parameter(f'{name}.publish_status_topic').value
 
             if not trigger_service or not target_service:
-                raise ValueError(
-                    f"toggle '{name}' is missing trigger_service or target_service"
-                )
+                raise ValueError(f"toggle '{name}' is missing trigger_service or target_service")
 
             self._toggles.append(
                 BoolToggle(
-                    self, name, trigger_service, target_service, initial_state,
-                    status_topic, publish_status_topic,
+                    self,
+                    name,
+                    trigger_service,
+                    target_service,
+                    initial_state,
+                    status_topic,
+                    publish_status_topic,
                 )
             )
 

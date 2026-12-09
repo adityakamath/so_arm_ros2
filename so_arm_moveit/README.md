@@ -23,7 +23,26 @@ In RViz's MotionPlanning panel, select the `manipulator` group and a goal state,
 
 **Your own arm.** The named states are in `config/so101_srdf_extras.xml` (`so100_srdf_extras.xml` for the SO100); edit `rest` and `ready` there. The values are what is commanded, not where the arm settles: the elbow lands slightly past its command, so `rest` is commanded a little short of where it should end up. After changing a pose, command it from RViz and check that the next plan is not refused with `START_STATE_IN_COLLISION`; if it is, move the commanded value a little. The `<disable_collisions>` entries are link pairs near the wrist camera that sit inside Servo's proximity threshold without touching; change them if you mount a different camera.
 
-For SO100, use `model:=so100`. For SO101 without the wrist camera mount, add `wrist_camera_urdf:=false`. The bringup passes the same geometry setting to control and MoveIt. If launching them separately, use matching `model`, `namespace`, `frame_prefix` and `wrist_camera_urdf` values.
+For SO100, use `model:=so100`. For SO101 without the wrist camera mount, add `wrist_camera_urdf:=false`. The bringup passes the same geometry setting to control and MoveIt. If launching them separately, use matching `model`, `6dof`, `namespace`, `frame_prefix` and `wrist_camera_urdf` values.
+
+### Optional SO101 six-DOF wrist
+
+```bash
+ros2 launch so_arm_bringup moveit.launch.py 6dof:=true use_mock:=true wrist_camera:=false
+# Add servo:=true for Servo; yaw accepts joint jogs like the other arm joints.
+```
+
+The `manipulator` chain includes wrist yaw before wrist roll. The controller mappings,
+planning limits and every named arm state include yaw (zero in the named states).
+The six-DOF variant gives `pick_ik` equal position/orientation weights; KDL remains
+available. Its arm acceleration bounds use a chosen commissioning cap of 20 rad/s²,
+rather than reusing the original wrist's sampled acceleration fit. Position caps come
+from the shared URDF envelope.
+
+The collision matrix is regenerated for the selected geometry. Original-wrist proximity
+exceptions are removed; the new yaw-housing/camera-mount pair has its own audited
+exception (at least 1.11 mm clearance across the roll sweep, below Servo's 10 mm
+slowdown threshold). Harmful whole-arm collision pairs remain enabled.
 
 ## Run on the arm
 
@@ -62,6 +81,7 @@ These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined
 | Argument | Default | Use |
 |----------|---------|-----|
 | `model` | `so101` | `so100` or `so101` |
+| `6dof` | `false` | SO101 only: use the wrist yaw/roll assembly; match the control stack |
 | `namespace` | empty | ROS namespace for the arm and MoveIt |
 | `frame_prefix` | empty | TF frame prefix; defaults to `<namespace>/` when namespaced |
 | `wrist_camera_urdf` | `true` | Include SO101 camera-mount geometry; match the control stack |
@@ -95,9 +115,9 @@ Look for `PLANNING_BENCHMARK` in the output: planning and execution times, joint
 
 ## Limitations
 
-- The arm has five joints, so a pose goal is only reachable if its orientation matches what the arm can do at that position; unreachable poses fail to plan. Joint goals and named states are always available through the MotionPlanning panel.
+- The default arm has five joints, so a pose goal is only reachable if its orientation matches what the arm can do at that position; unreachable poses fail to plan. The optional SO101 wrist adds a sixth arm joint. Joint goals and named states are available for both variants.
 - Position-only goals (no orientation constraint) are unreliable with the default `pick_ik` settings. In `config/kinematics_pick_ik.yaml`, set `rotation_scale: 0.0` and `orientation_threshold: 3.2` for position-only targets; full-pose goals then stop honouring orientation.
-- Servo is currently usable for joint jogging. Cartesian twist and pose commands can halt with a singularity warning on this arm.
+- Servo joint jogging is supported for both variants. Cartesian twist and pose commands can halt with a singularity warning on the default five-joint arm; they have not been verified on the six-DOF variant.
 - `move_group` can segfault while shutting down (in `MoveItCpp`'s destructor, an upstream MoveIt teardown bug), on macOS and Linux. It happens after the motion is finished, so planning and execution are unaffected, but the process exits with code -11. The SO100 process-exit test reports it as a known skip, and the namespaced shutdown test still checks that the teleop controllers are restored.
 - The tested Servo version may wait for a joint-state change before starting with a stationary mock arm. A command to `/forward_position_controller/commands` can provide that change in mock tests.
 - On macOS RViz does not play the planned-path animation, with or without a namespace; planning and execution still work.
@@ -108,3 +128,9 @@ Look for `PLANNING_BENCHMARK` in the output: planning and execution times, joint
 The launch file builds the planning URDF using the same description helper as the control stack and generates the collision SRDF from that URDF, then adds the model's named states and gripper group. MoveIt uses the `moveit` controller mode for planned execution and the `servo` mode for joint jogging. Pose goals are solved by `pick_ik` (`config/kinematics_pick_ik.yaml`), which minimizes a weighted pose error and so accepts the closest pose a five-joint arm can reach; `kinematics_solver:=kdl` selects KDL (`config/kinematics_kdl.yaml`), which only solves exactly reachable poses. OMPL uses RRTConnect by default; time parameterization and Ruckig smoothing are configured in `config/ompl_planning.yaml`.
 
 **Tests.** The static tests check the generated SRDF against the URDF (names, named states within joint limits, no enabled link pair touching in any start or goal pose, audited collision exceptions). The launch tests bring up control and `move_group` on mock hardware for the SO101 (with and without the wrist camera) and the SO100, and check mode switching, joint and named-state goals through `/move_action`, planning with an obstacle, rejected and stalled executions, cancel and emergency stop mid-move, a namespaced stack, and Servo joint jog.
+
+
+The launch file builds the SRDF directly with Python's XML parser, combining the runtime
+collision checker's exclusions, model-specific extras and adjacent pairs once. Xacro remains
+the source of the URDF. ROS namespaces use `launch_ros` composition, including the enclosing
+namespace when configuring RViz's planning topics; TF frame prefixes remain explicit.

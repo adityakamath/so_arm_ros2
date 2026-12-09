@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Priority-ordered N-way JointState switcher: forwards the highest-priority active input.
+"""
+Priority-ordered N-way JointState switcher: forwards the highest-priority active input.
 
 Output is velocity-limited (per-joint limits from /robot_description, same source as
 joint_trajectory_bridge), not a raw passthrough - a timer continuously steps the last
@@ -16,19 +17,26 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
-from so_arm_control.so_arm_utils.params import require_parameter
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS, ROBOT_DESCRIPTION_QOS
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
-from so_arm_control.so_arm_utils.urdf import parse_joint_velocity_and_limits
+from so_arm_control.utilities import joint_positions, parse_joint_velocity_and_limits
+from so_arm_control.utilities.ros import (
+    LATCHED_BOOL_QOS,
+    require_parameter,
+    ROBOT_DESCRIPTION_QOS,
+    spin_and_shutdown,
+)
 from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 
 
 def velocity_clamped_step(
-    current: dict[str, float], target: dict[str, float],
-    max_velocity: dict[str, float], default_velocity: float, dt: float,
+    current: dict[str, float],
+    target: dict[str, float],
+    max_velocity: dict[str, float],
+    default_velocity: float,
+    dt: float,
 ) -> dict[str, float]:
-    """Step each of target's joints from current toward target, capped at max_velocity*dt.
+    """
+    Step each of target's joints from current toward target, capped at max_velocity*dt.
 
     A joint missing from `current` (never seen before) bootstraps directly to its target value
     instead of ramping - there's nothing to ramp from yet. max_velocity falls back to
@@ -88,7 +96,9 @@ class JointStateSwitchNode(Node):
         self._estop_active = False
         if estop_status_topic:
             self.create_subscription(
-                Bool, estop_status_topic, lambda msg: self._on_estop_change(msg.data),
+                Bool,
+                estop_status_topic,
+                lambda msg: self._on_estop_change(msg.data),
                 LATCHED_BOOL_QOS,
             )
 
@@ -106,30 +116,45 @@ class JointStateSwitchNode(Node):
             topic = require_parameter(self, f'{name}.topic')
             own_service = self.get_parameter(f'{name}.own_service').value
             status_topic = self.get_parameter(f'{name}.status_topic').value
-            self._inputs.append({
-                'name': name, 'active': False, 'latest': None,
-                'own_service': own_service, 'status_topic': status_topic,
-            })
+            self._inputs.append(
+                {
+                    'name': name,
+                    'active': False,
+                    'latest': None,
+                    'own_service': own_service,
+                    'status_topic': status_topic,
+                }
+            )
 
             self.create_subscription(
-                JointState, topic, functools.partial(self._handle, name=name), 10,
+                JointState,
+                topic,
+                functools.partial(self._handle, name=name),
+                10,
             )
             if own_service:
                 self.create_service(
-                    SetBool, own_service, functools.partial(self._own_switch_cb, name=name),
+                    SetBool,
+                    own_service,
+                    functools.partial(self._own_switch_cb, name=name),
                 )
                 pub = self.create_publisher(Bool, f'{own_service}_active', LATCHED_BOOL_QOS)
                 pub.publish(Bool(data=False))
                 self._own_service_pubs[name] = pub
             elif status_topic:
                 self.create_subscription(
-                    Bool, status_topic, functools.partial(self._on_status_topic, name),
+                    Bool,
+                    status_topic,
+                    functools.partial(self._on_status_topic, name),
                     LATCHED_BOOL_QOS,
                 )
 
         robot_description_topic = self.get_parameter('robot_description_topic').value
         self.create_subscription(
-            String, robot_description_topic, self._on_robot_description, ROBOT_DESCRIPTION_QOS,
+            String,
+            robot_description_topic,
+            self._on_robot_description,
+            ROBOT_DESCRIPTION_QOS,
         )
         self._active_pub.publish(String(data=self._active_input_name()))
         self._timer = self.create_timer(1.0 / publish_rate, self._on_timer)
@@ -141,7 +166,7 @@ class JointStateSwitchNode(Node):
         )
 
     def _on_robot_description(self, msg: String) -> None:
-        """Parse per-joint velocity limits, same sources/precedence as joint_trajectory_bridge."""
+        """Load joint velocity limits using the bridge's sources and precedence."""
         try:
             # joint_names=None: unlike joint_trajectory_bridge, this node doesn't know its own
             # joint set up front (inputs are forwarded verbatim, whatever names they carry).
@@ -154,7 +179,7 @@ class JointStateSwitchNode(Node):
         self.get_logger().info(f'Loaded per-joint velocity limits from URDF: {max_velocity}')
 
     def _active_input_name(self) -> str:
-        """Return the highest-priority currently-active input; a no-service entry always wins."""
+        """Return the highest-priority active input or the service-free fallback."""
         for inp in self._inputs:
             if not (inp['own_service'] or inp['status_topic']) or inp['active']:
                 return inp['name']
@@ -174,18 +199,30 @@ class JointStateSwitchNode(Node):
         self._active_pub.publish(String(data=new_active))
 
     def _handle(self, msg: JointState, *, name: str) -> None:
-        """Record msg as the latest sample from `name`, regardless of whether it's active.
+        """
+        Record msg as the latest sample from `name`, regardless of whether it's active.
 
         Kept up to date even while inactive so there's an immediate ramp target the moment
         this input becomes active - no stalling on the first tick after a switch.
         """
         inp = next(i for i in self._inputs if i['name'] == name)
-        inp['latest'] = dict(zip(msg.name, msg.position))
+        try:
+            positions = joint_positions(msg)
+        except ValueError as exc:
+            self.get_logger().warning(
+                f'Ignoring invalid {name} joint command: {exc}', throttle_duration_sec=5.0
+            )
+            return
+        inp['latest'] = positions
 
     def _own_switch_cb(
-        self, request: SetBool.Request, response: SetBool.Response, *, name: str,
+        self,
+        request: SetBool.Request,
+        response: SetBool.Response,
+        *,
+        name: str,
     ) -> SetBool.Response:
-        """SetBool handler for an input that owns its own switch service (e.g. 'gui')."""
+        """Handle an input's SetBool switch service, such as the GUI switch."""
         self._set_active(name, request.data)
         self._own_service_pubs[name].publish(Bool(data=request.data))
         response.success = True
@@ -212,7 +249,11 @@ class JointStateSwitchNode(Node):
             # velocity_clamped_step's output only has target's keys, so joints no longer
             # present in the active input's own message shape are dropped for free.
             self._last_output = velocity_clamped_step(
-                self._last_output, target, self._max_velocity, self._default_velocity, dt,
+                self._last_output,
+                target,
+                self._max_velocity,
+                self._default_velocity,
+                dt,
             )
 
         out = JointState()

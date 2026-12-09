@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""Unit tests for opencv_camera_node.py's pure helpers and node-level publish logic. See
+"""
+Test camera helpers and publication logic without physical camera hardware.
+
+Unit tests for opencv_camera_node.py's pure helpers and node-level publish logic. See
 conftest.py for the numpy/cv2 ABI import-order constraint this file must run under.
 
 _CameraCapture (a real cv2.VideoCapture) isn't tested here - no camera hardware in CI; a fake
-stands in for it (mirroring test_record_replay_node.py's _FakeRecorder) to test _on_timer."""
+stands in for it (mirroring test_record_replay_node.py's _FakeRecorder) to test _on_timer.
+"""
 
 import itertools
 
 # Must precede rclpy/sensor_msgs below - those pull in numpy 2.x, which breaks cv2's ABI
 # expectations the same way conftest.py's own comment documents.
 from so_arm_bringup.opencv_camera_node import (
-    OpenCVCameraNode, _BACKENDS, _load_camera_info, _parse_index_or_path,
+    _BACKENDS,
+    _load_camera_info,
+    _parse_index_or_path,
+    OpenCVCameraNode,
 )
-import cv2
+
+# isort: split
+import cv2  # noqa: I100 - native ABI initialization runs first
 from cv_bridge import CvBridge
 import numpy as np
 import pytest
@@ -23,7 +32,6 @@ _name_counter = itertools.count()
 
 
 class TestParseIndexOrPath:
-
     def test_digit_string_becomes_int_index(self):
         assert _parse_index_or_path('0') == 0
         assert _parse_index_or_path('2') == 2
@@ -36,7 +44,6 @@ class TestParseIndexOrPath:
 
 
 class TestBackends:
-
     def test_empty_and_any_both_map_to_cap_any(self):
         assert _BACKENDS[''] == cv2.CAP_ANY
         assert _BACKENDS['any'] == cv2.CAP_ANY
@@ -47,7 +54,6 @@ class TestBackends:
 
 
 class TestLoadCameraInfo:
-
     def test_empty_path_returns_uncalibrated_info(self):
         info = _load_camera_info('', 640, 480, 'camera_optical_frame')
         assert info.width == 640
@@ -93,8 +99,12 @@ projection_matrix:
         )
 
     def test_missing_keys_in_a_present_file_fall_back_to_defaults(self, tmp_path):
-        """A partial/malformed calibration file shouldn't crash - just leave those fields
-        at their uncalibrated defaults."""
+        """
+        Check that missing calibration fields retain their uncalibrated defaults.
+
+        A partial/malformed calibration file shouldn't crash - just leave those fields
+        at their uncalibrated defaults.
+        """
         path = tmp_path / 'partial.yaml'
         path.write_text('image_width: 1920\nimage_height: 1080\n')
         info = _load_camera_info(str(path), 640, 480, 'x')
@@ -164,7 +174,6 @@ def node_no_compressed():
 
 
 class TestOnTimer:
-
     def test_no_frame_yet_publishes_nothing(self, node):
         node._on_timer()
         assert node.published_images == []
@@ -190,8 +199,12 @@ class TestOnTimer:
         assert (img_stamp.sec, img_stamp.nanosec) == (info_stamp.sec, info_stamp.nanosec)
 
     def test_repeated_ticks_with_no_new_frame_republish_the_same_frame(self, node):
-        """_capture.read_latest() always returns whatever's current - on_timer doesn't track
-        whether it's actually new, it just republishes the latest known frame each tick."""
+        """
+        Check that timer ticks republish the latest frame even when it has not changed.
+
+        _capture.read_latest() always returns whatever's current - on_timer doesn't track
+        whether it's actually new, it just republishes the latest known frame each tick.
+        """
         node._capture.frame = np.zeros((480, 640, 3), dtype=np.uint8)
         node._on_timer()
         node._on_timer()
@@ -216,7 +229,10 @@ class TestOnTimer:
         img_stamp = node.published_images[0].header.stamp
         compressed_stamp = node.published_compressed[0].header.stamp
         assert node.published_compressed[0].header.frame_id == 'wrist_camera_optical_frame'
-        assert (img_stamp.sec, img_stamp.nanosec) == (compressed_stamp.sec, compressed_stamp.nanosec)
+        assert (img_stamp.sec, img_stamp.nanosec) == (
+            compressed_stamp.sec,
+            compressed_stamp.nanosec,
+        )
 
     def test_no_compressed_publisher_skips_compression_without_error(self, node_no_compressed):
         node_no_compressed._capture.frame = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -225,7 +241,6 @@ class TestOnTimer:
 
 
 class TestDestroyNode:
-
     def test_closes_the_capture(self, node):
         node.destroy_node()
         assert node._capture.closed is True

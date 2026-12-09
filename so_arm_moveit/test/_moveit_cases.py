@@ -1,17 +1,28 @@
-"""The checks every MoveIt launch test shares: the stack comes up in `moveit` mode at the zero
+"""
+Share controller-mode, planning and execution checks across MoveIt launch tests.
+
+The checks every MoveIt launch test shares: the stack comes up in `moveit` mode at the zero
 pose, a joint goal and every named state plan and execute. A mixin, not a TestCase, so pytest only
 collects it through the subclasses; each file supplies its own generate_test_description() and
-sets NODE_NAME, REQUIRED_STATES, ABSENT_STATES and VISIT."""
+sets NODE_NAME, REQUIRED_STATES, ABSENT_STATES and VISIT.
+"""
 
 from _moveit_support import (
-    joint_positions, JOINT_GOAL, move_to, named_states, SETTLED_TOLERANCE, state_validity,
+    JOINT_GOAL,
+    joint_positions,
+    move_to,
+    named_states,
+    SETTLED_TOLERANCE,
+    state_validity,
 )
-from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node
+from launch_test_support import controller_states, make_node
 
 SUCCESS = 1
 MOVEIT_MODE = {
-    'arm_trajectory_controller': 'active', 'gripper_controller': 'active',
-    'so_arm_controller': 'inactive', 'forward_position_controller': 'inactive',
+    'arm_trajectory_controller': 'active',
+    'gripper_controller': 'active',
+    'so_arm_controller': 'inactive',
+    'forward_position_controller': 'inactive',
 }
 
 
@@ -59,6 +70,7 @@ class MoveItBasics:
             now = joint_positions(self._node, settle=2.5)
             for joint, target in joints.items():
                 self.assertAlmostEqual(
-                    now[joint], target, delta=SETTLED_TOLERANCE, msg=f'{name}: {joint}')
+                    now[joint], target, delta=SETTLED_TOLERANCE, msg=f'{name}: {joint}'
+                )
             validity = state_validity(self._node, now)
             self.assertTrue(validity.valid, f'{name}: {validity.contacts}')

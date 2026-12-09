@@ -1,4 +1,5 @@
-"""Shared pieces of so_arm_moveit's launch_testing integration tests.
+"""
+Shared pieces of so_arm_moveit's launch_testing integration tests.
 
 They run the real stack - control (mock STS hardware) and move_group - and talk to it through
 the same action MoveIt's RViz panel uses. They need MoveIt installed and are skipped without it
@@ -11,7 +12,9 @@ import time
 import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import (
-    get_package_prefix, get_package_share_directory, PackageNotFoundError,
+    get_package_prefix,
+    get_package_share_directory,
+    PackageNotFoundError,
 )
 import launch
 import launch.actions
@@ -27,14 +30,20 @@ from sensor_msgs.msg import JointState
 from std_srvs.srv import SetBool
 
 ARM_JOINTS = [
-    'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint', 'wrist_flex_joint',
+    'shoulder_pan_joint',
+    'shoulder_lift_joint',
+    'elbow_flex_joint',
+    'wrist_flex_joint',
     'wrist_roll_joint',
 ]
 # A joint-space goal inside both models' limits, away from the start pose and from collisions
 # (test_moveit_config.py checks that for every model).
 JOINT_GOAL = {
-    'shoulder_pan_joint': 0.4, 'shoulder_lift_joint': 0.5, 'elbow_flex_joint': -0.5,
-    'wrist_flex_joint': 0.3, 'wrist_roll_joint': 0.0,
+    'shoulder_pan_joint': 0.4,
+    'shoulder_lift_joint': 0.5,
+    'elbow_flex_joint': -0.5,
+    'wrist_flex_joint': 0.3,
+    'wrist_roll_joint': 0.0,
 }
 # Where the arm ends up vs the goal: the mock servos lag a little at MoveIt's speeds.
 SETTLED_TOLERANCE = 0.08
@@ -42,9 +51,14 @@ SETTLED_TOLERANCE = 0.08
 
 def require_moveit(*extra_packages):
     """Skip the whole test module unless the required MoveIt packages are installed."""
-    for package in ('moveit_ros_move_group', 'moveit_kinematics', 'moveit_planners_ompl',
-                    'moveit_simple_controller_manager', 'moveit_msgs',
-                    *extra_packages):
+    for package in (
+        'moveit_ros_move_group',
+        'moveit_kinematics',
+        'moveit_planners_ompl',
+        'moveit_simple_controller_manager',
+        'moveit_msgs',
+        *extra_packages,
+    ):
         try:
             get_package_prefix(package)
         except PackageNotFoundError:
@@ -52,33 +66,53 @@ def require_moveit(*extra_packages):
 
 
 def known_moveit_shutdown_issue(returncode, output=''):
-    """The upstream MoveIt teardown crash: move_group segfaults while deleting MoveItCpp (seen on
+    """
+    Recognize the upstream MoveItCpp destructor crash from its shutdown output.
+
+    The upstream MoveIt teardown crash: move_group segfaults while deleting MoveItCpp (seen on
     macOS and on Linux, Jazzy 2.12 and Kilted 2.14, with and without a namespace). Recognised from
     its own output - the crash comes after the 'Deleting MoveItCpp' log line - so a crash anywhere
-    else, or any other abnormal exit, is still reported."""
-    segfault = returncode == -signal.SIGSEGV or re.search(r'move_group-\d+\]: process has died.*exit code -11', output)
+    else, or any other abnormal exit, is still reported.
+    """
+    segfault = returncode == -signal.SIGSEGV or re.search(
+        r'move_group-\d+\]: process has died.*exit code -11', output
+    )
     if segfault and 'Deleting MoveItCpp' in output:
-        return 'MoveIt teardown SIGSEGV while deleting MoveItCpp (upstream); see README limitations'
+        return (
+            'MoveIt teardown SIGSEGV while deleting MoveItCpp (upstream); see README limitations'
+        )
     return None
 
 
-def description(namespace='', servo=False, wrist_camera_urdf='true', model='so101',
-                kinematics_solver='pick_ik'):
-    """control (mock hardware) started in the moveit (or servo) controller mode, MoveIt a bit
-    later so the controllers are up when planning starts. Both get the same wrist_camera_urdf, as
-    they must (the planning model has to match the robot)."""
-    control_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_control'), 'launch',
-        'control.launch.py',
-    ])
-    moveit_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_moveit'), 'launch',
-        'move_group.launch.py',
-    ])
+def description(
+    namespace='', servo=False, wrist_camera_urdf='true', model='so101', kinematics_solver='pick_ik'
+):
+    """
+    Control (mock hardware) and MoveIt start together in the matching controller mode.
+
+    Both get the same wrist_camera_urdf, as they must (the planning model has to match the
+    robot).
+    """
+    control_launch = launch.substitutions.PathJoinSubstitution(
+        [
+            launch_ros.substitutions.FindPackageShare('so_arm_control'),
+            'launch',
+            'control.launch.py',
+        ]
+    )
+    moveit_launch = launch.substitutions.PathJoinSubstitution(
+        [
+            launch_ros.substitutions.FindPackageShare('so_arm_moveit'),
+            'launch',
+            'move_group.launch.py',
+        ]
+    )
     control = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(control_launch),
         launch_arguments={
-            'model': model, 'use_mock': 'true', 'namespace': namespace,
+            'model': model,
+            'use_mock': 'true',
+            'namespace': namespace,
             'wrist_camera_urdf': wrist_camera_urdf,
             'controller_mode': 'servo' if servo else 'moveit',
         }.items(),
@@ -86,16 +120,21 @@ def description(namespace='', servo=False, wrist_camera_urdf='true', model='so10
     moveit = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(moveit_launch),
         launch_arguments={
-            'model': model, 'rviz': 'false', 'namespace': namespace,
-            'servo': 'true' if servo else 'false', 'wrist_camera_urdf': wrist_camera_urdf,
+            'model': model,
+            'rviz': 'false',
+            'namespace': namespace,
+            'servo': 'true' if servo else 'false',
+            'wrist_camera_urdf': wrist_camera_urdf,
             'kinematics_solver': kinematics_solver,
         }.items(),
     )
-    return launch.LaunchDescription([
-        control,
-        launch.actions.TimerAction(period=12.0, actions=[moveit]),
-        launch_testing.actions.ReadyToTest(),
-    ]), {'namespace': namespace, 'model': model}
+    return launch.LaunchDescription(
+        [
+            control,
+            moveit,
+            launch_testing.actions.ReadyToTest(),
+        ]
+    ), {'namespace': namespace, 'model': model}
 
 
 def _prefix(namespace):
@@ -106,8 +145,11 @@ def joint_positions(node, namespace='', timeout=30.0, settle=0.0):
     """{joint: position} from the latest joint_states (optionally after waiting `settle` s)."""
     latest = {}
     sub = node.create_subscription(
-        JointState, f'{_prefix(namespace)}/joint_states',
-        lambda msg: latest.update(zip(msg.name, msg.position)), 10)
+        JointState,
+        f'{_prefix(namespace)}/joint_states',
+        lambda msg: latest.update(zip(msg.name, msg.position)),
+        10,
+    )
     deadline = time.monotonic() + timeout
     while not latest and time.monotonic() < deadline:
         rclpy.spin_once(node, timeout_sec=0.1)
@@ -119,7 +161,7 @@ def joint_positions(node, namespace='', timeout=30.0, settle=0.0):
 
 
 def named_states(node, namespace='', timeout=30.0):
-    """{state: (group, {joint: value})} from move_group's actual merged SRDF, including rest."""
+    """Read named-state groups and joint values from MoveIt's generated SRDF."""
     service = f'{_prefix(namespace)}/move_group/get_parameters'
     client = node.create_client(GetParameters, service)
     try:
@@ -137,8 +179,10 @@ def named_states(node, namespace='', timeout=30.0):
     finally:
         node.destroy_client(client)
     return {
-        gs.get('name'): (gs.get('group'),
-                         {j.get('name'): float(j.get('value')) for j in gs.iter('joint')})
+        gs.get('name'): (
+            gs.get('group'),
+            {j.get('name'): float(j.get('value')) for j in gs.iter('joint')},
+        )
         for gs in root.iter('group_state')
     }
 
@@ -200,8 +244,18 @@ def stalled_execution(node, namespace='', delta=0.4):
     return result
 
 
-def send_move(node, group, joints, namespace='', timeout=90.0, velocity_scaling=0.3,
-              plan_only=False, joint_tolerance=0.02, acceleration_scaling=0.3, start_positions=None):
+def send_move(
+    node,
+    group,
+    joints,
+    namespace='',
+    timeout=90.0,
+    velocity_scaling=0.3,
+    plan_only=False,
+    joint_tolerance=0.02,
+    acceleration_scaling=0.3,
+    start_positions=None,
+):
     """Send a MoveGroup request; return its client and handle for execution/stop tests."""
     from moveit_msgs.action import MoveGroup
     from moveit_msgs.msg import Constraints, JointConstraint
@@ -261,14 +315,22 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
     assert all(j in before for j in ARM_JOINTS), before
     samples = []
     subscription = node.create_subscription(
-        JointState, f'{_prefix(namespace)}/joint_states',
-        lambda msg: samples.append(dict(zip(msg.name, msg.position))), 10)
+        JointState,
+        f'{_prefix(namespace)}/joint_states',
+        lambda msg: samples.append(dict(zip(msg.name, msg.position))),
+        10,
+    )
     collision = dict.fromkeys(ARM_JOINTS, 0.0)
     if model == 'so101':
         collision['elbow_flex_joint'] = -1.69
     else:
-        collision.update(shoulder_pan_joint=-1.37, shoulder_lift_joint=3.43,
-                         elbow_flex_joint=-0.82, wrist_flex_joint=-0.71, wrist_roll_joint=1.5)
+        collision.update(
+            shoulder_pan_joint=-1.37,
+            shoulder_lift_joint=3.43,
+            elbow_flex_joint=-0.82,
+            wrist_flex_joint=-0.71,
+            wrist_roll_joint=1.5,
+        )
     invalid = state_validity(node, {**before, **collision}, namespace)
     assert not invalid.valid and invalid.contacts, 'collision fixture no longer collides'
     outside = {**JOINT_GOAL, 'shoulder_pan_joint': 10.0}
@@ -277,7 +339,8 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
         # legitimately admit a nearby collision-free pose.
         for name, target in [('valid', JOINT_GOAL), ('collision', collision), ('bounds', outside)]:
             client, handle = send_move(
-                node, 'manipulator', target, namespace, plan_only=True, joint_tolerance=1e-5)
+                node, 'manipulator', target, namespace, plan_only=True, joint_tolerance=1e-5
+            )
             try:
                 future = handle.get_result_async()
                 rclpy.spin_until_future_complete(node, future, timeout_sec=30.0)
@@ -286,8 +349,9 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
                     rclpy.spin_until_future_complete(node, cancel, timeout_sec=5.0)
                     raise AssertionError(f'{name}: planning did not finish')
                 result = future.result().result
-                if name == 'valid' or (name == 'bounds'
-                                       and result.error_code.val == MoveItErrorCodes.SUCCESS):
+                if name == 'valid' or (
+                    name == 'bounds' and result.error_code.val == MoveItErrorCodes.SUCCESS
+                ):
                     assert result.error_code.val == MoveItErrorCodes.SUCCESS, result.error_code
                     assert result.planned_trajectory.joint_trajectory.points
                     assert not result.executed_trajectory.joint_trajectory.points
@@ -296,8 +360,9 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
                         limit = 2.0 if model == 'so100' else 1.91986
                         trajectory = result.planned_trajectory.joint_trajectory
                         index = trajectory.joint_names.index('shoulder_pan_joint')
-                        assert all(abs(p.positions[index]) <= limit + 1e-5
-                                   for p in trajectory.points)
+                        assert all(
+                            abs(p.positions[index]) <= limit + 1e-5 for p in trajectory.points
+                        )
                         assert abs(trajectory.points[-1].positions[index] - limit) < 0.001
                 else:
                     assert result.error_code.val in (
@@ -321,16 +386,22 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
 def mock_planning_samples(node):
     """Measure repeated simultaneous-joint plans and inspect their final trajectories."""
     from moveit_msgs.msg import MoveItErrorCodes
-    goals = [JOINT_GOAL, {**JOINT_GOAL, 'shoulder_pan_joint': -0.4,
-                         'wrist_roll_joint': 0.4}]
+
+    goals = [JOINT_GOAL, {**JOINT_GOAL, 'shoulder_pan_joint': -0.4, 'wrist_roll_joint': 0.4}]
     results = []
     acceleration_excesses = []
     for scaling in (0.1, 0.3, 0.6):
         for goal in goals:
             for _ in range(3):
                 start = time.monotonic()
-                client, handle = send_move(node, 'manipulator', goal, plan_only=True,
-                                           velocity_scaling=scaling, acceleration_scaling=scaling)
+                client, handle = send_move(
+                    node,
+                    'manipulator',
+                    goal,
+                    plan_only=True,
+                    velocity_scaling=scaling,
+                    acceleration_scaling=scaling,
+                )
                 try:
                     future = handle.get_result_async()
                     rclpy.spin_until_future_complete(node, future, timeout_sec=30.0)
@@ -340,27 +411,40 @@ def mock_planning_samples(node):
                     assert result.error_code.val == MoveItErrorCodes.SUCCESS, result.error_code
                     trajectory = result.planned_trajectory.joint_trajectory
                     assert len(trajectory.points) >= 2
-                    duration = (trajectory.points[-1].time_from_start.sec +
-                                trajectory.points[-1].time_from_start.nanosec * 1e-9)
+                    duration = (
+                        trajectory.points[-1].time_from_start.sec
+                        + trajectory.points[-1].time_from_start.nanosec * 1e-9
+                    )
                     assert duration > 0
-                    acceleration_limits = {'shoulder_pan_joint': 48.0, 'shoulder_lift_joint': 36.0,
-                                           'elbow_flex_joint': 56.0, 'wrist_flex_joint': 78.0,
-                                           'wrist_roll_joint': 84.0}
+                    acceleration_limits = {
+                        'shoulder_pan_joint': 48.0,
+                        'shoulder_lift_joint': 36.0,
+                        'elbow_flex_joint': 56.0,
+                        'wrist_flex_joint': 78.0,
+                        'wrist_roll_joint': 84.0,
+                    }
                     for point in trajectory.points:
                         assert all(abs(v) <= 8.07 * scaling + 0.02 for v in point.velocities)
                         for name, value in zip(trajectory.joint_names, point.accelerations):
                             if abs(value) > acceleration_limits[name] * scaling + 0.1:
                                 acceleration_excesses.append((name, value, scaling))
                             assert abs(value) <= acceleration_limits[name] + 0.1, (
-                                name, value, scaling, goal)
+                                name,
+                                value,
+                                scaling,
+                                goal,
+                            )
 
-                    results.append((scaling, elapsed, result.planning_time, duration,
-                                    len(trajectory.points)))
+                    results.append(
+                        (scaling, elapsed, result.planning_time, duration, len(trajectory.points))
+                    )
                 finally:
                     client.destroy()
     for scaling in (0.1, 0.3, 0.6):
         target = goals[0] if scaling != 0.3 else goals[1]
-        client, handle = send_move(node, 'manipulator', target, velocity_scaling=scaling, acceleration_scaling=scaling)
+        client, handle = send_move(
+            node, 'manipulator', target, velocity_scaling=scaling, acceleration_scaling=scaling
+        )
         try:
             started = time.monotonic()
             future = handle.get_result_async()
@@ -370,13 +454,23 @@ def mock_planning_samples(node):
             measured = joint_positions(node, settle=0.5)
             error = max(abs(measured[j] - target[j]) for j in target)
             assert error < SETTLED_TOLERANCE, (scaling, error)
-            print('mock execution', scaling, 'seconds', time.monotonic() - started,
-                  'settled max error', error, flush=True)
+            print(
+                'mock execution',
+                scaling,
+                'seconds',
+                time.monotonic() - started,
+                'settled max error',
+                error,
+                flush=True,
+            )
         finally:
             client.destroy()
     print('scaled acceleration excesses:', acceleration_excesses, flush=True)
-    print('mock planning samples (scale, wall, planning, trajectory duration, points):', results,
-          flush=True)
+    print(
+        'mock planning samples (scale, wall, planning, trajectory duration, points):',
+        results,
+        flush=True,
+    )
 
 
 def planning_with_obstacle(node):
@@ -393,8 +487,9 @@ def planning_with_obstacle(node):
         obstacle = CollisionObject(id='mock_benchmark_box', operation=operation)
         obstacle.header.frame_id = 'base_link'
         if operation == CollisionObject.ADD:
-            obstacle.primitives = [SolidPrimitive(type=SolidPrimitive.BOX,
-                                                  dimensions=[0.1, 0.1, 0.1])]
+            obstacle.primitives = [
+                SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[0.1, 0.1, 0.1])
+            ]
             pose = Pose()
             pose.position.x, pose.position.y, pose.position.z = 0.5, 0.25, 0.1
             pose.orientation.w = 1.0
@@ -417,8 +512,13 @@ def planning_with_obstacle(node):
                     rclpy.spin_until_future_complete(node, future, timeout_sec=30.0)
                     assert future.done() and future.result()
                     result = future.result().result
-                    print('obstacle plan', result.error_code.val, result.planning_time,
-                          time.monotonic() - start, flush=True)
+                    print(
+                        'obstacle plan',
+                        result.error_code.val,
+                        result.planning_time,
+                        time.monotonic() - start,
+                        flush=True,
+                    )
                     assert result.error_code.val == MoveItErrorCodes.SUCCESS
                     assert result.planned_trajectory.joint_trajectory.points
                 finally:
@@ -433,6 +533,7 @@ def benchmark_planning(node):
     import json
     import math
     import platform
+
     from geometry_msgs.msg import Pose
     from moveit_msgs.action import ExecuteTrajectory
     from moveit_msgs.msg import CollisionObject, MoveItErrorCodes
@@ -459,7 +560,9 @@ def benchmark_planning(node):
         obj.header.frame_id = 'base_link'
         obj.operation = CollisionObject.ADD if add else CollisionObject.REMOVE
         if add:
-            obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[0.04, 0.04, 0.04])]
+            obj.primitives = [
+                SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[0.04, 0.04, 0.04])
+            ]
             pose = Pose()
             pose.position.x, pose.position.y, pose.position.z = 0.12, 0.06, 0.30
             pose.orientation.w = 1.0
@@ -484,8 +587,10 @@ def benchmark_planning(node):
         midpoint = {j: (start[j] + goals['forward'][j]) / 2 for j in ARM_JOINTS}
         blocked = state_validity(node, {**start, **midpoint})
         assert not blocked.valid, 'box no longer blocks the direct path to forward'
-        assert any('planning_benchmark_box' in (c.contact_body_1, c.contact_body_2)
-                   for c in blocked.contacts), 'direct path is not blocked by the box'
+        assert any(
+            'planning_benchmark_box' in (c.contact_body_1, c.contact_body_2)
+            for c in blocked.contacts
+        ), 'direct path is not blocked by the box'
 
         for name, goal in goals.items():
             validity = state_validity(node, {**start, **goal})
@@ -494,25 +599,38 @@ def benchmark_planning(node):
                 assert validity.contacts, 'failure case must be a collision'
             for trial in range(3):
                 wall_start = time.monotonic()
-                client, handle = send_move(node, 'manipulator', goal, plan_only=True,
-                                           joint_tolerance=0.00001,
-                                           start_positions=start)
+                client, handle = send_move(
+                    node,
+                    'manipulator',
+                    goal,
+                    plan_only=True,
+                    joint_tolerance=0.00001,
+                    start_positions=start,
+                )
                 try:
                     response = result_of(handle.get_result_async(), 30.0).result
                     elapsed = time.monotonic() - wall_start
                     jt = response.planned_trajectory.joint_trajectory
-                    row = {'goal': name, 'trial': trial + 1, 'code': response.error_code.val,
-                           'planning_s': response.planning_time, 'request_wall_s': elapsed}
+                    row = {
+                        'goal': name,
+                        'trial': trial + 1,
+                        'code': response.error_code.val,
+                        'planning_s': response.planning_time,
+                        'request_wall_s': elapsed,
+                    }
                     if name == 'self_collision':
                         assert response.error_code.val != MoveItErrorCodes.SUCCESS, row
                         assert not jt.points, row
                     elif response.error_code.val == MoveItErrorCodes.SUCCESS:
                         assert len(jt.points) >= 2
-                        row['trajectory_s'] = (jt.points[-1].time_from_start.sec +
-                                               jt.points[-1].time_from_start.nanosec * 1e-9)
+                        row['trajectory_s'] = (
+                            jt.points[-1].time_from_start.sec
+                            + jt.points[-1].time_from_start.nanosec * 1e-9
+                        )
                         row['joint_path_rad'] = sum(
                             math.dist(a.positions, b.positions)
-                            for a, b in zip(jt.points, jt.points[1:]))
+                            for a, b in zip(jt.points, jt.points[1:])
+                        )
                         row['waypoints'] = len(jt.points)
                         # Send the measured trajectory through the mock execution action.
                         exec_goal = ExecuteTrajectory.Goal(trajectory=response.planned_trajectory)
@@ -549,25 +667,42 @@ def benchmark_planning(node):
     param_client = node.create_client(GetParameters, '/move_group/get_parameters')
     try:
         assert param_client.wait_for_service(timeout_sec=10.0)
-        future = param_client.call_async(GetParameters.Request(names=['robot_description_semantic']))
+        future = param_client.call_async(
+            GetParameters.Request(names=['robot_description_semantic'])
+        )
         semantic = result_of(future, 10.0).values[0].string_value
         camera = 'wrist_camera_mount_link' in semantic
     finally:
         node.destroy_client(param_client)
-    print('PLANNING_BENCHMARK ' + json.dumps({
-        'model': 'so101', 'wrist_camera_urdf': camera, 'machine': platform.platform(),
-        'moveit_version': moveit_xml.getroot().findtext('version'),
-        'planner': 'RRTConnect', 'velocity_scaling': 0.3, 'acceleration_scaling': 0.3,
-        'start_rad': {j: start[j] for j in ARM_JOINTS},
-        'scene': '0.04m box at (0.12, 0.06, 0.30)m; blocks direct forward path',
-        'goals_rad': goals, 'gripper_start_rad': start['gripper_joint'],
-        'planning_attempts': 3, 'planning_time_limit_s': 5.0, 'goal_tolerance_rad': 0.00001,
-        'measurements': measurements,
-    }, sort_keys=True), flush=True)
+    print(
+        'PLANNING_BENCHMARK '
+        + json.dumps(
+            {
+                'model': 'so101',
+                'wrist_camera_urdf': camera,
+                'machine': platform.platform(),
+                'moveit_version': moveit_xml.getroot().findtext('version'),
+                'planner': 'RRTConnect',
+                'velocity_scaling': 0.3,
+                'acceleration_scaling': 0.3,
+                'start_rad': {j: start[j] for j in ARM_JOINTS},
+                'scene': '0.04m box at (0.12, 0.06, 0.30)m; blocks direct forward path',
+                'goals_rad': goals,
+                'gripper_start_rad': start['gripper_joint'],
+                'planning_attempts': 3,
+                'planning_time_limit_s': 5.0,
+                'goal_tolerance_rad': 0.00001,
+                'measurements': measurements,
+            },
+            sort_keys=True,
+        ),
+        flush=True,
+    )
     # Report all trials first, even when a clear goal could not be solved.
     for name in ('forward', 'left'):
-        assert any(row['goal'] == name and row['code'] == MoveItErrorCodes.SUCCESS
-                   for row in measurements), measurements
+        assert any(
+            row['goal'] == name and row['code'] == MoveItErrorCodes.SUCCESS for row in measurements
+        ), measurements
 
 
 def reachable_ik_round_trip(node):
@@ -607,32 +742,61 @@ def reachable_ik_round_trip(node):
         actual = call(fk, request)
         assert actual.error_code.val == MoveItErrorCodes.SUCCESS
         expected, observed = pose.pose_stamped[0].pose, actual.pose_stamped[0].pose
-        distance = sum((getattr(expected.position, k) - getattr(observed.position, k)) ** 2
-                       for k in ('x', 'y', 'z')) ** 0.5
+        distance = (
+            sum(
+                (getattr(expected.position, k) - getattr(observed.position, k)) ** 2
+                for k in ('x', 'y', 'z')
+            )
+            ** 0.5
+        )
         assert distance < 0.001, distance
-        dot = abs(sum(getattr(expected.orientation, k) * getattr(observed.orientation, k)
-                      for k in ('x', 'y', 'z', 'w')))
+        dot = abs(
+            sum(
+                getattr(expected.orientation, k) * getattr(observed.orientation, k)
+                for k in ('x', 'y', 'z', 'w')
+            )
+        )
         assert dot > 0.99999, dot
         # Exercise a nearby alternate seed and validate its returned pose too.
         query.ik_request.robot_state.joint_state.position = [
             value + 0.05 if name == 'shoulder_pan_joint' else value
-            for name, value in zip(query.ik_request.robot_state.joint_state.name,
-                                   query.ik_request.robot_state.joint_state.position)]
+            for name, value in zip(
+                query.ik_request.robot_state.joint_state.name,
+                query.ik_request.robot_state.joint_state.position,
+            )
+        ]
         alternate = call(ik, query)
         assert alternate.error_code.val == MoveItErrorCodes.SUCCESS
         request.robot_state = alternate.solution
         alternate_fk = call(fk, request)
         assert alternate_fk.error_code.val == MoveItErrorCodes.SUCCESS
         actual_pose = alternate_fk.pose_stamped[0].pose
-        assert sum((getattr(expected.position, k) - getattr(actual_pose.position, k)) ** 2
-                   for k in ('x', 'y', 'z')) ** 0.5 < 0.001
-        assert abs(sum(getattr(expected.orientation, k) * getattr(actual_pose.orientation, k)
-                       for k in ('x', 'y', 'z', 'w'))) > 0.99999
+        assert (
+            sum(
+                (getattr(expected.position, k) - getattr(actual_pose.position, k)) ** 2
+                for k in ('x', 'y', 'z')
+            )
+            ** 0.5
+            < 0.001
+        )
+        assert (
+            abs(
+                sum(
+                    getattr(expected.orientation, k) * getattr(actual_pose.orientation, k)
+                    for k in ('x', 'y', 'z', 'w')
+                )
+            )
+            > 0.99999
+        )
         # A half-turn at the same position is not the FK pose of the state above.
         orientation = query.ik_request.pose_stamped.pose.orientation
         original = (orientation.x, orientation.y, orientation.z, orientation.w)
         orientation.x, orientation.y, orientation.z, orientation.w = (
-            original[3], original[2], -original[1], -original[0])
+            original[3],
+            original[2],
+            -original[1],
+            -original[0],
+        )
         # Either no solution, or one that really realizes the requested pose: never a solution
         # that silently misses it.
         half_turn = call(ik, query)
@@ -641,10 +805,23 @@ def reachable_ik_round_trip(node):
             realized = call(fk, request)
             assert realized.error_code.val == MoveItErrorCodes.SUCCESS
             wanted, got = query.ik_request.pose_stamped.pose, realized.pose_stamped[0].pose
-            assert sum((getattr(wanted.position, k) - getattr(got.position, k)) ** 2
-                       for k in ('x', 'y', 'z')) ** 0.5 < 0.002
-            assert abs(sum(getattr(wanted.orientation, k) * getattr(got.orientation, k)
-                           for k in ('x', 'y', 'z', 'w'))) > 0.995
+            assert (
+                sum(
+                    (getattr(wanted.position, k) - getattr(got.position, k)) ** 2
+                    for k in ('x', 'y', 'z')
+                )
+                ** 0.5
+                < 0.002
+            )
+            assert (
+                abs(
+                    sum(
+                        getattr(wanted.orientation, k) * getattr(got.orientation, k)
+                        for k in ('x', 'y', 'z', 'w')
+                    )
+                )
+                > 0.995
+            )
         else:
             assert half_turn.error_code.val == MoveItErrorCodes.NO_IK_SOLUTION
         orientation.x, orientation.y, orientation.z, orientation.w = original
@@ -656,13 +833,14 @@ def reachable_ik_round_trip(node):
 
 
 def unavailable_execution_controller(node, namespace=''):
-    """An inactive trajectory controller must reject execution, then recover on activation."""
+    """Check execution rejection by an inactive controller and recovery after activation."""
     from controller_manager_msgs.srv import SwitchController
+    from launch_test_support import controller_states
     from moveit_msgs.msg import MoveItErrorCodes
-    from so_arm_control.so_arm_utils.launch_test_support import controller_states
 
     client = node.create_client(
-        SwitchController, f'{_prefix(namespace)}/controller_manager/switch_controller')
+        SwitchController, f'{_prefix(namespace)}/controller_manager/switch_controller'
+    )
     controller = 'arm_trajectory_controller'
 
     def switch(active):
@@ -705,18 +883,26 @@ def interrupted_execution(node, emergency_stop=False, namespace=''):
     before = joint_positions(node, namespace, settle=0.2)
     target = {j: before[j] for j in ARM_JOINTS}
     target['shoulder_pan_joint'] = -0.8 if before['shoulder_pan_joint'] > 0 else 0.8
-    client, handle = send_move(node, 'manipulator', target, namespace,
-                               velocity_scaling=0.05)
+    client, handle = send_move(node, 'manipulator', target, namespace, velocity_scaling=0.05)
     result = handle.get_result_async()
     latest = {}
-    sub = node.create_subscription(JointState, f'{_prefix(namespace)}/joint_states',
-                                   lambda m: latest.update(zip(m.name, m.position)), 10)
+    sub = node.create_subscription(
+        JointState,
+        f'{_prefix(namespace)}/joint_states',
+        lambda m: latest.update(zip(m.name, m.position)),
+        10,
+    )
     try:
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline and not result.done():
             rclpy.spin_once(node, timeout_sec=0.02)
-            if abs(latest.get('shoulder_pan_joint', before['shoulder_pan_joint'])
-                   - before['shoulder_pan_joint']) > 0.04:
+            if (
+                abs(
+                    latest.get('shoulder_pan_joint', before['shoulder_pan_joint'])
+                    - before['shoulder_pan_joint']
+                )
+                > 0.04
+            ):
                 break
         assert latest and abs(latest['shoulder_pan_joint'] - before['shoulder_pan_joint']) > 0.04
         assert not result.done(), 'the goal finished before it could be interrupted'
@@ -729,9 +915,13 @@ def interrupted_execution(node, emergency_stop=False, namespace=''):
         rclpy.spin_until_future_complete(node, result, timeout_sec=15.0)
         assert result.done(), 'interrupted MoveGroup goal did not terminate'
         response = result.result()
-        expected = MoveItErrorCodes.CONTROL_FAILED if emergency_stop else MoveItErrorCodes.PREEMPTED
+        expected = (
+            MoveItErrorCodes.CONTROL_FAILED if emergency_stop else MoveItErrorCodes.PREEMPTED
+        )
         assert response.result.error_code.val == expected, response
-        expected_status = GoalStatus.STATUS_ABORTED if emergency_stop else GoalStatus.STATUS_CANCELED
+        expected_status = (
+            GoalStatus.STATUS_ABORTED if emergency_stop else GoalStatus.STATUS_CANCELED
+        )
         assert response.status == expected_status, response
         stopped = joint_positions(node, namespace, settle=0.3)
         if emergency_stop:
@@ -751,14 +941,22 @@ def interrupted_execution(node, emergency_stop=False, namespace=''):
 
 
 def pose_goal_is_planned_and_executed(node, namespace=''):
-    """FK of a reachable joint state -> a MoveGroup pose goal (5 mm / 0.1 rad) -> planned,
-    executed, and the settled end effector is close to it. What the KDL solver could not do."""
+    """
+    Plan and execute a reachable pose goal and check the settled end-effector pose.
+
+    FK of a reachable joint state -> a MoveGroup pose goal (5 mm / 0.1 rad) -> planned,
+    executed, and the settled end effector is close to it. What the KDL solver could not do.
+    """
     import math
 
     from geometry_msgs.msg import Pose
     from moveit_msgs.action import MoveGroup
     from moveit_msgs.msg import (
-        BoundingVolume, Constraints, OrientationConstraint, PositionConstraint)
+        BoundingVolume,
+        Constraints,
+        OrientationConstraint,
+        PositionConstraint,
+    )
     from moveit_msgs.srv import GetPositionFK
     from rclpy.action import ActionClient
     from shape_msgs.msg import SolidPrimitive
@@ -818,8 +1016,10 @@ def pose_goal_is_planned_and_executed(node, namespace=''):
     finally:
         client.destroy()
     reached = end_effector({**joint_positions(node, namespace, settle=2.5)})
-    distance = math.dist((reached.position.x, reached.position.y, reached.position.z),
-                         (target.position.x, target.position.y, target.position.z))
+    distance = math.dist(
+        (reached.position.x, reached.position.y, reached.position.z),
+        (target.position.x, target.position.y, target.position.z),
+    )
     assert distance < 0.02, distance
     # Leave the arm where this test found it, so later tests start from the same pose.
     assert move_to(node, 'manipulator', {j: before[j] for j in ARM_JOINTS}, namespace) == 1

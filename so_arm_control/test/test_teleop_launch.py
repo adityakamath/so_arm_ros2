@@ -9,7 +9,8 @@ test - and none of these nodes require the control.launch.py stack to be running
 Scope note: this only checks that every expected service/topic comes up and that publishing
 to the teleop topics doesn't crash the process - it does NOT call the toggle services and
 check their response values. That was tried here first, but launch_testing's in-process launch
-service made request/response round trips to bool_toggle_node's nested-service-call handler (_handle_trigger -> await call_async(...))
+service made request/response round trips to bool_toggle_node's nested-service-call handler
+(_handle_trigger -> await call_async(...))
 hang indefinitely, while the identical call against the identical code succeeds instantly both
 via a plain `ros2 launch` subprocess and via test_bool_toggle_node.py's node-level tests (which
 don't go through launch_testing) - pointing at launch_testing, not a bug in
@@ -21,11 +22,11 @@ import time
 import unittest
 
 from geometry_msgs.msg import TwistStamped
-from so_arm_control.so_arm_utils.launch_test_support import make_node
 import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
+from launch_test_support import make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -38,20 +39,25 @@ from std_srvs.srv import Trigger
 def generate_test_description():
     # record_replay_node moved to so_arm_bringup's own record_replay.launch.py - teleop.launch.py
     # no longer writes anywhere on disk, so there's no recordings_dir to isolate here anymore.
-    teleop_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_control'), 'launch', 'teleop.launch.py',
-    ])
+    teleop_launch = launch.substitutions.PathJoinSubstitution(
+        [
+            launch_ros.substitutions.FindPackageShare('so_arm_control'),
+            'launch',
+            'teleop.launch.py',
+        ]
+    )
     teleop = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(teleop_launch),
     )
-    return launch.LaunchDescription([
-        teleop,
-        launch_testing.actions.ReadyToTest(),
-    ]), {}
+    return launch.LaunchDescription(
+        [
+            teleop,
+            launch_testing.actions.ReadyToTest(),
+        ]
+    ), {}
 
 
 class TestTeleopNodesComeUp(unittest.TestCase):
-
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_teleop_launch')
@@ -98,7 +104,6 @@ class TestTeleopTopicsAcceptInput(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
-
     def test_exit_codes(self, proc_info):
         # -2 (SIGINT): the test framework's own shutdown signal - so_arm_control's Python
         # nodes catch it and exit 0, but joy_teleop (not this package's code) exits with the
@@ -111,6 +116,7 @@ class TestProcessExit(unittest.TestCase):
         for info in proc_info:
             allowable = [0, -2, 1] if 'joy_teleop' in info.process_name else [0, -2]
             self.assertIn(
-                info.returncode, allowable,
+                info.returncode,
+                allowable,
                 f'Proc {info.process_name} exited with code {info.returncode}',
             )

@@ -1,16 +1,16 @@
 """so_arm_mujoco.simulation: asset discovery, xacro->MJCF compile, and physics stepping."""
+
 from pathlib import Path
 
 import mujoco
 import numpy as np
 import pytest
-
 from so_arm_mujoco.cli import run_headless
 from so_arm_mujoco.simulation import (
-    Simulation,
     build_model_xml,
     description_share_dir,
     mujoco_share_dir,
+    Simulation,
 )
 
 # --- description_share_dir / mujoco_share_dir ---
@@ -67,7 +67,10 @@ def test_build_model_xml_wrist_camera_toggle_changes_body_count():
 
 @pytest.mark.parametrize('model_name', ['so100', 'so101'])
 def test_sites_are_invisible(model_name):
-    """Regression: end_effector_link is a kinematic reference frame (ee_pose(), the teleop
+    """
+    Keep kinematic reference sites invisible even when viewer site groups are enabled.
+
+    Regression: end_effector_link is a kinematic reference frame (ee_pose(), the teleop
     tracker's CONNECT-constraint anchor), not something meant to be looked at - it previously
     rendered as an unwanted grey sphere in the viewer once its site-group's visibility got
     toggled on (a viewer setting, outside this code's control). rgba alpha=0 makes it invisible
@@ -99,8 +102,12 @@ def test_reset_zeroes_time(sim):
 
 def test_joint_names_match_actuators(sim):
     expected = {
-        'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
-        'wrist_flex_joint', 'wrist_roll_joint', 'gripper_joint',
+        'shoulder_pan_joint',
+        'shoulder_lift_joint',
+        'elbow_flex_joint',
+        'wrist_flex_joint',
+        'wrist_roll_joint',
+        'gripper_joint',
     }
 
     assert set(sim.joint_names) == expected
@@ -116,6 +123,43 @@ def test_set_joint_targets_converges_toward_target(sim):
 
     reached = sim.joint_state()['position']['shoulder_pan_joint']
     assert abs(reached - target) < 0.02
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf'), 'unknown'])
+def test_invalid_target_update_is_atomic(sim, bad):
+    before = sim.data.ctrl.copy()
+    target = {'shoulder_pan_joint': 0.2}
+    target['unknown' if bad == 'unknown' else 'wrist_roll_joint'] = (
+        0.1 if bad == 'unknown' else bad
+    )
+    with pytest.raises(ValueError):
+        sim.set_joint_targets(target)
+    np.testing.assert_array_equal(sim.data.ctrl, before)
+
+
+@pytest.mark.parametrize('six_dof', [False, True])
+@pytest.mark.parametrize('camera', [False, True])
+@pytest.mark.parametrize('scene', ['flat', 'arena'])
+def test_seeded_waypoint_stress_stays_finite_and_within_force_limits(six_dof, camera, scene):
+    model = mujoco.MjModel.from_xml_string(
+        build_model_xml('so101', six_dof=six_dof, wrist_camera=camera, scene=scene)
+    )
+    simulation = Simulation(model)
+    rng = np.random.default_rng(101)
+    for _ in range(20):
+        targets = {name: float(rng.uniform(-0.15, 0.15)) for name in simulation.joint_names}
+        targets['gripper_joint'] = float(rng.uniform(0.0, 0.5))
+        if six_dof:
+            targets['wrist_yaw_joint'] = float(rng.uniform(-0.6, 0.6))
+        simulation.step(count=250, targets=targets)
+        assert np.isfinite(simulation.data.qpos).all()
+        assert np.isfinite(simulation.data.qvel).all()
+        assert not simulation.data.warning.number.any()
+        limited = model.actuator_forcelimited.astype(bool)
+        forces = simulation.data.actuator_force[limited]
+        bounds = model.actuator_forcerange[limited]
+        assert (forces >= bounds[:, 0] - 1e-8).all()
+        assert (forces <= bounds[:, 1] + 1e-8).all()
 
 
 def test_joint_state_covers_all_joints(sim):
@@ -138,3 +182,50 @@ def test_cli_run_headless_steps_without_crashing():
     info = run_headless(model='so101', steps=50)
 
     assert info['time'] > 0.0
+
+
+@pytest.mark.parametrize('camera', [False, True])
+@pytest.mark.parametrize('scene', ['flat', 'arena', 'none'])
+def test_six_dof_loads_steps_and_drives_yaw(camera, scene):
+    model = mujoco.MjModel.from_xml_string(
+        build_model_xml('so101', six_dof=True, wrist_camera=camera, scene=scene)
+    )
+    sim = Simulation(model)
+    assert model.nu == 7
+    if scene != 'arena':  # arena also contains free joints for the graspable objects
+        assert model.nq == 7
+    assert 'wrist_yaw_joint' in sim.joint_names
+    assert model.body('wrist_yaw_link').mass == pytest.approx(0.14)
+    sim.step(count=500, targets={'wrist_yaw_joint': 0.3})
+    assert sim.joint_state()['position']['wrist_yaw_joint'] == pytest.approx(0.3, abs=0.03)
+    assert np.all(np.isfinite(sim.data.qpos))
+    assert not np.any(sim.data.warning.number)
+
+
+def test_six_dof_is_so101_only():
+    with pytest.raises(ValueError, match='only for so101'):
+        build_model_xml('so100', six_dof=True)
+
+
+def test_actuator_transmissions_map_state_and_reset_by_joint_name():
+    model = mujoco.MjModel.from_xml_string("""<mujoco><compiler angle="radian"/>
+      <worldbody>
+        <body><freejoint/><geom type="sphere" size=".01" mass=".1"/></body>
+        <body><joint name="first" ref=".1"/><geom type="sphere" size=".01" mass=".1"/>
+          <body pos="0 0 .1"><joint name="second" ref=".2"/>
+            <geom type="sphere" size=".01" mass=".1"/></body>
+        </body>
+      </worldbody>
+      <actuator><position name="second_motor" joint="second"/>
+        <position name="first_motor" joint="first"/></actuator>
+    </mujoco>""")
+    sim = Simulation(model)
+    assert sim.joint_names == ['second', 'first']
+    sim.reset(settle_seconds=0)
+    np.testing.assert_allclose(sim.data.ctrl, [0.2, 0.1])
+    sim.data.joint('second').qpos[0] = 0.4
+    sim.data.joint('first').qvel[0] = 0.5
+    assert sim.joint_state()['position']['second'] == pytest.approx(0.4)
+    assert sim.joint_state()['velocity']['first'] == pytest.approx(0.5)
+    sim.set_joint_targets({'first': 0.3, 'second': -0.1})
+    np.testing.assert_allclose(sim.data.ctrl, [-0.1, 0.3])

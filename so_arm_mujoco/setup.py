@@ -28,7 +28,6 @@ setup(
         'test': ['pytest'],
         'gym': ['gymnasium'],
     },
-    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'mujoco_preview = so_arm_mujoco.cli:preview_main',

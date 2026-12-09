@@ -66,6 +66,35 @@ sim.reset()
 sim.step(count=200, targets={'shoulder_pan_joint': 0.3})
 ```
 
+### Optional SO101 six-DOF wrist
+
+The MJCF xacro accepts the same `6dof:=true` argument as the SO101 URDF. It replaces
+the original wrist with the rear bracket, yaw body and roll joint, retaining the
+stock gripper, camera and TCP. SO100 keeps its original model.
+
+```bash
+python3 -m so_arm_mujoco.cli build --model so101 --6dof --output /tmp/so101_6dof.xml
+python3 -m so_arm_mujoco.cli preview --model so101 --6dof --headless --steps 500
+# Native viewer on macOS:
+mjpython -m so_arm_mujoco.cli preview --model so101 --6dof
+```
+
+From Python, use `build_model_xml('so101', six_dof=True)`. The default scene/camera
+combination has a portable pre-built `mjcf/so101_6dof.xml`; the commit build command
+regenerates it alongside the two original models. Other combinations compile live.
+The new yaw actuator uses the existing STS3215 defaults; its dynamics have not been
+identified on the modified hardware.
+
+URDF and MJCF share the wrist envelope in `so101.common.xacro`: yaw ±70°, roll ±150°,
+and wrist flex at most +80°. The MJCF's optional `wrist_yaw_lower`/`upper`,
+`wrist_roll_lower`/`upper` and `wrist_flex_upper` arguments can narrow these bounds.
+See the [mesh clearance notes](../so_arm_description/meshes/so101/6dof/README.md)
+for the sampled geometry checks and their scope. MuJoCo uses convex mesh hulls for
+contact response, with the two adjacent wrist interfaces excluded as mechanical mates.
+ROS control/bringup/MoveIt launches also accept `6dof:=true`, and pass it to the MJCF
+along with the camera selection and wrist calibration bounds. The standalone Cartesian
+teleop and Gymnasium entry points do not yet expose the new joint option.
+
 ### ROS simulation
 
 ```bash
@@ -73,6 +102,8 @@ colcon build --packages-up-to so_arm_bringup && . install/setup.bash
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco
 ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco mujoco_headless:=true
 ```
+
+SO100 native ROS simulation starts at its SRDF `ready` pose (lift 1.5 rad, elbow -1.5 rad) to avoid joint-limit boundary startup. This affects the simulated hardware initial state, not the standalone models or real/mock hardware.
 
 `mujoco_headless:=false` (the default) opens the MuJoCo viewer; `true` needs no display. To watch a headless run from another machine, start `foxglove_bridge` and connect [Foxglove](https://foxglove.dev/) to `ws://<host>:8765`.
 
@@ -83,12 +114,14 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 ```python
 from so_arm_mujoco.mujoco_env import SoArmEnv, SoArmVecEnv
 
-env = SoArmEnv(model='so101')           # single arm, standard gymnasium.Env
+env = SoArmEnv(model='so101', six_dof=True)  # optional wrist yaw; default is False
 obs, info = env.reset()
 
-fleet = SoArmVecEnv(num_envs=100)       # N independent arms, for training at scale
+fleet = SoArmVecEnv(num_envs=100, six_dof=True)  # same variant and spaces
 obs, infos = fleet.reset()
 ```
+
+The normal arm has 6 actuator commands and 19 observation values; the 6DOF variant has 7 and 21. Actions follow actuator order. Invalid action shapes or nonfinite values are rejected before stepping any environment.
 
 No reward, task or termination logic is defined here on purpose — this provides the environment, not the RL problem. A policy trained against `SoArmVecEnv` runs unmodified against `SoArmEnv` (same obs/action space) for sim validation before deploying to real hardware via `so_arm_control`.
 
@@ -97,6 +130,7 @@ No reward, task or termination logic is defined here on purpose — this provide
 | Argument | Default | Meaning |
 |----------|---------|---------|
 | `--model` | `so101` | `so100` or `so101` |
+| `--6dof` | off | SO101 wrist yaw option; supported by build, preview, teleop and benchmark |
 | `--no-wrist-camera` | off | Drops the SO101 wrist camera bodies from the compiled model |
 | `--scene` | `flat` | `flat` (skybox+floor), `arena` (flat + three graspable cubes and a tray, all within SO101's reach - `teleop_ik --scene arena` is the natural way to try it), or `none` (compose into an external scene) |
 | `--headless` | off | `cli.py preview` only: step and exit, no GUI |
@@ -132,3 +166,9 @@ The model is compiled from `so_arm_description`'s URDF at launch, so geometry an
 **Tests.** `test_generated_assets.py` fails if either committed file drifts from the xacro, and checks they keep mesh paths relative, resolve every `$(find ...)`/`xacro:include`, and still load. `test_urdf_agreement.py` is the check in the other direction: it reimplements the URDF's kinematics independently and verifies the MJCF agrees on link poses, joint limits, joint rotation axes, full forward kinematics, the wrist camera's optical frame, and the `end_effector_link` site.
 
 **Joint sign convention.** Sim joint values match `so_arm_description`'s URDF — and so the real servos through `sts_hardware_interface` — for both models. This is **not** a copy of the URDF's `axis` attributes: some MJCF bodies don't share their URDF link's frame (SO101's `shoulder_link` is turned 180°), so an axis written in this file's frame can need the opposite sign to produce the same physical rotation. `test_joint_axes_reproduce_urdf_world_axes` enforces the frame-agnostic rule directly (`axis_mjcf = R_body_mjcf^T · (R_link_urdf · axis_urdf)`) — don't "tidy" the axes to match the URDF text. Teleop directions are unaffected: the compensation lives in `teleop_ik.py` (`_wrist_rotation_delta`, and closing the gripper toward its upper limit, matching `so_arm_control`'s `_compute_gripper_target` on the real arm), not in the model.
+
+
+The native camera plugin uses relative image/info topics so ROS namespaces apply normally.
+Its optical frame is prefixed by `control.launch.py` to match robot_state_publisher. Camera
+configuration is checked without a renderer; actual native camera images require CameraPlugin
+and a supported graphics backend.

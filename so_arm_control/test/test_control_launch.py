@@ -7,7 +7,8 @@ ros2_control_hardware_type:=real, so this exercises the actual hardware plugin w
 real serial port or real servos. Requires sts_hardware_interface to be built.
 
 Exercises the real end-to-end path a user actually runs: robot_state_publisher ->
-controller_manager -> joint_state_broadcaster/state_interfaces_broadcaster/so_arm_controller (arm + gripper) ->
+controller_manager -> joint_state_broadcaster/state_interfaces_broadcaster/so_arm_controller
+(arm + gripper) ->
 joint_trajectory_bridge, including the self-collision checker built from the real URDF/meshes.
 """
 
@@ -18,21 +19,26 @@ import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
+from launch_test_support import controller_states, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
-import rclpy
-from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
+import rclpy
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+from rclpy.wait_for_message import wait_for_message
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
-from so_arm_control.so_arm_utils.launch_test_support import controller_states, make_node, wait_for_message
 from trajectory_msgs.msg import JointTrajectory
 
 _JOINT_NAMES = [
-    'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
-    'wrist_flex_joint', 'wrist_roll_joint', 'gripper_joint',
+    'shoulder_pan_joint',
+    'shoulder_lift_joint',
+    'elbow_flex_joint',
+    'wrist_flex_joint',
+    'wrist_roll_joint',
+    'gripper_joint',
 ]
 
 # robot_state_publisher publishes /robot_description exactly once, transient-local - a plain
@@ -47,23 +53,32 @@ _ROBOT_DESCRIPTION_QOS = QoSProfile(
 
 @pytest.mark.launch_test
 def generate_test_description():
-    control_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_control'), 'launch', 'control.launch.py',
-    ])
+    control_launch = launch.substitutions.PathJoinSubstitution(
+        [
+            launch_ros.substitutions.FindPackageShare('so_arm_control'),
+            'launch',
+            'control.launch.py',
+        ]
+    )
     control = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(control_launch),
         launch_arguments={
-            'model': 'so101', 'use_mock': 'true',
+            'model': 'so101',
+            'use_mock': 'true',
         }.items(),
     )
-    return launch.LaunchDescription([
-        control,
-        launch_testing.actions.ReadyToTest(),
-    ]), {}
+    return launch.LaunchDescription(
+        [
+            control,
+            launch_testing.actions.ReadyToTest(),
+        ]
+    ), {}
 
 
 def _collect_messages(node, topic, msg_type, duration, after_subscribed=None):
     """
+    Collect topic messages and optionally trigger work after a publisher is matched.
+
     If after_subscribed is given, it's called (e.g. to publish a one-shot trigger message)
     only once this subscription has actually matched a publisher on the topic - otherwise a
     trigger fired immediately after create_subscription() can beat discovery and never be
@@ -84,7 +99,6 @@ def _collect_messages(node, topic, msg_type, duration, after_subscribed=None):
 
 
 class TestControlStackComesUp(unittest.TestCase):
-
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_control_launch')
@@ -94,32 +108,45 @@ class TestControlStackComesUp(unittest.TestCase):
         cls._node.destroy_node()
 
     def test_robot_description_is_published(self):
-        msg = wait_for_message(
-            self._node, '/robot_description', String, timeout=30.0, qos=_ROBOT_DESCRIPTION_QOS,
+        _, msg = wait_for_message(
+            String,
+            self._node,
+            '/robot_description',
+            time_to_wait=30.0,
+            qos_profile=_ROBOT_DESCRIPTION_QOS,
         )
         self.assertIsNotNone(msg, '/robot_description never published')
         self.assertIn('robot', msg.data)
 
     def test_joint_states_are_published(self):
-        msg = wait_for_message(self._node, '/joint_states', JointState, timeout=30.0)
+        _, msg = wait_for_message(
+            JointState, self._node, '/joint_states', time_to_wait=30.0, qos_profile=10
+        )
         self.assertIsNotNone(msg, '/joint_states never published')
         self.assertTrue(set(_JOINT_NAMES) <= set(msg.name))
 
     def test_teleop_mode_controllers_become_active(self):
-        """The default (teleop) mode: so_arm_controller drives all six joints for the bridge."""
+        """Check that the default teleop controller becomes active for all bridge joints."""
         want = {
-            'joint_state_broadcaster': 'active', 'state_interfaces_broadcaster': 'active',
-            'so_arm_controller': 'active', 'sag_compensator': 'active',
+            'joint_state_broadcaster': 'active',
+            'state_interfaces_broadcaster': 'active',
+            'so_arm_controller': 'active',
+            'sag_compensator': 'active',
         }
         states = controller_states(self._node, want=want)
         for name, state in want.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
 
     def test_moveit_mode_controllers_are_loaded_but_inactive(self):
-        """They command the same joints as so_arm_controller, so they must not be active in the
-        default mode - that is what keeps teleop, record/replay and the bridge unaffected."""
+        """
+        Keep MoveIt controllers inactive while teleop owns their joints.
+
+        They command the same joints as so_arm_controller, so they must not be active in the
+        default mode - that is what keeps teleop, record/replay and the bridge unaffected.
+        """
         want = {
-            'arm_trajectory_controller': 'inactive', 'forward_position_controller': 'inactive',
+            'arm_trajectory_controller': 'inactive',
+            'forward_position_controller': 'inactive',
             'gripper_controller': 'inactive',
         }
         states = controller_states(self._node, want=want)
@@ -147,14 +174,17 @@ class TestJointTrajectoryBridgeIntegration(unittest.TestCase):
         cls._node.destroy_node()
 
     def _publish_target(self, **joint_overrides):
-        positions = {name: 0.0 for name in _JOINT_NAMES}
+        positions = dict.fromkeys(_JOINT_NAMES, 0.0)
         positions.update(joint_overrides)
         msg = JointState(name=_JOINT_NAMES, position=[positions[n] for n in _JOINT_NAMES])
         self._pub.publish(msg)
 
     def test_safe_target_is_forwarded(self):
         messages = _collect_messages(
-            self._node, '/so_arm_controller/joint_trajectory', JointTrajectory, duration=3.0,
+            self._node,
+            '/so_arm_controller/joint_trajectory',
+            JointTrajectory,
+            duration=3.0,
             after_subscribed=lambda: self._publish_target(shoulder_pan_joint=0.1),
         )
         self.assertTrue(messages, 'no /so_arm_controller/joint_trajectory published')
@@ -162,22 +192,30 @@ class TestJointTrajectoryBridgeIntegration(unittest.TestCase):
     def test_self_colliding_target_is_not_forwarded_unclamped(self):
         """A real self-collision: elbow_flex_joint at -1.69 (see test_self_collision_checker)."""
         messages = _collect_messages(
-            self._node, '/so_arm_controller/joint_trajectory', JointTrajectory, duration=3.0,
+            self._node,
+            '/so_arm_controller/joint_trajectory',
+            JointTrajectory,
+            duration=3.0,
             after_subscribed=lambda: self._publish_target(elbow_flex_joint=-1.69),
         )
         for msg in messages:
             idx = list(msg.joint_names).index('elbow_flex_joint')
             elbow = msg.points[-1].positions[idx]
             self.assertGreater(
-                elbow, -1.65,
+                elbow,
+                -1.65,
                 f'elbow_flex_joint={elbow} was forwarded essentially unclamped into a '
                 'known self-collision pose',
             )
 
 
 class TestSagCompensatorIntegration(unittest.TestCase):
-    """The compensator is chained in front of the (mock) hardware, which echoes its command back as
-    the joint state: switching it on shifts the settled arm joints by the offset, within the cap."""
+    """
+    Check compensation offsets through mock hardware that echoes joint commands.
+
+    The compensator is chained in front of the (mock) hardware, which echoes its command back as
+    the joint state: switching it on shifts the settled arm joints by the offset, within the cap.
+    """
 
     TARGET = {'shoulder_lift_joint': 1.2, 'elbow_flex_joint': -1.2, 'wrist_flex_joint': -0.3}
 
@@ -197,26 +235,32 @@ class TestSagCompensatorIntegration(unittest.TestCase):
 
     def _enable(self, enabled):
         self.assertTrue(self._set.wait_for_service(timeout_sec=10.0))
-        request = SetParameters.Request(parameters=[
-            Parameter(name='enabled', value=ParameterValue(
-                type=ParameterType.PARAMETER_BOOL, bool_value=enabled))])
+        request = SetParameters.Request(
+            parameters=[
+                Parameter(
+                    name='enabled',
+                    value=ParameterValue(type=ParameterType.PARAMETER_BOOL, bool_value=enabled),
+                )
+            ]
+        )
         future = self._set.call_async(request)
         rclpy.spin_until_future_complete(self._node, future, timeout_sec=5.0)
         self.assertTrue(future.result().results[0].successful)
 
     def _settled(self):
-        positions = {name: 0.0 for name in _JOINT_NAMES}
+        positions = dict.fromkeys(_JOINT_NAMES, 0.0)
         positions.update(self.TARGET)
         samples = []
 
         def publish():
-            self._pub.publish(JointState(
-                name=_JOINT_NAMES, position=[positions[n] for n in _JOINT_NAMES]))
+            self._pub.publish(
+                JointState(name=_JOINT_NAMES, position=[positions[n] for n in _JOINT_NAMES])
+            )
 
         for _ in range(4):  # the bridge rate-limits, so keep commanding while it settles
             for msg in _collect_messages(
-                    self._node, '/joint_states', JointState, duration=2.0,
-                    after_subscribed=publish):
+                self._node, '/joint_states', JointState, duration=2.0, after_subscribed=publish
+            ):
                 samples.append(dict(zip(msg.name, msg.position)))
         tail = samples[-10:]
         return {joint: sum(s[joint] for s in tail) / len(tail) for joint in self.TARGET}
@@ -232,18 +276,20 @@ class TestSagCompensatorIntegration(unittest.TestCase):
         shifts = {joint: abs(on[joint] - off[joint]) for joint in self.TARGET}
         self.assertGreater(max(shifts.values()), 0.002, f'compensator changed nothing: {shifts}')
         for joint, shift in shifts.items():
-            self.assertLessEqual(shift, 0.1 + 0.01, f'{joint} shifted {shift} rad, over max_offset')
+            self.assertLessEqual(
+                shift, 0.1 + 0.01, f'{joint} shifted {shift} rad, over max_offset'
+            )
 
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
-
     def test_exit_codes(self, proc_info):
         # control.launch.py is control-only now (no teleop.launch.py, no joy_teleop) - see
         # so_arm_bringup's test_bringup_teleop_launch.py for the composed-stack exit-code test that
         # tolerates joy_teleop's own quirks.
         for info in proc_info:
             self.assertIn(
-                info.returncode, [0, -2],
+                info.returncode,
+                [0, -2],
                 f'Proc {info.process_name} exited with code {info.returncode}',
             )

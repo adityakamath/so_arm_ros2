@@ -1,9 +1,9 @@
 """so_arm_mujoco.keyboard: held-key tracking and e-stop toggling, without a GUI/mjpython."""
+
 import glfw
 import mujoco
 import numpy as np
 import pytest
-
 from so_arm_mujoco.keyboard import EStop, HeldKeys
 from so_arm_mujoco.simulation import build_model_xml, Simulation
 
@@ -70,11 +70,14 @@ def test_bootstrap_seeds_from_currently_pressed_keys_and_installs_callbacks(monk
     installed = {}
     monkeypatch.setattr(glfw, 'get_current_context', lambda: window)
     monkeypatch.setattr(
-        glfw, 'get_key', lambda w, k: glfw.PRESS if k == glfw.KEY_UP else glfw.RELEASE)
+        glfw, 'get_key', lambda w, k: glfw.PRESS if k == glfw.KEY_UP else glfw.RELEASE
+    )
     monkeypatch.setattr(
-        glfw._glfw, 'glfwSetKeyCallback', lambda w, cb: installed.update(key=cb) or None)
+        glfw._glfw, 'glfwSetKeyCallback', lambda w, cb: installed.update(key=cb) or None
+    )
     monkeypatch.setattr(
-        glfw._glfw, 'glfwSetWindowFocusCallback', lambda w, cb: installed.update(focus=cb) or None)
+        glfw._glfw, 'glfwSetWindowFocusCallback', lambda w, cb: installed.update(focus=cb) or None
+    )
 
     keys.bootstrap(glfw.KEY_DOWN)
 
@@ -135,9 +138,13 @@ def test_estop_zeroes_actuator_and_dof_terms_then_restores(model):
 
 
 def test_estop_settles_quickly_instead_of_swinging_undamped(model):
-    """Regression: dof_frictionloss must not be zeroed alongside dof_damping - without real
+    """
+    Retain gearbox friction so an emergency-stopped arm settles promptly.
+
+    Regression: dof_frictionloss must not be zeroed alongside dof_damping - without real
     gearbox friction the tripped arm is an undamped pendulum and keeps oscillating for seconds
-    after a trip instead of settling, which reads as "the arm doesn't actually stop"."""
+    after a trip instead of settling, which reads as "the arm doesn't actually stop".
+    """
     sim = Simulation(model)
     sim.reset()
     targets = sim.joint_state()['position']

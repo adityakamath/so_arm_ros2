@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Test namespace and TF prefixes on the composed teleop stack.
+
 launch_testing integration test for teleop.launch.py's `namespace` option - the composed stack
 (control + teleop + record/replay) pushed into /arm1.
 
@@ -14,39 +16,47 @@ import unittest
 import launch
 import launch.actions
 import launch.substitutions
+from launch_ros.actions import PushRosNamespace
 import launch_ros.substitutions
+from launch_test_support import controller_states, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
 import rclpy
+from rclpy.wait_for_message import wait_for_message
 from sensor_msgs.msg import JointState
-from so_arm_control.so_arm_utils.launch_test_support import (
-    controller_states, make_node, wait_for_message,
-)
 from tf2_msgs.msg import TFMessage
 
 _NAMESPACE = 'arm1'
 
 
 @pytest.mark.launch_test
-def generate_test_description():
-    so_arm_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_bringup'), 'launch', 'teleop.launch.py',
-    ])
+@launch_testing.parametrize('parent_namespace', ['', 'fleet'])
+def generate_test_description(parent_namespace):
+    so_arm_launch = launch.substitutions.PathJoinSubstitution(
+        [
+            launch_ros.substitutions.FindPackageShare('so_arm_bringup'),
+            'launch',
+            'teleop.launch.py',
+        ]
+    )
     so_arm = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(so_arm_launch),
         launch_arguments={
-            'model': 'so101', 'use_mock': 'true', 'wrist_camera': 'false',
+            'model': 'so101',
+            'use_mock': 'true',
+            'wrist_camera': 'false',
             'namespace': _NAMESPACE,
         }.items(),
     )
-    return launch.LaunchDescription([so_arm, launch_testing.actions.ReadyToTest()]), {}
+    stack = launch.actions.GroupAction([PushRosNamespace(parent_namespace), so_arm])
+    return launch.LaunchDescription([stack, launch_testing.actions.ReadyToTest()]), {}
 
 
 class TestNamespacedStack(unittest.TestCase):
-
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls, parent_namespace):
+        cls._namespace = f'{parent_namespace}/{_NAMESPACE}' if parent_namespace else _NAMESPACE
         cls._node = make_node('test_bringup_teleop_namespace')
 
     @classmethod
@@ -58,25 +68,38 @@ class TestNamespacedStack(unittest.TestCase):
 
     def test_nodes_are_namespaced_exactly_once(self):
         deadline = time.monotonic() + 30.0
-        while time.monotonic() < deadline and f'/{_NAMESPACE}' not in self._node_namespaces(
-                'controller_manager'):
+        while time.monotonic() < deadline and f'/{self._namespace}' not in self._node_namespaces(
+            'controller_manager'
+        ):
             rclpy.spin_once(self._node, timeout_sec=0.5)
-        self.assertIn(f'/{_NAMESPACE}', self._node_namespaces('controller_manager'))
-        doubled = [ns for _, ns in self._node.get_node_names_and_namespaces()
-                   if ns.startswith(f'/{_NAMESPACE}/{_NAMESPACE}')]
+        self.assertIn(f'/{self._namespace}', self._node_namespaces('controller_manager'))
+        doubled = [
+            ns
+            for _, ns in self._node.get_node_names_and_namespaces()
+            if ns.startswith(f'/{self._namespace}/{_NAMESPACE}')
+        ]
         self.assertEqual(doubled, [], f'nodes were namespaced twice: {doubled}')
-        self.assertNotIn('/', self._node_namespaces('controller_manager'),
-                         'a controller_manager also exists outside the namespace')
+        self.assertNotIn(
+            '/',
+            self._node_namespaces('controller_manager'),
+            'a controller_manager also exists outside the namespace',
+        )
 
     def test_controllers_become_active_under_the_namespace(self):
         want = {'joint_state_broadcaster': 'active', 'so_arm_controller': 'active'}
-        states = controller_states(self._node, want, namespace=_NAMESPACE)
+        states = controller_states(self._node, want, namespace=self._namespace)
         active = {name for name, state in states.items() if state == 'active'}
         self.assertTrue(set(want) <= active, f'not active under /{_NAMESPACE}: {states}')
 
     def test_joint_states_are_published_under_the_namespace(self):
-        msg = wait_for_message(self._node, f'/{_NAMESPACE}/joint_states', JointState)
-        self.assertIsNotNone(msg, f'/{_NAMESPACE}/joint_states never published')
+        _, msg = wait_for_message(
+            JointState,
+            self._node,
+            f'/{self._namespace}/joint_states',
+            time_to_wait=30.0,
+            qos_profile=10,
+        )
+        self.assertIsNotNone(msg, f'/{self._namespace}/joint_states never published')
         self.assertIn('shoulder_pan_joint', msg.name)
 
     def test_tf_frames_carry_the_namespace_prefix(self):
@@ -84,7 +107,7 @@ class TestNamespacedStack(unittest.TestCase):
         # is exactly why frame_prefix exists - arms are told apart by frame name, not by topic.
         # (The dynamic /tf, not /tf_static: a late subscriber's view of that latched topic
         # is unreliable, while joint transforms are republished continuously.)
-        msg = wait_for_message(self._node, '/tf', TFMessage)
+        _, msg = wait_for_message(TFMessage, self._node, '/tf', time_to_wait=30.0, qos_profile=10)
         self.assertIsNotNone(msg, '/tf never published')
         frames = {t.child_frame_id for t in msg.transforms}
         self.assertTrue(frames, 'no transforms published')

@@ -3,7 +3,14 @@
      Body geometry comes from our own URDF, not ros2_so_arm/MuJoCo Menagerie (different joint-axis convention).
      Usage: xacro so_arm.mjcf.xacro so_arm_config:=so101 > /tmp/so_arm.xml -->
 <mujoco xmlns:xacro="http://www.ros.org/wiki/xacro" model="so_arm">
+  <xacro:arg name="6dof" default="false"/>
+  <xacro:include filename="$(find so_arm_description)/urdf/so101/so101.common.xacro"/>
   <xacro:arg name="so_arm_config" default="so101"/>
+  <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
+  <xacro:arg name="wrist_yaw_upper" default="${wrist_yaw_safe_upper}"/>
+  <xacro:arg name="wrist_roll_lower" default="-2.74385"/>
+  <xacro:arg name="wrist_roll_upper" default="2.84121"/>
+  <xacro:arg name="wrist_flex_upper" default="1.65806"/>
   <!-- flat (skybox+floor, the default), arena (flat + graspable cubes/tray, see
        mjcf/scenes/), or none (omit entirely, e.g. to compose into an external scene). -->
   <xacro:arg name="scene" default="flat"/>
@@ -66,6 +73,9 @@
       <position class="sts3215" name="elbow_flex_joint" joint="elbow_flex_joint" inheritrange="1"/>
       <position class="sts3215" name="wrist_flex_joint" joint="wrist_flex_joint" inheritrange="1"/>
     </xacro:unless>
+    <xacro:if value="${so_arm_config == 'so101' and '$(arg 6dof)' == 'true'}">
+      <position class="sts3215" name="wrist_yaw_joint" joint="wrist_yaw_joint" inheritrange="1"/>
+    </xacro:if>
     <position class="sts3215" name="wrist_roll_joint" joint="wrist_roll_joint" inheritrange="1"/>
     <position class="sts3215" name="gripper_joint" joint="gripper_joint" inheritrange="1"/>
   </actuator>
@@ -174,6 +184,11 @@
 
   <xacro:if value="${so_arm_config == 'so101'}">
     <asset>
+      <xacro:if value="$(arg 6dof)">
+        <mesh name="wrist_yaw_back" file="$(find so_arm_description)/meshes/so101/6dof/wrist_yaw_back.stl"/>
+        <mesh name="wrist_yaw_front" file="$(find so_arm_description)/meshes/so101/6dof/wrist_yaw_front.stl"/>
+        <mesh name="sts3215_6dof" file="$(find so_arm_description)/meshes/so101/6dof/sts3215.stl"/>
+      </xacro:if>
       <mesh name="base_motor_holder_so101_v1" file="$(find so_arm_description)/meshes/so101/base_motor_holder_so101_v1.stl"/>
       <mesh name="base_so101_v2" file="$(find so_arm_description)/meshes/so101/base_so101_v2.stl"/>
       <mesh name="sts3215_03a_v1" file="$(find so_arm_description)/meshes/so101/sts3215_03a_v1.stl"/>
@@ -192,7 +207,8 @@
     </asset>
 
     <!-- Ported from ros2_so_arm's so_arm101.xml, verified against our URDF (gripper_joint recomputed below). -->
-    <!-- Every joint below is axis="0 0 -1", and must stay that way. They were all "0 0 1"
+    <!-- The original six joints below use axis="0 0 -1". The optional yaw uses +Z
+         in its URDF-aligned frame; cross-check both variants against the URDF. They were all "0 0 1"
          until a URDF cross-check caught it, which silently sign-flipped sim joint values
          against so101.urdf - and so against the real servos through sts_hardware_interface,
          which nothing in so_arm_control compensates for. so100 never had the problem.
@@ -207,6 +223,95 @@
          Re-deriving that for so101 gives "0 0 -1" six times over. Do not "tidy" these to match
          the URDF text - that re-breaks sim-to-real. If a teleop direction needs reversing,
          negate it in teleop_ik.py, where the compensation is visible and tested. -->
+    <xacro:macro name="so101_gripper" params="pos quat roll_range">
+      <body name="gripper_link" pos="${pos}" quat="${quat}">
+        <joint axis="0 0 -1" name="wrist_roll_joint" range="${roll_range}" class="sts3215"/>
+        <inertial pos="0.000213627 0.000245138 -0.025187" mass="0.087"
+                  fullinertia="2.75087e-05 4.33657e-05 3.45059e-05 -3.35241e-07 -5.7352e-06 -5.17847e-08"/>
+        <geom class="visual" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"
+              mesh="sts3215_03a_v1" material="charcoal"/>
+        <geom class="collision" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"
+              mesh="sts3215_03a_v1" material="charcoal"/>
+        <geom class="visual" pos="0 -0.000218214 0.000949706" quat="0 1 0 0"
+              mesh="wrist_roll_follower_so101_v1" material="light_grey"/>
+        <geom class="collision" pos="0 -0.000218214 0.000949706" quat="0 1 0 0"
+              mesh="wrist_roll_follower_so101_v1" material="light_grey"/>
+
+        <xacro:if value="${'$(arg wrist_camera_mjcf)' == 'true'}">
+          <body name="wrist_camera_mount_link" pos="-0.0150 0.0240 -0.0315" quat="0.499798 -0.5002 0.499802 -0.5002">
+            <inertial pos="0 0 0" mass="0.02" diaginertia="1e-5 1e-5 1e-5"/>
+            <geom class="visual" pos="0 0 0" quat="1 0 0 0"
+              mesh="wrist_camera_mount_so101_v1" material="light_grey"/>
+            <geom class="collision" pos="0 0 0" quat="1 0 0 0"
+              mesh="wrist_camera_mount_so101_v1" material="light_grey"/>
+
+            <body name="wrist_camera_body_link" pos="-0.04941 -0.03813 0.0175" quat="0.379787 -0.596458 -0.379788 -0.596456">
+              <inertial pos="0 0 0" mass="0.015" diaginertia="1e-5 1e-5 1e-5"/>
+              <geom class="visual" pos="0 0 0" quat="1 0 0 0"
+                mesh="wrist_camera_so101_v1" material="charcoal"/>
+              <geom class="collision" pos="0 0 0" quat="1 0 0 0"
+                mesh="wrist_camera_so101_v1" material="charcoal"/>
+
+              <!-- Derived from the URDF's wrist_camera_optical_frame, not guessed.
+                   The URDF hangs wrist_camera_frame directly off gripper_link, while
+                   MuJoCo needs the camera nested under wrist_camera_body_link - so
+                   the URDF chain is rebased onto this body rather than copied:
+                     T_body_optical = inv(T_grip_mount . T_mount_body)
+                                      . T_grip_frame . T_frame_optical
+                   using so101.common.xacro's wrist_camera_{mount,body,frame}_* and
+                   wrist_camera_optical_rpy (URDF fixed-axis XYZ rpy). That chain
+                   reproduces this file's own mount/body quats to 6 decimals, which
+                   is what confirms the convention is right. Final term converts
+                   REP-103 optical (+Z fwd, +Y down) to MuJoCo's camera convention
+                   (-Z fwd, +Y up): a 180deg turn about the optical frame's own X,
+                   hence quat ~ (0,-1,0,0); the small w/z terms carry the -0.0008 rad
+                   yaw the real mount has. pos lands 14.1mm along this body's +Z -
+                   an earlier revision put it 30mm along +Y instead, which is what
+                   left the rendered frustum visibly offset from the lens mesh.
+                   fovy=86.67 derived from wrist_camera_calibration.yaml's fy=508.7 at
+                   960px height: 2*atan((960/2)/508.7). Resolution downscaled from the
+                   real 1280x960 capture - full-res offscreen rendering every sim step
+                   isn't worth the cost for a placeholder FOV/calibration. -->
+              <camera name="wrist_cam" fovy="86.67" resolution="640 480"
+                      pos="0 -0.0000395 0.0141025"
+                      quat="0.00155434 -0.99999879 0 0.00000597"/>
+            </body>
+          </body>
+        </xacro:if>
+        <!-- Matches URDF's end_effector_joint rpy, unlike ros2_so_arm's MJCF site.
+             rgba alpha=0: kinematic reference frame, not meant to be looked at - see
+             the so100 branch's site above for why this is invisible outright rather
+             than relying on the viewer's (overridable) group=5 default. -->
+        <site group="5" name="end_effector_link" pos="-0.0079 -0.000218121 -0.0981274"
+              quat="0.707105 0 0.707108 0" rgba="0 0 0 0"/>
+
+        <!-- Recomputed from our own gripper_rpy (no pitch offset), unlike ros2_so_arm's macro. -->
+        <body name="moving_jaw_link" pos="0.0202 0.0188 -0.0234" quat="0.707105 0.707108 0 0">
+          <joint axis="0 0 -1" name="gripper_joint" range="-1.74533 0.174533" class="sts3215"/>
+          <inertial pos="-0.00157495 -0.0300244 0.0192755" mass="0.012"
+                    fullinertia="6.61427e-06 1.89032e-06 5.28738e-06 -3.19807e-07 -5.90717e-09 -1.09945e-07"/>
+          <geom class="visual" pos="0 0 0.0189" quat="1 0 0 0"
+                mesh="moving_jaw_so101_v1" material="light_grey"/>
+          <geom class="collision" pos="0 0 0.0189" quat="1 0 0 0"
+                mesh="moving_jaw_so101_v1" material="light_grey"/>
+        </body>
+      </body>
+    </xacro:macro>
+
+    <!-- Six-DOF wrist frames and full inertias derived from the SO101 URDF. -->
+    <xacro:macro name="so101_yaw" params="">
+      <body name="wrist_yaw_link" pos="-0.0359 -0.029 0.0183" quat="-0.497764133814 -0.502224591539 -0.497767311284 -0.502224084009">
+        <joint name="wrist_yaw_joint" axis="0 0 1" range="${wrist_yaw_limit_lower} ${wrist_yaw_limit_upper}" class="sts3215"/>
+        <inertial pos="-0.0288469 3.2095e-05 0.00318547" mass="0.14" fullinertia="9.23015e-05 0.000129134 5.50963e-05 4.5939e-08 3.54146e-05 2.4354e-08"/>
+        <geom class="visual" mesh="sts3215_6dof" pos="-0.0125 -0 -0.0187" quat="1 0 0 0" material="charcoal"/>
+        <geom class="collision" mesh="sts3215_6dof" pos="-0.0125 -0 -0.0187" quat="1 0 0 0" material="charcoal"/>
+        <geom class="visual" mesh="sts3215_6dof" pos="-0.0428 0 0.025043" quat="0.707105482511 0 -0.707108079859 0" material="charcoal"/>
+        <geom class="collision" mesh="sts3215_6dof" pos="-0.0428 0 0.025043" quat="0.707105482511 0 -0.707108079859 0" material="charcoal"/>
+        <geom class="visual" mesh="wrist_yaw_front" pos="-0.0283 0 0.0037965" quat="1.76038469785e-12 -1.32679489668e-06 0.999999999998 -1.32679489668e-06" material="light_grey"/>
+        <geom class="collision" mesh="wrist_yaw_front" pos="-0.0283 0 0.0037965" quat="1.76038469785e-12 -1.32679489668e-06 0.999999999998 -1.32679489668e-06" material="light_grey"/>
+        <xacro:so101_gripper pos="-0.0615 0 0.037543" quat="0.707106781187 0 0.707106781187 0" roll_range="${wrist_roll_limit_lower} ${wrist_roll_limit_upper}"/>
+      </body>
+    </xacro:macro>
     <xacro:macro name="so_arm101_body">
       <body name="base_link">
         <inertial pos="0.0137179 -5.19711e-05 0.0334843" mass="0.147"
@@ -272,9 +377,10 @@
                     mesh="sts3215_03a_v1" material="charcoal"/>
 
               <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-                <joint axis="0 0 -1" name="wrist_flex_joint" range="-1.65806 1.65806" class="sts3215"
+                <joint axis="0 0 -1" name="wrist_flex_joint" range="-1.65806 ${wrist_flex_limit_upper}" class="sts3215"
                        damping="${round(sts3215_damping * kscale['wrist_flex'] * tune['wrist_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['wrist_flex'], fl_floor), 4)}"
                        armature="${round(sts3215_armature * kscale['wrist_flex'] * tune['wrist_flex']['armature'], 5)}"/>
+                <xacro:unless value="$(arg 6dof)">
                 <inertial pos="-0.000103312 -0.0386143 0.0281156" mass="0.079"
                           fullinertia="3.68263e-05 2.5391e-05 2.1e-05 1.7893e-08 -5.28128e-08 3.6412e-06"/>
                 <geom class="visual" pos="0 -0.0424 0.0306" quat="0.5 0.5 0.5 -0.5"
@@ -286,79 +392,18 @@
                 <geom class="collision" pos="0 -0.028 0.0181" quat="0.5 -0.5 -0.5 -0.5"
                       mesh="wrist_roll_pitch_so101_v2" material="light_grey"/>
 
-                <!-- quat carries so101_new_calib.xml's wrist_roll calibration offset (matches URDF). -->
-                <body name="gripper_link" pos="0 -0.0611 0.0181" quat="0.0172091 -0.0172091 0.706897 0.706897">
-                  <joint axis="0 0 -1" name="wrist_roll_joint" range="-2.74385 2.84121" class="sts3215"/>
-                  <inertial pos="0.000213627 0.000245138 -0.025187" mass="0.087"
-                            fullinertia="2.75087e-05 4.33657e-05 3.45059e-05 -3.35241e-07 -5.7352e-06 -5.17847e-08"/>
-                  <geom class="visual" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"
-                        mesh="sts3215_03a_v1" material="charcoal"/>
-                  <geom class="collision" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"
-                        mesh="sts3215_03a_v1" material="charcoal"/>
-                  <geom class="visual" pos="0 -0.000218214 0.000949706" quat="0 1 0 0"
-                        mesh="wrist_roll_follower_so101_v1" material="light_grey"/>
-                  <geom class="collision" pos="0 -0.000218214 0.000949706" quat="0 1 0 0"
-                        mesh="wrist_roll_follower_so101_v1" material="light_grey"/>
-
-                  <xacro:if value="${'$(arg wrist_camera_mjcf)' == 'true'}">
-                    <body name="wrist_camera_mount_link" pos="-0.0150 0.0240 -0.0315" quat="0.499798 -0.5002 0.499802 -0.5002">
-                      <inertial pos="0 0 0" mass="0.02" diaginertia="1e-5 1e-5 1e-5"/>
-                      <geom class="visual" pos="0 0 0" quat="1 0 0 0"
-                        mesh="wrist_camera_mount_so101_v1" material="light_grey"/>
-                      <geom class="collision" pos="0 0 0" quat="1 0 0 0"
-                        mesh="wrist_camera_mount_so101_v1" material="light_grey"/>
-
-                      <body name="wrist_camera_body_link" pos="-0.04941 -0.03813 0.0175" quat="0.379787 -0.596458 -0.379788 -0.596456">
-                        <inertial pos="0 0 0" mass="0.015" diaginertia="1e-5 1e-5 1e-5"/>
-                        <geom class="visual" pos="0 0 0" quat="1 0 0 0"
-                          mesh="wrist_camera_so101_v1" material="charcoal"/>
-                        <geom class="collision" pos="0 0 0" quat="1 0 0 0"
-                          mesh="wrist_camera_so101_v1" material="charcoal"/>
-
-                        <!-- Derived from the URDF's wrist_camera_optical_frame, not guessed.
-                             The URDF hangs wrist_camera_frame directly off gripper_link, while
-                             MuJoCo needs the camera nested under wrist_camera_body_link - so
-                             the URDF chain is rebased onto this body rather than copied:
-                               T_body_optical = inv(T_grip_mount . T_mount_body)
-                                                . T_grip_frame . T_frame_optical
-                             using so101.common.xacro's wrist_camera_{mount,body,frame}_* and
-                             wrist_camera_optical_rpy (URDF fixed-axis XYZ rpy). That chain
-                             reproduces this file's own mount/body quats to 6 decimals, which
-                             is what confirms the convention is right. Final term converts
-                             REP-103 optical (+Z fwd, +Y down) to MuJoCo's camera convention
-                             (-Z fwd, +Y up): a 180deg turn about the optical frame's own X,
-                             hence quat ~ (0,-1,0,0); the small w/z terms carry the -0.0008 rad
-                             yaw the real mount has. pos lands 14.1mm along this body's +Z -
-                             an earlier revision put it 30mm along +Y instead, which is what
-                             left the rendered frustum visibly offset from the lens mesh.
-                             fovy=86.67 derived from wrist_camera_calibration.yaml's fy=508.7 at
-                             960px height: 2*atan((960/2)/508.7). Resolution downscaled from the
-                             real 1280x960 capture - full-res offscreen rendering every sim step
-                             isn't worth the cost for a placeholder FOV/calibration. -->
-                        <camera name="wrist_cam" fovy="86.67" resolution="640 480"
-                                pos="0 -0.0000395 0.0141025"
-                                quat="0.00155434 -0.99999879 0 0.00000597"/>
-                      </body>
-                    </body>
-                  </xacro:if>
-                  <!-- Matches URDF's end_effector_joint rpy, unlike ros2_so_arm's MJCF site.
-                       rgba alpha=0: kinematic reference frame, not meant to be looked at - see
-                       the so100 branch's site above for why this is invisible outright rather
-                       than relying on the viewer's (overridable) group=5 default. -->
-                  <site group="5" name="end_effector_link" pos="-0.0079 -0.000218121 -0.0981274"
-                        quat="0.707105 0 0.707108 0" rgba="0 0 0 0"/>
-
-                  <!-- Recomputed from our own gripper_rpy (no pitch offset), unlike ros2_so_arm's macro. -->
-                  <body name="moving_jaw_link" pos="0.0202 0.0188 -0.0234" quat="0.707105 0.707108 0 0">
-                    <joint axis="0 0 -1" name="gripper_joint" range="-1.74533 0.174533" class="sts3215"/>
-                    <inertial pos="-0.00157495 -0.0300244 0.0192755" mass="0.012"
-                              fullinertia="6.61427e-06 1.89032e-06 5.28738e-06 -3.19807e-07 -5.90717e-09 -1.09945e-07"/>
-                    <geom class="visual" pos="0 0 0.0189" quat="1 0 0 0"
-                          mesh="moving_jaw_so101_v1" material="light_grey"/>
-                    <geom class="collision" pos="0 0 0.0189" quat="1 0 0 0"
-                          mesh="moving_jaw_so101_v1" material="light_grey"/>
-                  </body>
-                </body>
+                </xacro:unless>
+                <xacro:if value="$(arg 6dof)">
+                  <inertial pos="-0.00963991 -0.0170191 0.0183001" mass="0.02" fullinertia="6.67797999942e-06 8.43061000058e-06 6.60703e-06 -1.40804999964e-06 -5.30000000072e-11 -3.49999999891e-11"/>
+                  <geom class="visual" mesh="wrist_yaw_back" pos="0 0 0.0183" quat="-0.499998418352 0.500000254953 0.500001581647 -0.499999745042" material="light_grey"/>
+                  <geom class="collision" mesh="wrist_yaw_back" pos="0 0 0.0183" quat="-0.499998418352 0.500000254953 0.500001581647 -0.499999745042" material="light_grey"/>
+                </xacro:if>
+                <xacro:unless value="$(arg 6dof)">
+                  <xacro:so101_gripper pos="0 -0.0611 0.0181" quat="0.0172091 -0.0172091 0.706897 0.706897" roll_range="-2.74385 2.84121"/>
+                </xacro:unless>
+                <xacro:if value="$(arg 6dof)">
+                  <xacro:so101_yaw/>
+                </xacro:if>
               </body>
             </body>
           </body>
@@ -373,7 +418,13 @@
       <exclude body1="shoulder_link" body2="upper_arm_link"/>
       <exclude body1="upper_arm_link" body2="lower_arm_link"/>
       <exclude body1="lower_arm_link" body2="wrist_link"/>
-      <exclude body1="wrist_link" body2="gripper_link"/>
+      <xacro:unless value="$(arg 6dof)">
+        <exclude body1="wrist_link" body2="gripper_link"/>
+      </xacro:unless>
+      <xacro:if value="$(arg 6dof)">
+        <exclude body1="wrist_link" body2="wrist_yaw_link"/>
+        <exclude body1="wrist_yaw_link" body2="gripper_link"/>
+      </xacro:if>
       <exclude body1="gripper_link" body2="moving_jaw_link"/>
       <xacro:if value="${'$(arg wrist_camera_mjcf)' == 'true'}">
         <exclude body1="gripper_link" body2="wrist_camera_mount_link"/>

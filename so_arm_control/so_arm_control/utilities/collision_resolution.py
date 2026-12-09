@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Self-collision resolution: clamp a requested joint target until it's collision-free.
+"""
+Self-collision resolution: clamp a requested joint target until it's collision-free.
 
 Pure algorithm around a SelfCollisionChecker - no ROS dependency beyond an optional logger,
 so it's directly unit-testable. Used by joint_trajectory_bridge_node, the safety-critical path
@@ -8,8 +9,8 @@ that gates every commanded target before it reaches the real controller.
 
 import math
 
-class _NullLogger:
 
+class _NullLogger:
     def warning(self, *args, **kwargs) -> None:
         pass
 
@@ -46,7 +47,8 @@ class CollisionResolver:
             frac = i / samples
             sample = {
                 name: current[name] + frac * (joint_values[name] - current[name])
-                for name in joint_values if name in current
+                for name in joint_values
+                if name in current
             }
             colliding = self._collision_checker.check(sample, pairs)
             if colliding:
@@ -79,6 +81,8 @@ class CollisionResolver:
         self, joint_values: dict, requested: dict, needed: set, pairs: list, safe_values: dict
     ) -> None:
         """
+        Scan a joint group toward the requested pose until the last collision-free step.
+
         Fall back to a joint-group scan for collisions that need multiple joints to move together.
 
         Scans every joint in `needed` along one shared fraction from safe_values to requested,
@@ -128,7 +132,8 @@ class CollisionResolver:
             if unknown:
                 self._logger.warning(
                     f'Self-collision {colliding} involves {unknown} with unknown current '
-                    'position - rejecting target.', throttle_duration_sec=1.0,
+                    'position - rejecting target.',
+                    throttle_duration_sec=1.0,
                 )
                 return False
             uncommandable = needed - self._commandable_joints

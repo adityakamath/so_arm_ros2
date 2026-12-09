@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Run shared MoveIt planning and execution checks for the SO100.
+
 test_moveit_launch.py for the SO100: control (mock STS hardware) and move_group next to each
 other, `model:=so100`. The SO100 has different joint limits, collision geometry, SRDF and named
 states from the SO101, and no wrist camera.
@@ -11,7 +13,8 @@ states from the SO101, and no wrist camera.
   pair or MoveIt refuses the start state.
 
 The execution-path checks that do not depend on the arm (stalled, cancelled, e-stopped and
-unavailable-controller executions) run once, in test_moveit_launch.py. Skipped without MoveIt installed.
+unavailable-controller executions) run once, in test_moveit_launch.py. Skipped without MoveIt
+installed.
 """
 
 import signal
@@ -19,12 +22,17 @@ import unittest
 
 from _moveit_cases import MOVEIT_MODE, MoveItBasics
 from _moveit_support import (
-    description, known_moveit_shutdown_issue, mock_planning_samples, planning_with_obstacle,
-    planning_only_and_rejected_goals, reachable_ik_round_trip, require_moveit,
+    description,
+    known_moveit_shutdown_issue,
+    mock_planning_samples,
+    planning_only_and_rejected_goals,
+    planning_with_obstacle,
+    reachable_ik_round_trip,
+    require_moveit,
 )
+from launch_test_support import controller_states
 import launch_testing
 import pytest
-from so_arm_control.so_arm_utils.launch_test_support import controller_states
 
 require_moveit()
 
@@ -60,10 +68,10 @@ class TestMoveItStackSo100(MoveItBasics, unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestMoveGroupShutdown(unittest.TestCase):
-
     def test_move_group_exits_cleanly(self, proc_info, proc_output):
-        processes = [p for p in proc_info.processes()
-                     if p.process_details['name'].startswith('move_group-')]
+        processes = [
+            p for p in proc_info.processes() if p.process_details['name'].startswith('move_group-')
+        ]
         self.assertEqual(len(processes), 1)
         code = proc_info[processes[0]].returncode
         output = b''.join(e.text for e in proc_output[processes[0]]).decode(errors='replace')

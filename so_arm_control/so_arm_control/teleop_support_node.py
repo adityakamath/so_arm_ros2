@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Combined process for so_arm_control's non-real-time teleop support nodes: bool_toggle_node,
+"""
+Run the toggle, joint-state switch and target visualizer in one process.
+
+Combined process for so_arm_control's non-real-time teleop support nodes: bool_toggle_node,
 joint_state_switch_node, target_visualizer_node. None of these touch the actuation path or
 need an isolated numpy ABI (unlike teleop_ik_node/joint_trajectory_bridge_node/
 opencv_camera_node, which stay their own processes for exactly that reason) - sharing one
@@ -11,8 +14,8 @@ import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from so_arm_control.bool_toggle_node import BoolToggleNode
 from so_arm_control.joint_state_switch_node import JointStateSwitchNode
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
 from so_arm_control.target_visualizer_node import TargetVisualizerNode
+from so_arm_control.utilities.ros import spin_and_shutdown
 
 
 def main(args=None):

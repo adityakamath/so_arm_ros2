@@ -1,61 +1,80 @@
-"""Static checks of the SRDF MoveIt loads - the SRDF generated from the URDF, this package's extras
+"""
+Validate generated SRDF names, states, joint limits and collision exclusions.
+
+Static checks of the SRDF MoveIt loads - the SRDF generated from the URDF, this package's extras
 and the launch file's adjacent-pair entries, merged exactly as move_group.launch.py does - for
 every model, and for the SO101 with and without the wrist camera. No MoveIt or ROS graph needed.
 
 They catch what would otherwise only show up as MoveIt refusing to plan: a name the URDF doesn't
 have, a named state outside the joint limits, or a link pair still enabled that touches in a pose
 the arm starts from or is sent to (FCL contact in the start state is a planning failure).
-Run on its own (python-fcl and pinocchio can't share a process)."""
+Run on its own (python-fcl and pinocchio can't share a process).
+"""
 
 import importlib.util
 import itertools
 import pathlib
 import re
-import shutil
-import subprocess
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from ament_index_python.packages import get_package_share_directory
+from launch import LaunchContext
+from launch.actions import DeclareLaunchArgument
 import numpy as np
 import pytest
 
 fcl = pytest.importorskip('fcl')
 
-from so_arm_control.so_arm_utils.robot_description import urdf_xacro_cmd  # noqa: E402
-from so_arm_control.so_arm_utils.self_collision_checker import SelfCollisionChecker  # noqa: E402
-
-from _moveit_support import JOINT_GOAL  # noqa: E402
+from _moveit_support import JOINT_GOAL  # noqa: E402, I100 - requires the FCL guard above
+from so_arm_control.utilities.self_collision_checker import SelfCollisionChecker  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
-    'move_group_launch',
-    pathlib.Path(__file__).parents[1] / 'launch' / 'move_group.launch.py')
+    'move_group_launch', pathlib.Path(__file__).parents[1] / 'launch' / 'move_group.launch.py'
+)
 launch = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(launch)
 
-CASES = [('so101', 'true'), ('so101', 'false'), ('so100', 'true')]
+CASES = [
+    ('so101', 'true', 'false'),
+    ('so101', 'false', 'false'),
+    ('so100', 'true', 'false'),
+    ('so101', 'true', 'true'),
+    ('so101', 'false', 'true'),
+]
 
 
 class Case:
     """One model's URDF and the SRDF MoveIt would be given for it."""
 
-    def __init__(self, model, camera):
+    def __init__(self, model, camera, six_dof='false'):
         self.model = model
-        desc = get_package_share_directory('so_arm_description')
-        ctrl = get_package_share_directory('so_arm_control')
-        moveit = get_package_share_directory('so_arm_moveit')
-        cmd = urdf_xacro_cmd(shutil.which('xacro'), desc, ctrl, model,
-                             hardware_type='mock_components', wrist_camera_urdf=camera)
-        self.urdf = subprocess.run(cmd.split(), capture_output=True, text=True, check=True).stdout
-        with open(f'{moveit}/config/{model}_srdf_extras.xml') as g:
-            self.srdf = launch.drop_unknown_links(
-                launch.merge_srdf(launch.collision_srdf(self.urdf, model),
-                                  g.read() + launch.adjacent_pairs(self.urdf)),
-                self.urdf)
+        self.six_dof = six_dof == 'true'
+        context = LaunchContext()
+        for action in launch.generate_launch_description().entities:
+            if isinstance(action, DeclareLaunchArgument):
+                action.execute(context)
+        context.launch_configurations.update(
+            {'model': model, '6dof': six_dof, 'wrist_camera_urdf': camera}
+        )
+        nodes = []
+        real_node = launch.Node
+
+        def capture(*args, **kwargs):
+            nodes.append(kwargs)
+            return real_node(*args, **kwargs)
+
+        with patch.object(launch, 'Node', capture):
+            launch.launch_setup(context)  # construct only; never start MoveIt or hardware
+        planner = next(node for node in nodes if node['package'] == 'moveit_ros_move_group')
+        self.urdf = planner['parameters'][0]['robot_description']
+        self.srdf = planner['parameters'][1]['robot_description_semantic']
         self.urdf_root, self.srdf_root = ET.fromstring(self.urdf), ET.fromstring(self.srdf)
         self.links = {x.get('name') for x in self.urdf_root.findall('link')}
         self.joints = {x.get('name'): x for x in self.urdf_root.findall('joint')}
-        self.disabled = {frozenset(m) for m in re.findall(
-            r'<disable_collisions link1="([^"]+)" link2="([^"]+)"', self.srdf)}
+        self.disabled = {
+            frozenset(m)
+            for m in re.findall(r'<disable_collisions link1="([^"]+)" link2="([^"]+)"', self.srdf)
+        }
         self.checker = SelfCollisionChecker(self.urdf)
         self.states = {
             s.get('name'): {j.get('name'): float(j.get('value')) for j in s.findall('joint')}
@@ -76,11 +95,18 @@ class Case:
         for link, obj in objects.items():
             obj.setTransform(fcl.Transform(*transforms[link]))
         links = list(objects)
+        # fmt: off
         return min(
-            (fcl.distance(objects[a], objects[b], fcl.DistanceRequest(), fcl.DistanceResult()),
-             a, b)
-            for i, a in enumerate(links) for b in links[i + 1:]
-            if frozenset((a, b)) not in self.disabled)
+            (
+                fcl.distance(objects[a], objects[b], fcl.DistanceRequest(), fcl.DistanceResult()),
+                a,
+                b,
+            )
+            for i, a in enumerate(links)
+            for b in links[i + 1:]
+            if frozenset((a, b)) not in self.disabled
+        )
+        # fmt: on
 
     def raw_contact(self, pose, pair):
         """Contact/depth without the checker's pair filtering or penetration tolerance."""
@@ -89,21 +115,29 @@ class Case:
         for link in pair:
             objects[link].setTransform(fcl.Transform(*transforms[link]))
         result = fcl.CollisionResult()
-        fcl.collide(*(objects[link] for link in pair),
-                    fcl.CollisionRequest(enable_contact=True, num_max_contacts=100), result)
-        return result.is_collision, max((c.penetration_depth for c in result.contacts), default=0.0)
+        fcl.collide(
+            *(objects[link] for link in pair),
+            fcl.CollisionRequest(enable_contact=True, num_max_contacts=100),
+            result,
+        )
+        return result.is_collision, max(
+            (c.penetration_depth for c in result.contacts), default=0.0
+        )
 
 
 _cases = {}
 
 
-def _case(model, camera):
-    if (model, camera) not in _cases:
-        _cases[(model, camera)] = Case(model, camera)
-    return _cases[(model, camera)]
+def _case(model, camera, six_dof='false'):
+    key = (model, camera, six_dof)
+    if key not in _cases:
+        _cases[key] = Case(*key)
+    return _cases[key]
 
 
-@pytest.fixture(scope='module', params=CASES, ids=[f'{m}-camera_{c}' for m, c in CASES])
+@pytest.fixture(
+    scope='module', params=CASES, ids=[f'{m}-camera_{c}-6dof_{s}' for m, c, s in CASES]
+)
 def case(request):
     return _case(*request.param)
 
@@ -111,7 +145,9 @@ def case(request):
 SO101_CASES = [c for c in CASES if c[0] == 'so101']
 
 
-@pytest.fixture(scope='module', params=SO101_CASES, ids=[f'{m}-camera_{c}' for m, c in SO101_CASES])
+@pytest.fixture(
+    scope='module', params=SO101_CASES, ids=[f'{m}-camera_{c}-6dof_{s}' for m, c, s in SO101_CASES]
+)
 def so101_case(request):
     return _case(*request.param)
 
@@ -155,19 +191,24 @@ def test_non_adjacent_exclusions_are_only_the_audited_model_exceptions(case):
     if 'wrist_camera_mount_link' in case.links:
         expected = {
             frozenset(('moving_jaw_link', 'wrist_camera_mount_link')),
-            frozenset(('wrist_link', 'wrist_camera_mount_link')),
         }
     else:
         expected = set()
     if case.model == 'so101':
-        expected.add(frozenset(('moving_jaw_link', 'wrist_link')))
+        if not case.six_dof:
+            expected.add(frozenset(('moving_jaw_link', 'wrist_link')))
+            if 'wrist_camera_mount_link' in case.links:
+                expected.add(frozenset(('wrist_link', 'wrist_camera_mount_link')))
+        elif 'wrist_camera_mount_link' in case.links:
+            expected.add(frozenset(('wrist_yaw_link', 'wrist_camera_mount_link')))
     else:
         expected.add(frozenset(('base_link', 'upper_arm_link')))
     assert case.disabled - adjacent == expected
 
 
 def test_adjacent_mesh_overlaps_stay_within_the_existing_joint_tolerance(case):
-    """Sample raw contacts, independently of the allowed-collision matrix.
+    """
+    Sample raw contacts, independently of the allowed-collision matrix.
 
     These mesh seams persist throughout each joint's motion. This is a finite geometry
     regression within the checker's existing 10 mm overlap tolerance, not a physical proof.
@@ -179,19 +220,26 @@ def test_adjacent_mesh_overlaps_stay_within_the_existing_joint_tolerance(case):
             continue
         for angle in np.linspace(*joint['limit'], 81):
             contact, depth = case.raw_contact({name: float(angle)}, pair)
-            assert contact, (pair, angle, 'expected a persistent joint mesh seam')
+            if not (case.six_dof and name in ('wrist_yaw_joint', 'wrist_roll_joint')):
+                assert contact, (pair, angle, 'expected a persistent joint mesh seam')
             assert depth <= case.checker._collision_margin, (pair, angle, depth)
 
 
 def test_servo_proximity_exclusions_have_no_contact_across_relative_joint_samples(so101_case):
     case = so101_case  # the SO100 has no Servo-specific proximity exclusions
-    pairs = [('moving_jaw_link', 'wrist_link')]
+    pairs = [] if case.six_dof else [('moving_jaw_link', 'wrist_link')]
     if 'wrist_camera_mount_link' in case.links:
-        pairs += [('moving_jaw_link', 'wrist_camera_mount_link'),
-                  ('wrist_link', 'wrist_camera_mount_link')]
+        pairs += [('moving_jaw_link', 'wrist_camera_mount_link')]
+        if not case.six_dof:
+            pairs += [('wrist_link', 'wrist_camera_mount_link')]
+        else:
+            pairs += [('wrist_yaw_link', 'wrist_camera_mount_link')]
     for pair in pairs:
-        joints = sorted(n for n in case.checker.joints_between(*pair)
-                        if case.checker._joints[n]['type'] != 'fixed')
+        joints = sorted(
+            n
+            for n in case.checker.joints_between(*pair)
+            if case.checker._joints[n]['type'] != 'fixed'
+        )
         samples = [np.linspace(*case.limits(n), 21) for n in joints]
         for values in itertools.product(*samples):
             pose = dict(zip(joints, values))
@@ -202,20 +250,48 @@ def test_servo_proximity_exclusions_have_no_contact_across_relative_joint_sample
 def test_known_harmful_contacts_remain_enabled_and_collide(case):
     """Positive controls prevent an over-permissive SRDF from passing clearance-only tests."""
     if case.model == 'so101':
-        poses = [(('shoulder_link', 'lower_arm_link'),
-                  {'elbow_flex_joint': case.limits('elbow_flex_joint')[0]})]
+        poses = [
+            (
+                ('shoulder_link', 'lower_arm_link'),
+                {'elbow_flex_joint': case.limits('elbow_flex_joint')[0]},
+            )
+        ]
         if 'wrist_camera_mount_link' in case.links:
-            poses.append((('base_link', 'wrist_camera_mount_link'), {
-                'shoulder_pan_joint': -1.02, 'shoulder_lift_joint': -0.94,
-                'elbow_flex_joint': -0.95, 'wrist_flex_joint': -0.13,
-                'wrist_roll_joint': -1.13, 'gripper_joint': -1.7,
-            }))
+            camera_pose = (
+                {
+                    'shoulder_pan_joint': 1.59737,
+                    'shoulder_lift_joint': -0.94173,
+                    'elbow_flex_joint': -1.56355,
+                    'wrist_flex_joint': 0.03664,
+                    'wrist_yaw_joint': -0.3154,
+                    'wrist_roll_joint': 1.72678,
+                    'gripper_joint': -0.1936,
+                }
+                if case.six_dof
+                else {
+                    'shoulder_pan_joint': -1.02,
+                    'shoulder_lift_joint': -0.94,
+                    'elbow_flex_joint': -0.95,
+                    'wrist_flex_joint': -0.13,
+                    'wrist_roll_joint': -1.13,
+                    'gripper_joint': -1.7,
+                }
+            )
+            poses.append((('base_link', 'wrist_camera_mount_link'), camera_pose))
     else:
-        poses = [(('base_link', 'lower_arm_link'), {
-            'shoulder_pan_joint': -1.37, 'shoulder_lift_joint': 3.43,
-            'elbow_flex_joint': -0.82, 'wrist_flex_joint': -0.71,
-            'wrist_roll_joint': 1.5, 'gripper_joint': 0.13,
-        })]
+        poses = [
+            (
+                ('base_link', 'lower_arm_link'),
+                {
+                    'shoulder_pan_joint': -1.37,
+                    'shoulder_lift_joint': 3.43,
+                    'elbow_flex_joint': -0.82,
+                    'wrist_flex_joint': -0.71,
+                    'wrist_roll_joint': 1.5,
+                    'gripper_joint': 0.13,
+                },
+            )
+        ]
     for pair, pose in poses:
         assert frozenset(pair) not in case.disabled, (pair, 'harmful collision is disabled')
         for name, value in pose.items():
@@ -232,8 +308,12 @@ def test_only_so101_has_a_rest_state_and_it_is_defined_once():
 
 
 def test_so100_start_pose_overlap_is_disabled():
-    """The SO100's base_link and upper_arm_link overlap at all zeros; if the SRDF ever enables
-    that pair again, MoveIt refuses every plan from the start pose."""
+    """
+    Keep the SO100 base and upper-arm zero-pose overlap excluded from planning checks.
+
+    The SO100's base_link and upper_arm_link overlap at all zeros; if the SRDF ever enables
+    that pair again, MoveIt refuses every plan from the start pose.
+    """
     so100 = Case('so100', 'true')
     assert frozenset(('base_link', 'upper_arm_link')) in so100.disabled
     # Unlike the joint seams, this is a localized model overlap near shoulder_lift=0.
@@ -243,7 +323,8 @@ def test_so100_start_pose_overlap_is_disabled():
         for lift in np.linspace(*so100.limits('shoulder_lift_joint'), 201):
             contact, depth = so100.raw_contact(
                 {'shoulder_pan_joint': pan, 'shoulder_lift_joint': lift},
-                ('base_link', 'upper_arm_link'))
+                ('base_link', 'upper_arm_link'),
+            )
             if contact:
                 contacts += 1
                 assert abs(lift) < 0.02 and depth < 0.003, (pan, lift, depth)

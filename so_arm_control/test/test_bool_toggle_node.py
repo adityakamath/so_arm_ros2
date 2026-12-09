@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Test boolean toggles and emergency-stop service-event correlation.
+
 Node-level tests for bool_toggle_node.BoolToggle, plus pure-logic tests for its
 correlate_service_event helper (TestCorrelateServiceEvent, no ROS node needed).
 
@@ -18,13 +20,12 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from service_msgs.msg import ServiceEventInfo
 from so_arm_control.bool_toggle_node import BoolToggle, correlate_service_event
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS, STATE_SERVICE_QOS
+from so_arm_control.utilities.ros import LATCHED_BOOL_QOS, STATE_SERVICE_QOS
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, SetBool_Event, Trigger
 
 
 class TestBoolToggleInitialState:
-
     def test_initial_state_false(self):
         node = rclpy.create_node('test_bool_toggle_initial_false')
         try:
@@ -68,7 +69,9 @@ def _wait(future, timeout):
 
 def _call_trigger(client_node, service_name, timeout=5.0):
     client = client_node.create_client(
-        Trigger, service_name, callback_group=ReentrantCallbackGroup(),
+        Trigger,
+        service_name,
+        callback_group=ReentrantCallbackGroup(),
     )
     assert client.wait_for_service(timeout_sec=timeout), f'{service_name} never became ready'
     future = client.call_async(Trigger.Request())
@@ -76,7 +79,6 @@ def _call_trigger(client_node, service_name, timeout=5.0):
 
 
 class TestBoolToggleTriggerWithLiveTarget:
-
     def test_trigger_flips_and_calls_target(self, spinning_graph):
         owner, client_node = spinning_graph
         received = []
@@ -124,7 +126,9 @@ class TestBoolToggleExternalSync:
 
         srv = target_node.create_service(SetBool, '/externally_called', _on_target_call)
         srv.configure_introspection(
-            target_node.get_clock(), STATE_SERVICE_QOS, ServiceIntrospectionState.CONTENTS,
+            target_node.get_clock(),
+            STATE_SERVICE_QOS,
+            ServiceIntrospectionState.CONTENTS,
         )
         executor = MultiThreadedExecutor(num_threads=2)
         executor.add_node(target_node)
@@ -132,7 +136,11 @@ class TestBoolToggleExternalSync:
         thread.start()
         try:
             toggle = BoolToggle(
-                owner, 'test', '/trigger_unused', '/externally_called', initial_state=False,
+                owner,
+                'test',
+                '/trigger_unused',
+                '/externally_called',
+                initial_state=False,
             )
             # A different client calls the target directly - not through this toggle's Trigger.
             outsider = client_node.create_client(SetBool, '/externally_called')
@@ -158,7 +166,11 @@ class TestBoolToggleStatusTopic:
     def test_active_state_syncs_from_status_topic(self, spinning_graph):
         owner, client_node = spinning_graph
         toggle = BoolToggle(
-            owner, 'test', '/trigger_st', '/target_st', initial_state=False,
+            owner,
+            'test',
+            '/trigger_st',
+            '/target_st',
+            initial_state=False,
             status_topic='/target_st_active',
         )
         pub = client_node.create_publisher(Bool, '/target_st_active', LATCHED_BOOL_QOS)
@@ -184,7 +196,9 @@ class TestBoolTogglePublishStatusTopic:
 
         srv = target_node.create_service(SetBool, '/hw_target', _on_target_call)
         srv.configure_introspection(
-            target_node.get_clock(), STATE_SERVICE_QOS, ServiceIntrospectionState.CONTENTS,
+            target_node.get_clock(),
+            STATE_SERVICE_QOS,
+            ServiceIntrospectionState.CONTENTS,
         )
         executor = MultiThreadedExecutor(num_threads=2)
         executor.add_node(target_node)
@@ -193,11 +207,17 @@ class TestBoolTogglePublishStatusTopic:
         received = []
         try:
             BoolToggle(
-                owner, 'test', '/trigger_pub', '/hw_target', initial_state=False,
+                owner,
+                'test',
+                '/trigger_pub',
+                '/hw_target',
+                initial_state=False,
                 publish_status_topic='/hw_target_active',
             )
             client_node.create_subscription(
-                Bool, '/hw_target_active', lambda msg: received.append(msg.data),
+                Bool,
+                '/hw_target_active',
+                lambda msg: received.append(msg.data),
                 LATCHED_BOOL_QOS,
             )
             outsider = client_node.create_client(SetBool, '/hw_target')
@@ -234,32 +254,52 @@ def _event(event_type, *, client_gid=b'\x01' * 16, seq=1, data=None, success=Non
 
 
 class TestCorrelateServiceEvent:
-    """Pure-logic tests for bool_toggle_node.correlate_service_event - the SetBool service-event
-    correlation used by emergency_stop's toggle, its only caller (see the module docstring)."""
+    """
+    Test SetBool service-event correlation without ROS nodes.
+
+    Pure-logic tests for bool_toggle_node.correlate_service_event - the SetBool service-event
+    correlation used by emergency_stop's toggle, its only caller (see the module docstring).
+    """
 
     def test_full_cycle_resolves_to_request_value(self):
         pending = {}
-        assert correlate_service_event(
-            _event(ServiceEventInfo.REQUEST_RECEIVED, data=True), pending,
-        ) is None
-        assert correlate_service_event(
-            _event(ServiceEventInfo.RESPONSE_SENT, success=True), pending,
-        ) is True
+        assert (
+            correlate_service_event(
+                _event(ServiceEventInfo.REQUEST_RECEIVED, data=True),
+                pending,
+            )
+            is None
+        )
+        assert (
+            correlate_service_event(
+                _event(ServiceEventInfo.RESPONSE_SENT, success=True),
+                pending,
+            )
+            is True
+        )
 
     def test_failed_response_resolves_to_none(self):
         pending = {}
         correlate_service_event(_event(ServiceEventInfo.REQUEST_RECEIVED, data=True), pending)
-        assert correlate_service_event(
-            _event(ServiceEventInfo.RESPONSE_SENT, success=False), pending,
-        ) is None
+        assert (
+            correlate_service_event(
+                _event(ServiceEventInfo.RESPONSE_SENT, success=False),
+                pending,
+            )
+            is None
+        )
 
     def test_response_without_matching_request_is_ignored(self):
-        assert correlate_service_event(
-            _event(ServiceEventInfo.RESPONSE_SENT, success=True), {},
-        ) is None
+        assert (
+            correlate_service_event(
+                _event(ServiceEventInfo.RESPONSE_SENT, success=True),
+                {},
+            )
+            is None
+        )
 
     def test_distinct_callers_do_not_collide(self):
-        """Two concurrent (client_gid, seq) pairs in the same pending dict resolve independently."""
+        """Check that simultaneous callers with distinct IDs resolve independently."""
         pending = {}
         correlate_service_event(
             _event(ServiceEventInfo.REQUEST_RECEIVED, client_gid=b'\x01' * 16, seq=1, data=True),
@@ -283,6 +323,7 @@ class TestCorrelateServiceEvent:
         pending = {}
         for seq in range(20):
             correlate_service_event(
-                _event(ServiceEventInfo.REQUEST_RECEIVED, seq=seq, data=True), pending,
+                _event(ServiceEventInfo.REQUEST_RECEIVED, seq=seq, data=True),
+                pending,
             )
         assert len(pending) <= 16

@@ -2,8 +2,7 @@
 """Unit tests for CollisionResolver - pure algorithm, no ROS node needed."""
 
 import pytest
-
-from so_arm_control.so_arm_utils.collision_resolution import CollisionResolver
+from so_arm_control.utilities.collision_resolution import CollisionResolver
 
 
 class _FakeCollisionChecker:
@@ -24,7 +23,6 @@ def _make_resolver(collision_checker, commandable_joints=('j1',)):
 
 
 class TestCheckPath:
-
     def test_catches_collision_strictly_between_safe_endpoints(self):
         """Endpoints j1=0.0/1.0 are individually safe; a pocket sits strictly between them."""
         checker = _FakeCollisionChecker(collide_when=lambda v: 0.4 < v.get('j1', 0) < 0.6)
@@ -39,7 +37,6 @@ class TestCheckPath:
 
 
 class TestResolve:
-
     def test_per_joint_clamp_resolves_when_sufficient(self):
         checker = _FakeCollisionChecker(
             collide_when=lambda v: v.get('j1', 0) > 0.5,
@@ -90,8 +87,11 @@ class TestScanToBoundaryGroup:
         resolver = _make_resolver(checker, commandable_joints=('j1', 'j2'))
         joint_values = {'j1': 1.0, 'j2': 1.0}
         resolver._scan_to_boundary_group(
-            joint_values, requested={'j1': 1.0, 'j2': 1.0}, needed={'j1', 'j2'},
-            pairs=[('linkA', 'linkB')], safe_values={'j1': 0.0, 'j2': 0.0},
+            joint_values,
+            requested={'j1': 1.0, 'j2': 1.0},
+            needed={'j1', 'j2'},
+            pairs=[('linkA', 'linkB')],
+            safe_values={'j1': 0.0, 'j2': 0.0},
         )
         assert joint_values['j1'] == pytest.approx(0.5)
         assert joint_values['j2'] == pytest.approx(0.5)

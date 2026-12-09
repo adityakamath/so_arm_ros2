@@ -15,9 +15,7 @@ import subprocess
 
 from ament_index_python.packages import get_package_share_directory
 import pytest
-
-from so_arm_control.so_arm_utils.robot_paths import urdf_xacro_path
-from so_arm_control.so_arm_utils.self_collision_checker import SelfCollisionChecker
+from so_arm_control.utilities.self_collision_checker import SelfCollisionChecker
 
 
 def _pair_in(pairs, a, b):
@@ -30,7 +28,6 @@ def checker(so101_robot_description):
 
 
 class TestConstruction:
-
     def test_checked_pairs_populated(self, checker):
         assert len(checker.checked_pairs) > 0
 
@@ -39,7 +36,7 @@ class TestConstruction:
             assert (a, b) in checker.joints_between_cache
 
     def test_fixed_adjacent_pair_excluded(self, checker):
-        """A fixed-joint rigid assembly (gripper_link/wrist_camera_mount_link) is never checked."""
+        """Exclude fixed-joint rigid assemblies from collision checks."""
         assert not _pair_in(checker.checked_pairs, 'gripper_link', 'wrist_camera_mount_link')
 
     def test_non_adjacent_pair_included(self, checker):
@@ -50,15 +47,24 @@ class TestConstruction:
 @pytest.fixture(scope='module')
 def so100_checker():
     urdf = subprocess.run(
-        ['xacro', urdf_xacro_path(get_package_share_directory('so_arm_description'), 'so100')],
-        capture_output=True, text=True, check=True,
+        [
+            'xacro',
+            get_package_share_directory('so_arm_description') + '/urdf/so100/so100.urdf.xacro',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     return SelfCollisionChecker(urdf)
 
 
 class TestSo100:
-    """The SO100 has its own geometry, joint limits and gripper range; everything above ran on
-    the SO101 only."""
+    """
+    Check collision geometry and joint limits specific to the SO100.
+
+    The SO100 has its own geometry, joint limits and gripper range; everything above ran on the
+    SO101 only.
+    """
 
     def test_checked_pairs_populated(self, so100_checker):
         assert len(so100_checker.checked_pairs) > 0
@@ -66,8 +72,12 @@ class TestSo100:
             assert (a, b) in so100_checker.joints_between_cache
 
     def test_pair_overlapping_at_the_start_pose_is_not_checked(self, so100_checker):
-        """base_link and upper_arm_link already overlap with every joint at zero (a valid touch,
-        not a collision), so they must not be tracked."""
+        """
+        Exclude the SO100 base and upper-arm overlap present at the zero pose.
+
+        base_link and upper_arm_link already overlap with every joint at zero (a valid touch,
+        not a collision), so they must not be tracked.
+        """
         assert not _pair_in(so100_checker.checked_pairs, 'base_link', 'upper_arm_link')
 
     def test_non_adjacent_pair_included(self, so100_checker):
@@ -78,26 +88,56 @@ class TestSo100:
 
     # Found by sweeping random joint values within the SO100's limits: the only contact is the
     # named pair.
-    @pytest.mark.parametrize('pair, joints', [
-        (('gripper_link', 'shoulder_link'), {
-            'shoulder_pan_joint': 0.24, 'shoulder_lift_joint': 2.17, 'elbow_flex_joint': -0.19,
-            'wrist_flex_joint': -0.62, 'wrist_roll_joint': -0.43, 'gripper_joint': 1.38}),
-        (('base_link', 'lower_arm_link'), {
-            'shoulder_pan_joint': -1.37, 'shoulder_lift_joint': 3.43, 'elbow_flex_joint': -0.82,
-            'wrist_flex_joint': -0.71, 'wrist_roll_joint': 1.5, 'gripper_joint': 0.13}),
-        (('moving_jaw_link', 'upper_arm_link'), {
-            'shoulder_pan_joint': -1.44, 'shoulder_lift_joint': 0.44, 'elbow_flex_joint': -0.8,
-            'wrist_flex_joint': 1.2, 'wrist_roll_joint': -2.8, 'gripper_joint': 1.58}),
-    ])
+    @pytest.mark.parametrize(
+        'pair, joints',
+        [
+            (
+                ('gripper_link', 'shoulder_link'),
+                {
+                    'shoulder_pan_joint': 0.24,
+                    'shoulder_lift_joint': 2.17,
+                    'elbow_flex_joint': -0.19,
+                    'wrist_flex_joint': -0.62,
+                    'wrist_roll_joint': -0.43,
+                    'gripper_joint': 1.38,
+                },
+            ),
+            (
+                ('base_link', 'lower_arm_link'),
+                {
+                    'shoulder_pan_joint': -1.37,
+                    'shoulder_lift_joint': 3.43,
+                    'elbow_flex_joint': -0.82,
+                    'wrist_flex_joint': -0.71,
+                    'wrist_roll_joint': 1.5,
+                    'gripper_joint': 0.13,
+                },
+            ),
+            (
+                ('moving_jaw_link', 'upper_arm_link'),
+                {
+                    'shoulder_pan_joint': -1.44,
+                    'shoulder_lift_joint': 0.44,
+                    'elbow_flex_joint': -0.8,
+                    'wrist_flex_joint': 1.2,
+                    'wrist_roll_joint': -2.8,
+                    'gripper_joint': 1.58,
+                },
+            ),
+        ],
+    )
     def test_real_collision_is_detected(self, so100_checker, pair, joints):
         collisions = so100_checker.check(joints)
         assert len(collisions) == 1 and _pair_in(collisions, *pair), collisions
 
 
 class TestMeshScale:
-    """The camera mount STL is in millimetres and the URDF scales it by 0.001. The checker used
-    to ignore <mesh scale>, which modelled the mount ~1000x too large and nowhere near the arm,
-    so it never collided with anything."""
+    """
+    The camera mount STL is in millimetres and the URDF scales it by 0.001.
+
+    The checker used to ignore <mesh scale>, which modelled the mount ~1000x too large and
+    nowhere near the arm, so it never collided with anything.
+    """
 
     def test_mount_is_modelled_at_its_real_size(self, checker):
         radius = checker._link_bounds['wrist_camera_mount_link'][1]
@@ -105,36 +145,66 @@ class TestMeshScale:
 
     # Configurations found by sweeping random joint values within limits: the only contact is
     # the camera mount touching the named link. The old checker reported none of these.
-    @pytest.mark.parametrize('other, joints', [
-        ('base_link', {
-            'shoulder_pan_joint': -1.02, 'shoulder_lift_joint': -0.94, 'elbow_flex_joint': -0.95,
-            'wrist_flex_joint': -0.13, 'wrist_roll_joint': -1.13, 'gripper_joint': -1.7}),
-        ('shoulder_link', {
-            'shoulder_pan_joint': 0.89, 'shoulder_lift_joint': 0.29, 'elbow_flex_joint': -1.22,
-            'wrist_flex_joint': -0.87, 'wrist_roll_joint': -0.92, 'gripper_joint': 0.1}),
-        ('upper_arm_link', {
-            'shoulder_pan_joint': -0.36, 'shoulder_lift_joint': 1.29, 'elbow_flex_joint': -0.88,
-            'wrist_flex_joint': -1.31, 'wrist_roll_joint': -1.67, 'gripper_joint': -0.57}),
-    ])
+    @pytest.mark.parametrize(
+        'other, joints',
+        [
+            (
+                'base_link',
+                {
+                    'shoulder_pan_joint': -1.02,
+                    'shoulder_lift_joint': -0.94,
+                    'elbow_flex_joint': -0.95,
+                    'wrist_flex_joint': -0.13,
+                    'wrist_roll_joint': -1.13,
+                    'gripper_joint': -1.7,
+                },
+            ),
+            (
+                'shoulder_link',
+                {
+                    'shoulder_pan_joint': 0.89,
+                    'shoulder_lift_joint': 0.29,
+                    'elbow_flex_joint': -1.22,
+                    'wrist_flex_joint': -0.87,
+                    'wrist_roll_joint': -0.92,
+                    'gripper_joint': 0.1,
+                },
+            ),
+            (
+                'upper_arm_link',
+                {
+                    'shoulder_pan_joint': -0.36,
+                    'shoulder_lift_joint': 1.29,
+                    'elbow_flex_joint': -0.88,
+                    'wrist_flex_joint': -1.31,
+                    'wrist_roll_joint': -1.67,
+                    'gripper_joint': -0.57,
+                },
+            ),
+        ],
+    )
     def test_mount_collision_is_detected(self, checker, other, joints):
         collisions = checker.check(joints)
         assert len(collisions) == 1 and _pair_in(
-            collisions, other, 'wrist_camera_mount_link'), collisions
+            collisions, other, 'wrist_camera_mount_link'
+        ), collisions
 
     def test_mount_clear_at_zero_pose(self, checker):
         assert checker.check({}) == []
 
 
 class TestJointsBetween:
-
     def test_two_joint_separation(self, checker):
         assert checker.joints_between('base_link', 'upper_arm_link') == {
-            'shoulder_pan_joint', 'shoulder_lift_joint',
+            'shoulder_pan_joint',
+            'shoulder_lift_joint',
         }
 
     def test_longer_chain_separation(self, checker):
         assert checker.joints_between('lower_arm_link', 'moving_jaw_link') == {
-            'wrist_flex_joint', 'wrist_roll_joint', 'gripper_joint',
+            'wrist_flex_joint',
+            'wrist_roll_joint',
+            'gripper_joint',
         }
 
     def test_same_link_is_empty(self, checker):
@@ -142,13 +212,12 @@ class TestJointsBetween:
 
 
 class TestCheck:
-
     def test_rest_pose_is_collision_free(self, checker):
         """The real robot must not start out self-colliding at its own zero pose."""
         assert checker.check({}) == []
 
     def test_elbow_flex_lower_limit_collides(self, checker):
-        """Shoulder_link intersects lower_arm_link when elbow_flex_joint hits its lower limit."""
+        """Check shoulder and lower-arm contact at the elbow's lower limit."""
         colliding = checker.check({'elbow_flex_joint': -1.69})
         assert _pair_in(colliding, 'shoulder_link', 'lower_arm_link')
 
@@ -159,7 +228,8 @@ class TestCheck:
     def test_restricting_to_pairs_narrows_result(self, checker):
         """An explicit `pairs` list narrows evaluation, even if other pairs would collide."""
         colliding = checker.check(
-            {'elbow_flex_joint': -1.69}, pairs=[('base_link', 'upper_arm_link')],
+            {'elbow_flex_joint': -1.69},
+            pairs=[('base_link', 'upper_arm_link')],
         )
         assert all(_pair_in([p], 'base_link', 'upper_arm_link') for p in colliding)
 

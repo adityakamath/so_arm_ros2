@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
+Test MoveIt planning and execution against the SO101 mock control stack.
+
 launch_testing integration test for so_arm_moveit's move_group.launch.py next to a running
-control stack (mock STS hardware, so101 with the wrist camera; test_moveit_variants_launch.py covers it without):
+control stack (mock STS hardware, so101 with the wrist camera; test_moveit_variants_launch.py
+covers it without):
 
 - the launch file switches the control stack into `moveit` controller mode by itself
 - a joint-space goal is planned by OMPL and executed through arm_trajectory_controller
@@ -15,12 +18,20 @@ import unittest
 
 from _moveit_cases import MOVEIT_MODE, MoveItBasics
 from _moveit_support import (
-    benchmark_planning, description, interrupted_execution, mock_planning_samples,
-    planning_with_obstacle, planning_only_and_rejected_goals, pose_goal_is_planned_and_executed, require_moveit, stalled_execution,
-    reachable_ik_round_trip, unavailable_execution_controller,
+    benchmark_planning,
+    description,
+    interrupted_execution,
+    mock_planning_samples,
+    planning_only_and_rejected_goals,
+    planning_with_obstacle,
+    pose_goal_is_planned_and_executed,
+    reachable_ik_round_trip,
+    require_moveit,
+    stalled_execution,
+    unavailable_execution_controller,
 )
+from launch_test_support import controller_states
 import pytest
-from so_arm_control.so_arm_utils.launch_test_support import controller_states
 
 require_moveit()
 
@@ -69,8 +80,11 @@ class TestMoveItStack(MoveItBasics, unittest.TestCase):
 
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)
         for delta in (0.4, 0.12):
-            self.assertEqual(stalled_execution(self._node, delta=delta),
-                             MoveItErrorCodes.CONTROL_FAILED, f'stalled move of {delta} rad')
+            self.assertEqual(
+                stalled_execution(self._node, delta=delta),
+                MoveItErrorCodes.CONTROL_FAILED,
+                f'stalled move of {delta} rad',
+            )
 
     def test_cancel_during_execution_stops_the_arm(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)

@@ -1,8 +1,9 @@
 """Gymnasium envs: single-arm SoArmEnv and vectorized SoArmVecEnv (N independent instances)."""
+
 import time
 
 import numpy as np
-
+import pytest
 from so_arm_mujoco.mujoco_env import SoArmEnv, SoArmVecEnv
 
 
@@ -56,3 +57,28 @@ def test_vecenv_100_instances_step_within_budget():
     elapsed = time.time() - start
 
     assert elapsed < 5.0
+
+
+@pytest.mark.parametrize('six_dof', [False, True])
+def test_variant_spaces_and_invalid_actions_are_atomic(six_dof):
+    env = SoArmEnv(six_dof=six_dof)
+    vec = SoArmVecEnv(2, six_dof=six_dof)
+    count = 7 if six_dof else 6
+    assert env.action_space.shape == vec.action_space.shape == (count,)
+    assert env.reset()[0].shape == (2 * count + 7,)
+    assert vec.reset()[0].shape == (2, 2 * count + 7)
+    for action in [np.zeros(count - 1), np.full(count, np.nan)]:
+        with pytest.raises(ValueError, match='finite action'):
+            env.step(action)
+        assert env.sim.data.time == 0
+    for actions in [np.zeros((1, count)), np.zeros((3, count)), np.full((2, count), np.inf)]:
+        with pytest.raises(ValueError, match='finite actions'):
+            vec.step(actions)
+        assert all(sim.data.time == 0 for sim in vec.sims)
+    assert env.step(np.zeros(count))[0].shape == env.observation_space.shape
+    assert vec.step(np.zeros((2, count)))[0].shape == (2, 2 * count + 7)
+
+
+def test_vector_environment_requires_positive_count():
+    with pytest.raises(ValueError, match='positive'):
+        SoArmVecEnv(0)

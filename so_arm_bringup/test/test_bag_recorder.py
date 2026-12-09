@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Unit tests for BagRecorder - no ROS node needed, but exercises the real rosbag2_py mcap
-round trip (tmp_path keeps it isolated) since that's the whole point of this class."""
+"""
+Test BagRecorder with isolated MCAP round trips.
+
+Unit tests for BagRecorder - no ROS node needed, but exercises the real rosbag2_py mcap
+round trip (tmp_path keeps it isolated) since that's the whole point of this class.
+"""
 
 import os
 
-from so_arm_bringup.so_arm_utils.bag_recorder import BagRecorder
+from so_arm_bringup.record_replay_node import BagRecorder
 
 _TOPICS = [
     (0, '/joint_states', 'sensor_msgs/msg/JointState'),
@@ -15,7 +19,6 @@ _TOPICS = [
 
 
 class TestStartStop:
-
     def test_start_creates_a_bag_directory(self, tmp_path):
         recorder = BagRecorder(str(tmp_path), _TOPICS)
         ok, message = recorder.start()
@@ -48,7 +51,6 @@ class TestStartStop:
 
 
 class TestWrite:
-
     def test_writes_forward_to_the_open_writer(self, tmp_path):
         recorder = BagRecorder(str(tmp_path), _TOPICS)
         recorder.start()

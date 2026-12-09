@@ -51,6 +51,44 @@ Joint origins and colours are not arguments; they live in `*.common.xacro`. Edit
 
 ## Frames
 
+### Optional SO101 six-DOF wrist
+
+SO101 only: pass `6dof:=true` to replace the standard wrist with
+[ts-flake's wrist-yaw design](https://makerworld.com/en/models/1913316-so101-arm-wrist-yaw-6dof).
+The default (`false`) preserves the existing model. A ready-to-open version is
+[`urdf/so101/so101_6dof.urdf`](urdf/so101/so101_6dof.urdf), with relative mesh paths.
+
+```bash
+xacro urdf/so101/so101.urdf.xacro 6dof:=true
+```
+
+The chain becomes `wrist_link` (replacement rear bracket) → `wrist_yaw_joint` →
+`wrist_yaw_link` (front bracket and two servos) → `wrist_roll_joint` → `gripper_link`.
+The stock arm, gripper, TCP and optional camera stay attached through that chain.
+Yaw uses joint-frame +Z; roll retains the original -Z convention. With `6dof:=true`,
+the defaults are yaw **5**, roll **6**, and gripper **7**. The normal arm keeps roll 5
+and gripper 6. In `urdf_config.yaml`, use `wrist_yaw_motor_id`,
+`wrist_roll_6dof_motor_id`, and `gripper_6dof_motor_id` for the modified arm's bus IDs.
+Override `wrist_yaw_motor_id`,
+`wrist_yaw_lower`/`upper` (defaults ±70°, supplied in radians),
+`wrist_yaw_p_coefficient`/`d_coefficient`/`i_coefficient` (14/24/0), and
+`wrist_yaw_initial_position` (empty) as needed. Its control interfaces follow
+`arm_operating_mode`. Calibrate the new wrist's limits and motor directions on your arm.
+
+The six-DOF variant caps yaw at ±70° and roll at ±150°. Wrist flex is capped at
++80°: the added yaw servo interferes with the forearm near the old +95° limit.
+These caps apply to both URDF joint limits and the hardware-interface limits;
+calibration arguments can narrow the envelope, but cannot widen it. The same values
+are shared with the MuJoCo model through `so101.common.xacro`.
+
+Control, bringup and MoveIt accept `6dof:=true` and select matching joint lists, IK,
+record/replay and planning configuration. Use the same flag for separately launched
+stacks. Standalone MuJoCo build/preview supports `--6dof`; see
+[`so_arm_mujoco`](../so_arm_mujoco/README.md).
+
+Mesh, frame and inertia provenance is recorded in
+[`meshes/so101/6dof/README.md`](meshes/so101/6dof/README.md) and the main `so101.urdf.xacro`.
+
 ```text
 base_footprint
 └── base_link
@@ -76,6 +114,7 @@ cd urdf
 for m in so100 so101; do
   xacro $m/$m.urdf.xacro | sed 's|package://so_arm_description/|../../|g' > $m/$m.urdf
 done
+xacro so101/so101.urdf.xacro 6dof:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_6dof.urdf
 ```
 
 ## Tests

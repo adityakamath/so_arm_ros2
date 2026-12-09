@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bridge JointState into JointTrajectory goals, clamping limits and resolving self-collision."""
+"""Bridge JointState to JointTrajectory with joint limits and collision resolution."""
 
 import xml.etree.ElementTree as ElementTree
 
@@ -10,12 +10,16 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
-from so_arm_control.so_arm_utils.collision_resolution import CollisionResolver
-from so_arm_control.so_arm_utils.params import require_parameter
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS, REALTIME_QOS, ROBOT_DESCRIPTION_QOS
-from so_arm_control.so_arm_utils.self_collision_checker import SelfCollisionChecker
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
-from so_arm_control.so_arm_utils.urdf import parse_joint_velocity_and_limits
+from so_arm_control.utilities import joint_positions, parse_joint_velocity_and_limits
+from so_arm_control.utilities.collision_resolution import CollisionResolver
+from so_arm_control.utilities.ros import (
+    LATCHED_BOOL_QOS,
+    REALTIME_QOS,
+    require_parameter,
+    ROBOT_DESCRIPTION_QOS,
+    spin_and_shutdown,
+)
+from so_arm_control.utilities.self_collision_checker import SelfCollisionChecker
 from std_msgs.msg import Bool, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -71,20 +75,31 @@ class JointTrajectoryBridge(Node):
         # Real-time topics: drop a stale backlog rather than work through it if a callback lags.
         self._pub = self.create_publisher(JointTrajectory, output_topic, 10)
         self._sub = self.create_subscription(
-            JointState, input_topic, self._on_joint_state, REALTIME_QOS,
+            JointState,
+            input_topic,
+            self._on_joint_state,
+            REALTIME_QOS,
         )
         # Own callback group + a MultiThreadedExecutor (see main()) so a slow _on_joint_state
         # (collision resolution can take tens of ms) never delays this - it just updates a dict.
         self._joint_states_sub = self.create_subscription(
-            JointState, joint_states_topic, self._on_joint_states, REALTIME_QOS,
+            JointState,
+            joint_states_topic,
+            self._on_joint_states,
+            REALTIME_QOS,
             callback_group=MutuallyExclusiveCallbackGroup(),
         )
         self._robot_description_sub = self.create_subscription(
-            String, robot_description_topic, self._on_robot_description, ROBOT_DESCRIPTION_QOS,
+            String,
+            robot_description_topic,
+            self._on_robot_description,
+            ROBOT_DESCRIPTION_QOS,
         )
         estop_status_topic = self.get_parameter('estop_status_topic').value
         self.create_subscription(
-            Bool, estop_status_topic, lambda msg: self._on_estop_change(msg.data),
+            Bool,
+            estop_status_topic,
+            lambda msg: self._on_estop_change(msg.data),
             LATCHED_BOOL_QOS,
         )
 
@@ -125,11 +140,14 @@ class JointTrajectoryBridge(Node):
                 self._collision_checker = None
                 self._collision_check_enabled = False
                 self.get_logger().error(
-                    'Self-collision checker disabled: %s', str(exc),
+                    'Self-collision checker disabled: %s',
+                    str(exc),
                 )
             else:
                 self._collision_resolver = CollisionResolver(
-                    self._collision_checker, self._joint_names, self.get_logger(),
+                    self._collision_checker,
+                    self._joint_names,
+                    self.get_logger(),
                 )
                 n_pairs = len(self._collision_checker.checked_pairs)
                 self.get_logger().info(
@@ -149,8 +167,12 @@ class JointTrajectoryBridge(Node):
     def _on_joint_states(self, msg: JointState) -> None:
         # Tracks every reported joint, not just self._joint_names - uncommanded joints (e.g.
         # gripper_joint) still need a real position for collision-check FK.
-        for name, position in zip(msg.name, msg.position):
-            self._current_position[name] = position
+        try:
+            self._current_position.update(joint_positions(msg))
+        except ValueError as exc:
+            self.get_logger().warning(
+                f'Ignoring invalid joint feedback: {exc}', throttle_duration_sec=5.0
+            )
 
     def _on_joint_state(self, msg: JointState) -> None:
         if self._estop_active:
@@ -159,7 +181,13 @@ class JointTrajectoryBridge(Node):
         # mutating the live dict concurrently (own callback group/thread - see __init__).
         current = dict(self._current_position)
 
-        name_to_position = dict(zip(msg.name, msg.position))
+        try:
+            name_to_position = joint_positions(msg)
+        except ValueError as exc:
+            self.get_logger().warning(
+                f'Ignoring invalid joint command: {exc}', throttle_duration_sec=5.0
+            )
+            return
         try:
             positions = [name_to_position[name] for name in self._joint_names]
         except KeyError as exc:
@@ -172,7 +200,8 @@ class JointTrajectoryBridge(Node):
         if self._limits:
             positions = [
                 min(max(pos, self._limits[name][0]), self._limits[name][1])
-                if name in self._limits else pos
+                if name in self._limits
+                else pos
                 for name, pos in zip(self._joint_names, positions)
             ]
 

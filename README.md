@@ -238,7 +238,21 @@ Each path starts the control stack in its own mode and nothing switches it after
 cd so_arm_control/test && for f in test_*.py; do pytest "$f" -q; done   # one file per invocation, in each package
 ```
 
-Each package's README has its exact commands. Run one test file per `pytest` invocation, as CI does: pinocchio and python-fcl need incompatible numpy ABIs, and each launch test owns the ROS graph while it runs. The `launch_testing` pytest plugin needs `pytest<8` (see `requirements-dev.txt`). The MoveIt tests skip themselves when MoveIt isn't installed.
+ROS style checks run on each package in CI. From this repository's root, with ROS sourced:
+
+```bash
+ruff check .
+ruff format --check .
+for package in so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco; do
+  ament_flake8 "$package"
+  ament_pep257 "$package"
+done
+```
+
+Keep the documented native-library initialization order when sorting imports. The few explicit
+import-order exceptions preserve the NumPy ABI setup or optional-dependency checks.
+
+Each package's README has its exact commands. Pytest finds shared test helpers through `pyproject.toml`; for direct `launch_test` invocations, add `so_arm_control/test` to `PYTHONPATH` (using its path relative to your working directory). Run one test file per `pytest` invocation, as CI does: pinocchio and python-fcl need incompatible numpy ABIs, and each launch test owns the ROS graph while it runs. The `launch_testing` pytest plugin needs `pytest<8` (see `requirements-dev.txt`). The MoveIt tests skip themselves when MoveIt isn't installed.
 
 ## Design
 

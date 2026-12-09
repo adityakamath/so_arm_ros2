@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Test Servo joint jogging with mock hardware, namespace and camera-model variants.
+
 launch_testing integration test for so_arm_moveit's `servo:=true` without the wrist camera: the
 launch file puts the stack into `servo` controller mode and a joint jog sent to Servo moves the
 arm through forward_position_controller, for both models, under a namespace, and with the SO101's
@@ -17,17 +19,22 @@ import unittest
 
 from _moveit_support import description, require_moveit
 from _servo_cases import ServoCases
-import pytest
 import launch_testing
+import pytest
 
 require_moveit('moveit_servo')
 
 
 @pytest.mark.launch_test
-@launch_testing.parametrize('model,namespace,camera', [
-    ('so100', '', 'false'), ('so101', '', 'false'), ('so101', 'leader', 'false'),
-    ('so101', '', 'true'),
-])
+@launch_testing.parametrize(
+    'model,namespace,camera',
+    [
+        ('so100', '', 'false'),
+        ('so101', '', 'false'),
+        ('so101', 'leader', 'false'),
+        ('so101', '', 'true'),
+    ],
+)
 def generate_test_description(model, namespace, camera):
     return description(servo=True, wrist_camera_urdf=camera, model=model, namespace=namespace)
 

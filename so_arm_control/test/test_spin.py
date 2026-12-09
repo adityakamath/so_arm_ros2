@@ -1,8 +1,9 @@
-"""spin_and_shutdown: nodes are destroyed and a context that is already shut down is not an error."""
+"""Test node destruction and shutdown of an already-stopped ROS context."""
+
 from types import SimpleNamespace
 
 import rclpy
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
+from so_arm_control.utilities.ros import spin_and_shutdown
 
 
 def _node(destroyed):

@@ -23,24 +23,25 @@ import pytest
 from rclpy.node import Node as RclpyNode
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
-
 from so_arm_control.joint_trajectory_bridge_node import JointTrajectoryBridge
-from so_arm_control.so_arm_utils.collision_resolution import CollisionResolver
+from so_arm_control.utilities.collision_resolution import CollisionResolver
 
 _name_counter = itertools.count()
 
 
 class TestRealConstruction:
-
     def test_constructs_without_error(self):
-        node = JointTrajectoryBridge(parameter_overrides=[
-            Parameter('joint_names', Parameter.Type.STRING_ARRAY, ['j1', 'j2']),
-        ])
+        node = JointTrajectoryBridge(
+            parameter_overrides=[
+                Parameter('joint_names', Parameter.Type.STRING_ARRAY, ['j1', 'j2']),
+            ]
+        )
         node.destroy_node()
 
 
 class _FakeCollisionChecker:
-    """collide_when(v)->bool decides check(); joints_between_cache mirrors the real one.
+    """
+    collide_when(v)->bool decides check(); joints_between_cache mirrors the real one.
 
     CollisionResolver's own unit tests (test_collision_resolution.py) exercise its algorithm
     directly - this double is only used here to verify the node WIRES a collision resolver in
@@ -70,7 +71,8 @@ def _make_bridge(joint_names=('j1',), collision_checker=None):
     bridge._collision_checker = collision_checker
     bridge._collision_resolver = (
         CollisionResolver(collision_checker, joint_names, bridge.get_logger())
-        if collision_checker is not None else None
+        if collision_checker is not None
+        else None
     )
     bridge._estop_active = False
     published = []
@@ -87,10 +89,35 @@ def bridge():
 
 
 class TestOnJointState:
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+    def test_bad_feedback_does_not_replace_valid_position(self, bridge, bad):
+        bridge._on_joint_states(JointState(name=['j1'], position=[0.1]))
+        bridge._on_joint_states(JointState(name=['j1'], position=[bad]))
+        assert bridge._current_position == {'j1': 0.1}
 
     def _publish(self, bridge, names, positions):
         msg = JointState(name=list(names), position=list(positions))
         bridge._on_joint_state(msg)
+
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+    def test_non_finite_commands_do_not_publish_or_poison_history(self, bridge, bad):
+        bridge._limits = {'j1': (-1.0, 1.0)}
+        self._publish(bridge, ['j1'], [bad])
+        assert bridge._published == []
+        assert bridge._previous_target == {}
+        self._publish(bridge, ['j1'], [0.2])
+        assert list(bridge._published[-1].points[0].positions) == [0.2]
+
+    @pytest.mark.parametrize(
+        'names, positions',
+        [
+            (['j1', 'j1'], [0.2, 0.3]),
+            (['j1', 'j2'], [0.2]),
+        ],
+    )
+    def test_malformed_joint_commands_do_not_publish(self, bridge, names, positions):
+        self._publish(bridge, names, positions)
+        assert bridge._published == []
 
     def test_missing_joint_does_not_publish(self, bridge):
         bridge._joint_names = ['j1', 'j2']

@@ -406,9 +406,17 @@
       </xacro:if>
       <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
         <command_interface name="position"/>
-        <command_interface name="velocity"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
       </xacro:unless>
-      <state_interface name="position"/>
+      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+           Real hardware reads its actual position; mock mode keeps its zero start. -->
+      <state_interface name="position">
+        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <param name="initial_value">0</param>
+        </xacro:if>
+      </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
       <!-- real hardware only -->
@@ -446,9 +454,17 @@
       </xacro:if>
       <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
         <command_interface name="position"/>
-        <command_interface name="velocity"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
       </xacro:unless>
-      <state_interface name="position"/>
+      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+           Real hardware reads its actual position; mock mode keeps its zero start. -->
+      <state_interface name="position">
+        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <param name="initial_value">1.5</param>
+        </xacro:if>
+      </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
       <!-- real hardware only -->
@@ -486,9 +502,17 @@
       </xacro:if>
       <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
         <command_interface name="position"/>
-        <command_interface name="velocity"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
       </xacro:unless>
-      <state_interface name="position"/>
+      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+           Real hardware reads its actual position; mock mode keeps its zero start. -->
+      <state_interface name="position">
+        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <param name="initial_value">-1.5</param>
+        </xacro:if>
+      </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
       <!-- real hardware only -->
@@ -526,9 +550,17 @@
       </xacro:if>
       <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
         <command_interface name="position"/>
-        <command_interface name="velocity"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
       </xacro:unless>
-      <state_interface name="position"/>
+      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+           Real hardware reads its actual position; mock mode keeps its zero start. -->
+      <state_interface name="position">
+        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <param name="initial_value">0</param>
+        </xacro:if>
+      </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
       <!-- real hardware only -->
@@ -566,9 +598,17 @@
       </xacro:if>
       <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
         <command_interface name="position"/>
-        <command_interface name="velocity"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
       </xacro:unless>
-      <state_interface name="position"/>
+      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+           Real hardware reads its actual position; mock mode keeps its zero start. -->
+      <state_interface name="position">
+        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <param name="initial_value">0</param>
+        </xacro:if>
+      </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
       <!-- real hardware only -->
@@ -606,9 +646,17 @@
       </xacro:if>
       <xacro:unless value="${'$(arg gripper_operating_mode)' == '2'}">
         <command_interface name="position"/>
-        <command_interface name="velocity"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
       </xacro:unless>
-      <state_interface name="position"/>
+      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+           Real hardware reads its actual position; mock mode keeps its zero start. -->
+      <state_interface name="position">
+        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <param name="initial_value">0</param>
+        </xacro:if>
+      </state_interface>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
       <!-- real hardware only -->

@@ -1,28 +1,216 @@
 #!/usr/bin/env python3
-"""Record /joint_states + /state_interfaces_broadcaster/{names,values} + /tf to mcap, replay the latest as commands."""
+"""
+Record arm state and TF to MCAP and replay joint states as commands.
 
+Record /joint_states + /state_interfaces_broadcaster/{names,values} + /tf to mcap, replay the
+latest as commands.
+"""
+
+from datetime import datetime
 import os
-import time
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from control_msgs.msg import Float64Values, Keys
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.serialization import deserialize_message
+import rosbag2_py
 from sensor_msgs.msg import JointState
-from so_arm_bringup.so_arm_utils.bag_player import BagPlayer
-from so_arm_bringup.so_arm_utils.bag_recorder import BagRecorder
-from so_arm_control.so_arm_utils.params import require_parameter
-from so_arm_control.so_arm_utils.qos import LATCHED_BOOL_QOS, REALTIME_QOS
-from so_arm_control.so_arm_utils.spin import spin_and_shutdown
+from so_arm_control.utilities import joint_positions
+from so_arm_control.utilities.ros import (
+    LATCHED_BOOL_QOS,
+    REALTIME_QOS,
+    require_parameter,
+    spin_and_shutdown,
+)
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool
 from tf2_msgs.msg import TFMessage
 
 
+class BagRecorder:
+    """Opens/writes/closes an mcap bag under a timestamped subdirectory of recordings_dir."""
+
+    def __init__(self, recordings_dir: str, topics: list[tuple[int, str, str]]):
+        """`topics` is [(id, name, type), ...], passed straight to rosbag2_py.TopicMetadata."""
+        self._recordings_dir = recordings_dir
+        self._topics = topics
+        self._writer = None
+        self.bag_dir: str | None = None
+
+    @property
+    def is_recording(self) -> bool:
+        return self._writer is not None
+
+    def start(self) -> tuple[bool, str]:
+        try:
+            os.makedirs(self._recordings_dir, exist_ok=True)
+        except OSError as exc:
+            return False, f"Failed to create recordings_dir '{self._recordings_dir}': {exc}"
+        stamp = datetime.now().strftime('%Y_%m_%d_%H_%M_%S')
+        bag_dir = os.path.join(self._recordings_dir, stamp)
+
+        writer = rosbag2_py.SequentialWriter()
+        try:
+            writer.open(
+                rosbag2_py.StorageOptions(uri=bag_dir, storage_id='mcap'),
+                rosbag2_py.ConverterOptions('cdr', 'cdr'),
+            )
+        except RuntimeError as exc:
+            return False, f"Failed to open bag at '{bag_dir}': {exc}"
+
+        for topic_id, name, msg_type in self._topics:
+            writer.create_topic(
+                rosbag2_py.TopicMetadata(
+                    id=topic_id,
+                    name=name,
+                    type=msg_type,
+                    serialization_format='cdr',
+                )
+            )
+
+        self._writer = writer
+        self.bag_dir = bag_dir
+        return True, f"Recording to '{bag_dir}'"
+
+    def write(self, topic: str, raw: bytes, timestamp: int) -> None:
+        if self._writer is None:
+            return
+        self._writer.write(topic, raw, timestamp)
+
+    def stop(self) -> str | None:
+        """Close the writer if open; return the bag_dir that was being recorded, or None."""
+        if self._writer is None:
+            return None
+        self._writer.close()
+        bag_dir = self.bag_dir
+        self._writer = None
+        self.bag_dir = None
+        return bag_dir
+
+
+class BagPlayer:
+    """Owns loaded playback samples plus the looping/pause/resume timing state machine."""
+
+    def __init__(self, replay_loops: int):
+        # 0 = loop forever (until paused or e-stopped), N>0 = exactly N total passes.
+        if replay_loops < 0:
+            raise ValueError(f'replay_loops must be >= 0 (0 = loop forever), got {replay_loops}')
+        self.replay_loops = replay_loops
+
+        self.messages: list[tuple[float, JointState]] | None = None
+        self.bag_dir: str | None = None
+        self.index = 0
+        self.elapsed_at_pause = 0.0  # seconds of playback consumed before the current segment
+        # 'now' ref for the running segment; None = paused/stopped.
+        self.segment_start: float | None = None
+        self.completed = True
+        self.loops_completed = 0
+
+    @property
+    def is_running(self) -> bool:
+        return self.messages is not None and self.segment_start is not None
+
+    def load_latest(self, recordings_dir: str, joint_states_topic: str) -> tuple[bool, str]:
+        """Load the lexicographically-latest recording's joint_states samples."""
+        if not os.path.isdir(recordings_dir):
+            return False, 'No recordings found'
+        candidates = sorted(
+            name
+            for name in os.listdir(recordings_dir)
+            if os.path.isfile(os.path.join(recordings_dir, name, 'metadata.yaml'))
+        )
+        if not candidates:
+            return False, 'No recordings found'
+        bag_dir = os.path.join(recordings_dir, candidates[-1])
+
+        reader = rosbag2_py.SequentialReader()
+        try:
+            reader.open(
+                rosbag2_py.StorageOptions(uri=bag_dir, storage_id='mcap'),
+                rosbag2_py.ConverterOptions('cdr', 'cdr'),
+            )
+        except RuntimeError as exc:
+            return False, f"Failed to open '{bag_dir}': {exc}"
+        reader.set_filter(rosbag2_py.StorageFilter(topics=[joint_states_topic]))
+
+        raw_messages = []
+        while reader.has_next():
+            _, data, t = reader.read_next()
+            raw_messages.append((t, deserialize_message(data, JointState)))
+        reader.close()
+
+        if not raw_messages:
+            return False, f"Recording '{bag_dir}' has no {joint_states_topic} samples"
+
+        t0 = raw_messages[0][0]
+        self.messages = [((t - t0) / 1e9, msg) for t, msg in raw_messages]
+        self.bag_dir = bag_dir
+        return True, f"Replaying '{bag_dir}' ({len(self.messages)} samples)"
+
+    def arm(self) -> None:
+        """Reset playback position for a freshly (re)loaded recording."""
+        self.index = 0
+        self.elapsed_at_pause = 0.0
+        self.completed = False
+        self.loops_completed = 0
+
+    def start(self, now: float) -> None:
+        self.segment_start = now
+
+    def pause(self, now: float) -> None:
+        self.elapsed_at_pause += now - self.segment_start
+        self.segment_start = None
+
+    def abort(self) -> None:
+        self.segment_start = None
+        self.completed = True
+
+    def finish(self) -> None:
+        self.segment_start = None
+        self.completed = True
+
+    def advance(self, now: float) -> tuple[JointState, bool, bool] | None:
+        """
+        Advance playback to `now`.
+
+        Returns (sample, looped, finished) - `looped` true on the
+        wrap-to-start tick, `finished` true once replay_loops is reached - or None if idle.
+        """
+        if not self.is_running:
+            return None
+
+        offset = self.elapsed_at_pause + (now - self.segment_start)
+        last_offset = self.messages[-1][0]
+        while self.index + 1 < len(self.messages) and self.messages[self.index + 1][0] <= offset:
+            self.index += 1
+
+        sample = self.messages[self.index][1]
+        looped = False
+        finished = False
+        if offset >= last_offset and self.index == len(self.messages) - 1:
+            self.loops_completed += 1
+            if self.replay_loops == 0 or self.loops_completed < self.replay_loops:
+                # Loop back to the start - joint_state_switch_node's velocity-limited ramp
+                # smooths the jump from this last sample to the recording's first sample.
+                self.index = 0
+                self.elapsed_at_pause = 0.0
+                self.segment_start = now
+                looped = True
+            else:
+                self.finish()
+                finished = True
+        return sample, looped, finished
+
+
 def _resolve_package_uri(value: str) -> str:
-    """Resolve 'package://<pkg>/<subpath>' to that package's install-space share dir, or
-    'src://<repo>/<subpath>' to the workspace's source tree; anything else is unchanged."""
+    """
+    Resolve package and source URIs to filesystem paths.
+
+    Resolve 'package://<pkg>/<subpath>' to that package's install-space share dir, or
+    'src://<repo>/<subpath>' to the workspace's source tree; anything else is unchanged.
+    """
     if value.startswith('package://'):
         pkg, _, subpath = value.removeprefix('package://').partition('/')
         return os.path.join(get_package_share_directory(pkg), subpath)
@@ -42,7 +230,8 @@ class RecordReplayNode(Node):
         # CWD or username, unlike a bare relative/absolute path.
         self.declare_parameter('recordings_dir', 'src://so_arm_ros2/so_arm_bringup/recordings')
         self.declare_parameter('joint_states_topic', 'joint_states')
-        # Name of the state_interfaces_broadcaster controller; its <name>/names and <name>/values are recorded.
+        # Name of the state_interfaces_broadcaster controller; its <name>/names and
+        # <name>/values are recorded.
         self.declare_parameter('state_interfaces_topic', 'state_interfaces_broadcaster')
         self.declare_parameter('tf_topic', 'tf')
         self.declare_parameter('estop_status_topic', 'emergency_stop_active')
@@ -60,7 +249,9 @@ class RecordReplayNode(Node):
         state_interfaces_topic = self.get_parameter('state_interfaces_topic').value
         self._state_names_topic = f'{state_interfaces_topic}/names'
         self._state_values_topic = f'{state_interfaces_topic}/values'
-        self._state_names_raw: bytes | None = None  # latched keys, re-written at the start of each bag
+        self._state_names_raw: bytes | None = (
+            None  # latched keys, re-written at the start of each bag
+        )
         self._tf_topic = self.get_parameter('tf_topic').value
         estop_status_topic = self.get_parameter('estop_status_topic').value
         output_topic = self.get_parameter('output_topic').value
@@ -72,30 +263,48 @@ class RecordReplayNode(Node):
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
 
-        self._recorder = BagRecorder(self._recordings_dir, [
-            (0, self._joint_states_topic, 'sensor_msgs/msg/JointState'),
-            (1, self._state_names_topic, 'control_msgs/msg/Keys'),
-            (2, self._state_values_topic, 'control_msgs/msg/Float64Values'),
-            (3, self._tf_topic, 'tf2_msgs/msg/TFMessage'),
-        ])
+        self._recorder = BagRecorder(
+            self._recordings_dir,
+            [
+                (0, self._joint_states_topic, 'sensor_msgs/msg/JointState'),
+                (1, self._state_names_topic, 'control_msgs/msg/Keys'),
+                (2, self._state_values_topic, 'control_msgs/msg/Float64Values'),
+                (3, self._tf_topic, 'tf2_msgs/msg/TFMessage'),
+            ],
+        )
 
         self._estop_active = False
 
         # raw=True: forward the exact CDR bytes straight into the bag, no deserialize/reserialize
         # round-trip - also means this node never needs to know the message layout, only the type.
         self.create_subscription(
-            JointState, self._joint_states_topic, self._on_joint_states_raw, 10, raw=True,
+            JointState,
+            self._joint_states_topic,
+            self._on_joint_states_raw,
+            10,
+            raw=True,
         )
         # names is latched and published once, so it is cached and written when a recording starts
         self.create_subscription(
-            Keys, self._state_names_topic, self._on_state_names_raw, LATCHED_BOOL_QOS, raw=True,
-        )
-        self.create_subscription(
-            Float64Values, self._state_values_topic, self._on_state_values_raw, REALTIME_QOS,
+            Keys,
+            self._state_names_topic,
+            self._on_state_names_raw,
+            LATCHED_BOOL_QOS,
             raw=True,
         )
         self.create_subscription(
-            TFMessage, self._tf_topic, self._on_tf_raw, 10, raw=True,
+            Float64Values,
+            self._state_values_topic,
+            self._on_state_values_raw,
+            REALTIME_QOS,
+            raw=True,
+        )
+        self.create_subscription(
+            TFMessage,
+            self._tf_topic,
+            self._on_tf_raw,
+            10,
+            raw=True,
         )
 
         self._pub = self.create_publisher(JointState, output_topic, 10)
@@ -104,16 +313,23 @@ class RecordReplayNode(Node):
         record_active_topic = self.get_parameter('record_active_topic').value
         replay_active_topic = self.get_parameter('replay_active_topic').value
         self._record_active_pub = self.create_publisher(
-            Bool, record_active_topic, LATCHED_BOOL_QOS,
+            Bool,
+            record_active_topic,
+            LATCHED_BOOL_QOS,
         )
         self._replay_active_pub = self.create_publisher(
-            Bool, replay_active_topic, LATCHED_BOOL_QOS,
+            Bool,
+            replay_active_topic,
+            LATCHED_BOOL_QOS,
         )
         self._record_active_pub.publish(Bool(data=False))
         self._replay_active_pub.publish(Bool(data=False))
 
         self.create_subscription(
-            Bool, estop_status_topic, lambda msg: self._on_estop_change(msg.data), LATCHED_BOOL_QOS,
+            Bool,
+            estop_status_topic,
+            lambda msg: self._on_estop_change(msg.data),
+            LATCHED_BOOL_QOS,
         )
 
         self.create_service(SetBool, 'record', self._record_cb)
@@ -164,7 +380,7 @@ class RecordReplayNode(Node):
                 return response
             # Deliberately allowed during e-stop: kinesthetic teaching needs torque off to
             # hand-guide the arm. /replay stays gated on e-stop below.
-            if self._playback.segment_start_wall is not None:
+            if self._playback.segment_start is not None:
                 response.success = False
                 response.message = 'Cannot start recording: a replay is in progress'
                 return response
@@ -178,7 +394,8 @@ class RecordReplayNode(Node):
             if ok:
                 if self._state_names_raw is not None:
                     self._recorder.write(
-                        self._state_names_topic, self._state_names_raw,
+                        self._state_names_topic,
+                        self._state_names_raw,
                         self.get_clock().now().nanoseconds,
                     )
                 self._record_active_pub.publish(Bool(data=True))
@@ -197,7 +414,7 @@ class RecordReplayNode(Node):
     # ── replay ─────────────────────────────────────────────────────────────────
 
     def _self_set_active(self, value: bool) -> None:
-        """Flip /replay's own state through its own service, so observers see the transition."""
+        """Update replay state through its service so observers receive the transition."""
         if not self._self_client.service_is_ready():
             return
         request = SetBool.Request()
@@ -213,17 +430,18 @@ class RecordReplayNode(Node):
         self._self_set_active(False)
 
     def _on_timer(self) -> None:
-        result = self._playback.advance(time.monotonic())
+        result = self._playback.advance(self.get_clock().now().nanoseconds * 1e-9)
         if result is None:
             return  # nothing loaded, or paused/stopped
         sample, _looped, finished = result
 
-        name_to_position = dict(zip(sample.name, sample.position))
         try:
+            name_to_position = joint_positions(sample)
             positions = [name_to_position[name] for name in self._joint_names]
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             self.get_logger().warning(
-                f'Recorded sample missing {exc} - skipping tick', throttle_duration_sec=5.0,
+                f'Invalid recorded sample: {exc} - skipping tick',
+                throttle_duration_sec=5.0,
             )
         else:
             out = JointState()
@@ -250,7 +468,8 @@ class RecordReplayNode(Node):
 
             if self._playback.messages is None or self._playback.completed:
                 ok, message = self._playback.load_latest(
-                    self._recordings_dir, self._joint_states_topic,
+                    self._recordings_dir,
+                    self._joint_states_topic,
                 )
                 if not ok:
                     response.success = False
@@ -260,20 +479,20 @@ class RecordReplayNode(Node):
             else:
                 message = 'Replay resumed'
 
-            self._playback.start(time.monotonic())
+            self._playback.start(self.get_clock().now().nanoseconds * 1e-9)
             self._replay_active_pub.publish(Bool(data=True))
             response.success = True
             response.message = message
             self.get_logger().info(response.message)
             return response
 
-        if self._playback.segment_start_wall is None:
+        if self._playback.segment_start is None:
             response.success = True
             response.message = (
                 'Replay already paused' if self._playback.messages is not None else 'Not replaying'
             )
             return response
-        self._playback.pause(time.monotonic())
+        self._playback.pause(self.get_clock().now().nanoseconds * 1e-9)
         self._replay_active_pub.publish(Bool(data=False))
         response.success = True
         response.message = 'Replay paused'

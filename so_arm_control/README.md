@@ -15,8 +15,14 @@ The `ros2_control` setup for the SO-ARM100 family: the joint trajectory controll
 | `config/joint_trajectory_bridge.yaml` | The collision-checked bridge all control paths route through |
 | `src/`, `include/`, `sag_compensator_plugin.xml` | The C++ `sag_compensator` chainable controller |
 | `so_arm_control/` | The Python nodes: `teleop_ik_node`, `joint_trajectory_bridge_node`, `joint_state_switch_node`, `bool_toggle_node`, `target_visualizer_node`, run as `teleop_support_node` |
-| `so_arm_control/so_arm_utils/` | Shared IK, self-collision (FCL), QoS and URDF-parsing helpers, and `launch_test_support.py`, the helpers shared by this repo's launch tests |
+| `so_arm_control/utilities/` | IK, collision checking/resolution, and shared ROS/joint-data helpers |
+| `test/launch_test_support.py` | Test-only controller polling and node setup shared by the launch tests |
 | `scripts/bootstrap_external_deps.sh` | Installs the collision checker's native/pip dependencies |
+
+Controller startup uses ROS `OnProcessExit` events: joint-state broadcaster, active
+motion controllers with sag compensation, telemetry broadcaster, then inactive
+controllers. Each spawner waits for its controller manager and startup stops if
+a stage fails. Spawners use explicit namespaces so parent launch groups work too.
 
 ## Requirements
 
@@ -45,9 +51,10 @@ ros2 launch so_arm_control teleop.launch.py                                     
 | Argument | Default | Meaning |
 |----------|---------|---------|
 | `model` | `so101` | `so100` or `so101` |
+| `6dof` | `false` | SO101 only: enable the additional wrist yaw joint throughout the model and controllers |
 | `serial_port` | `""` | Serial port; empty uses the xacro default (`/dev/ttySERVO`) |
 | `use_mock` | `""` | `true`/`false`; empty uses the xacro default (`false`) |
-| `use_sim_time` | `false` | Use `/clock` from a simulator |
+| `use_sim_time` | hardware dependent | Defaults to `true` for MuJoCo, `false` for real/mock hardware |
 | `ros2_control_hardware_type` | `real` | `real` or `mujoco` |
 | `mujoco_headless` | `false` | `mujoco` only: suppress the viewer window |
 | `mujoco_arena` | `false` | `mujoco` only: `true` adds a small tabletop workspace within reach - three graspable cubes and a tray - on top of the default flat skybox+floor scene |
@@ -56,7 +63,7 @@ ros2 launch so_arm_control teleop.launch.py                                     
 | `wrist_camera_urdf` | `true` | SO101 only: `false` omits the wrist camera mount/links/joints from `robot_description` |
 | `controller_mode` | `""` | Which motion controllers start active - `teleop` (the default), `moveit` or `servo`; see [Controller modes](#controller-modes) |
 
-`teleop.launch.py` takes `frame_prefix` and `namespace`, which must match whatever `control.launch.py` was given. For example, a namespaced arm:
+`teleop.launch.py` takes `model`, `6dof`, `frame_prefix` and `namespace`, which must match whatever `control.launch.py` was given. For example, a namespaced arm:
 
 ```bash
 ros2 launch so_arm_control control.launch.py namespace:=arm1   # nodes under /arm1, tf frames "arm1/..."
@@ -64,6 +71,30 @@ ros2 launch so_arm_control teleop.launch.py namespace:=arm1
 ```
 
 Every launch file in `so_arm_ros2` takes the same `namespace` option. `so_arm_bringup`'s `leader_follower.launch.py` pushes its own `/leader` and `/follower` namespaces and leaves `namespace` empty, so nothing is pushed twice.
+
+### Optional SO101 six-DOF wrist
+
+Pass `6dof:=true` to control and teleop, or use the combined bringup launch:
+
+```bash
+ros2 launch so_arm_bringup teleop.launch.py 6dof:=true use_mock:=true wrist_camera:=false
+```
+
+Yaw is inserted before wrist roll in controller commands, the bridge, the IK solver,
+and the sag compensator's pass-through interfaces. The gripper stays last. The arm
+controllers then drive six joints and `so_arm_controller` drives seven including the
+gripper. The three gravity-compensated joints remain shoulder lift, elbow flex and
+wrist flex; the URDF supplies the added wrist's mass to their gravity calculation.
+The shipped sag fit was measured on the original wrist and should be checked on the
+modified hardware.
+
+The launch flag is the authoritative variant switch; `urdf_config.yaml` remains the
+place for servo IDs, PID, calibration bounds and start positions. The 6DOF wrist defaults
+to yaw ID 5, roll ID 6 and gripper ID 7 (`wrist_yaw_motor_id`,
+`wrist_roll_6dof_motor_id`, `gripper_6dof_motor_id`). Bounds are clamped to the description's six-DOF envelope. MuJoCo receives the
+same flag, wrist bounds and camera selection. `model:=so100 6dof:=true` is rejected.
+The YAML files retain their original defaults; launch generates the selected joint lists
+without changing those files.
 
 ### Controller modes
 
@@ -83,7 +114,7 @@ Each launch path starts the stack in its own mode and nothing switches it while 
 
 **Start pose.** By default the arm starts at zero. Uncomment the `<joint>_initial_position` entries in `urdf_config.yaml` (rad, SO101 only) to send it to that pose instead (the mock arm starts there too). They hold the same values as MoveIt's `rest` named state, a separate copy in `so_arm_moveit`'s `so101_srdf_extras.xml`, so change both together. The IK teleop seeds its target from the arm's joint states, so it begins from whatever pose the arm starts in. **Untested on hardware:** the mock arm starting at the pose is verified, the real arm being sent there at startup is not.
 
-**`control.yaml`** sets the controller manager (50 Hz) and `so_arm_controller` (a `JointTrajectoryController` driving all six joints, position + velocity interfaces). It also declares the MoveIt-mode controllers - `arm_trajectory_controller` (the same controller, arm joints only), `forward_position_controller` (a `forward_command_controller` on the `position` interface) and `gripper_controller` (the stock gripper action controller, `allow_stalling` on) - and `sag_compensator`. **`controller_modes.yaml`** defines which of them each mode activates.
+**`control.yaml`** sets the controller manager (50 Hz) and `so_arm_controller` (a `JointTrajectoryController` driving six joints, or seven with the optional wrist, through position + velocity interfaces). It also declares the MoveIt-mode controllers - `arm_trajectory_controller` (the same controller, arm joints only), `forward_position_controller` (a `forward_command_controller` on the `position` interface) and `gripper_controller` (the stock gripper action controller, `allow_stalling` on) - and `sag_compensator`. **`controller_modes.yaml`** defines which of them each mode activates.
 
 **`teleop.yaml`** maps the joystick (a Steam Deck; see the [repository README](../README.md#joystick) for the buttons), and configures `teleop_ik_node` (end effector link, publish rate, `max_acceleration`, `max_target_reach`, and the experimental `effort_gain` — see the [repository README](../README.md#gripper-compliance-experimental-untested)).
 
@@ -168,4 +199,11 @@ While e-stopped, `teleop_ik_node` tracks the arm's live pose as its target, so r
 
 **Start-pose margin.** The `rest` values are commanded, not where the arm settles: the elbow overshoots a command by about 0.018 rad, so it is commanded to -1.55 to land near -1.57, where the collision model has clearance.
 
-**Tests.** Unit and config tests cover the collision-checked bridge and the FCL self-collision checker (both models), the IK solver and motion limits, the toggle and mode-colour logic, launch arguments, the `namespace` helpers, and that the yaml configs agree with each other (joint names, topics, every controller mode naming declared, non-conflicting controllers). One file per `pytest` invocation because pinocchio and python-fcl need incompatible numpy ABIs. `launch_testing` tests (`test_control_launch.py`, `test_control_so100_launch.py`, `test_teleop_launch.py`, `test_controller_mode_moveit_launch.py`, `test_controller_mode_servo_launch.py`) check which controllers are active in each mode.
+**Tests.** Unit and config tests cover the collision-checked bridge and the FCL self-collision checker (both models), the IK solver and motion limits, the toggle and mode-colour logic, launch arguments, namespace and TF-prefix behavior in the launch files, and that the yaml configs agree with each other (joint names, topics, every controller mode naming declared, non-conflicting controllers). One file per `pytest` invocation because pinocchio and python-fcl need incompatible numpy ABIs. `launch_testing` tests (`test_control_launch.py`, `test_control_so100_launch.py`, `test_teleop_launch.py`, `test_controller_mode_moveit_launch.py`, `test_controller_mode_servo_launch.py`) check which controllers are active in each mode.
+
+
+Teleop waits for complete joint feedback and holds the seeded joint command until a nonzero
+Twist requests arm motion. Zero joystick messages do not align the wrist to the configured IK
+orientation. E-stop and input handover reset this motion gate. This prevents startup IK from
+rotating the wrist before operator input; it does not replace hardware calibration or the
+controller's sag-compensation commissioning.

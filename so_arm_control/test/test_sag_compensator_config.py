@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Validate sag-compensator profiles, controller wiring and URDF limits.
+
 sag_compensator.yaml (the per-arm values) against control.yaml (the controller's wiring) and the
 URDF limits: every model/hardware block is complete and sane, and the compensator only ever
 touches the three joints control.launch.py fills it for.
@@ -76,15 +78,18 @@ def test_control_yaml_compensates_exactly_the_joints_the_fit_covers():
 
 def test_launch_fills_the_same_joints_in_the_same_order():
     with open(os.path.join(_PKG, 'launch', 'control.launch.py')) as f:
-        match = re.search(r"SAG_JOINTS = \(([^)]*)\)", f.read())
+        match = re.search(r'SAG_JOINTS = \(([^)]*)\)', f.read())
     assert [j.strip(" '") for j in match.group(1).split(',')] == _SAG_JOINTS
 
 
 def test_motion_controllers_command_the_arm_through_the_compensator_but_not_the_gripper():
     control = _yaml(_PKG, 'config', 'control.yaml')
-    arm = [f'sag_compensator/{j}_joint' for j in
-           ('shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll')]
-    assert control['/**/so_arm_controller']['ros__parameters']['command_joints'] == \
-        arm + ['gripper_joint']
+    arm = [
+        f'sag_compensator/{j}_joint'
+        for j in ('shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll')
+    ]
+    assert control['/**/so_arm_controller']['ros__parameters']['command_joints'] == arm + [
+        'gripper_joint'
+    ]
     assert control['/**/arm_trajectory_controller']['ros__parameters']['command_joints'] == arm
     assert control['/**/forward_position_controller']['ros__parameters']['joints'] == arm

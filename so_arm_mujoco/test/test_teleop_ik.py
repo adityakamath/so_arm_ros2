@@ -1,12 +1,13 @@
-"""so_arm_mujoco.teleop_ik: tracking accuracy of the mocap-target CONNECT constraint.
+"""
+so_arm_mujoco.teleop_ik: tracking accuracy of the mocap-target CONNECT constraint.
 
 Only the headless model/physics path is exercised here - no viewer, no GLFW window
 required, so this runs in CI same as test_cli.py's headless path.
 """
+
 import mujoco
 import numpy as np
 import pytest
-
 from so_arm_mujoco.keyboard import EStop
 from so_arm_mujoco.simulation import Simulation
 from so_arm_mujoco.teleop_ik import _build_teleop_model, sync_connect_constraint
@@ -21,9 +22,9 @@ SETTLE_STEPS = 2000
 MAX_POSITION_ERROR_M = 0.002
 
 
-@pytest.fixture
-def teleop_sim():
-    model = _build_teleop_model('so101')
+@pytest.fixture(params=[False, True], ids=['normal', '6dof'])
+def teleop_sim(request):
+    model = _build_teleop_model('so101', six_dof=request.param)
     sim = Simulation(model)
     sim.reset()
     sim.data.mocap_pos[0] = sim.data.site('end_effector_link').xpos
@@ -31,7 +32,10 @@ def teleop_sim():
 
 
 def test_tracker_site_is_invisible(teleop_sim):
-    """Regression: tracker_site (the CONNECT constraint's anchor on the mocap body) previously
+    """
+    Keep the tracker anchor invisible while its dedicated geometry remains visible.
+
+    Regression: tracker_site (the CONNECT constraint's anchor on the mocap body) previously
     rendered as an unwanted grey sphere once site visibility got toggled on in the viewer - the
     tracker itself is already visible via its own red geom, so this site adds nothing but
     clutter. Guards against a future edit dropping the rgba alpha=0 that hides it.
@@ -43,7 +47,9 @@ def test_tracker_site_is_invisible(teleop_sim):
 
 
 def _run_settled(sim, steps):
-    """Mirrors teleop_ik.run()'s per-frame loop: continuously reseed joint position targets
+    """
+    Mirrors teleop_ik.run()'s per-frame loop: continuously reseed joint position targets.
+
     to the arm's own current pose, so the position actuators don't fight the CONNECT
     constraint with a stale setpoint - the constraint, not the actuators, does the tracking.
     """
@@ -91,9 +97,11 @@ def test_sync_connect_constraint_glues_tracker_while_inactive(teleop_sim):
     assert np.allclose(sim.data.mocap_pos[0], sim.data.site('end_effector_link').xpos)
 
 
-def test_sync_connect_constraint_reconnects_without_jerk_regardless_of_fall_duration(
-        teleop_sim):
-    """Regression: releasing e-stop after the arm fell for a while used to snap it violently -
+def test_sync_connect_constraint_reconnects_without_jerk_regardless_of_fall_duration(teleop_sim):
+    """
+    Limit reconnection force spikes after an emergency-stop free fall.
+
+    Regression: releasing e-stop after the arm fell for a while used to snap it violently -
     the frozen tracker has zero velocity but the arm doesn't, and the freshly-reactivated
     CONNECT constraint fought that mismatch harder the longer it had to build up (measured: a
     0.2s delay before release produced a 4x larger constraint-force spike than an immediate

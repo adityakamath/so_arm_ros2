@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """
-Pure-logic unit tests for so_arm_utils.kinematics.
+Pure-logic unit tests for utilities.kinematics.
 
-Covers _PinocchioIK, KinematicLimiter and the velocity-limit parsing it relies on. No ROS graph - rclpy is only
+Covers _PinocchioIK, KinematicLimiter and the velocity-limit parsing it relies on. No ROS graph
+- rclpy is only
 initialized by conftest.py because some of these modules transitively import
 rclpy-adjacent packages, not because these tests use it.
 """
 
+from pathlib import Path
 import random
 
 import pytest
-from so_arm_control.so_arm_utils.kinematics import (
-    _PinocchioIK,
-    KinematicLimiter,
-)
-from so_arm_control.so_arm_utils.urdf import parse_joint_velocity_and_limits
+from so_arm_control.utilities import parse_joint_velocity_and_limits
+from so_arm_control.utilities.kinematics import _PinocchioIK, KinematicLimiter
 
 _JOINT_NAMES = [
-    'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
-    'wrist_flex_joint', 'wrist_roll_joint',
+    'shoulder_pan_joint',
+    'shoulder_lift_joint',
+    'elbow_flex_joint',
+    'wrist_flex_joint',
+    'wrist_roll_joint',
 ]
 _TIP_LINK = 'end_effector_link'
 
@@ -52,7 +54,6 @@ def _random_near_neutral(ik, seed, spread=0.4):
 
 
 class TestPinocchioIKForwardKinematics:
-
     def test_fk_position_neutral_is_finite(self, ik):
         pos = ik.fk_position({})
         assert pos.shape == (3,)
@@ -65,7 +66,6 @@ class TestPinocchioIKForwardKinematics:
 
 
 class TestPinocchioIKJointLimit:
-
     def test_known_joint_limit(self, ik):
         lo, hi = ik.joint_limit('elbow_flex_joint')
         assert lo < 0 <= hi  # so100's elbow_flex tops out exactly at 0, unlike so101's
@@ -81,7 +81,7 @@ class TestPinocchioIKSolve:
 
     @pytest.mark.parametrize('seed', range(5))
     def test_round_trip_from_random_reachable_pose(self, ik, seed):
-        """FK a random in-limits config -> solve() back to it -> position matches, limits held."""
+        """Check IK round trips from random reachable poses within joint limits."""
         source = _random_near_neutral(ik, seed)
         target_xyz = ik.fk_position(source)
 
@@ -103,6 +103,25 @@ class TestPinocchioIKSolve:
         for name, angle in result.items():
             lo, hi = ik.joint_limit(name)
             assert lo <= angle <= hi
+
+
+@pytest.mark.parametrize('seed', range(3))
+def test_six_dof_ik_round_trip_includes_yaw(seed):
+    description = (
+        Path(__file__).resolve().parents[2] / 'so_arm_description' / 'urdf/so101/so101_6dof.urdf'
+    ).read_text()
+    names = [*_JOINT_NAMES[:-1], 'wrist_yaw_joint', _JOINT_NAMES[-1]]
+    solver = _PinocchioIK(description, names, _TIP_LINK, (0.0, 0.0, 0.0))
+    rng = random.Random(seed)
+    pose = {name: rng.uniform(-0.3, 0.3) for name in names}
+    target = solver.fk_position(pose)
+    result = solver.solve(tuple(target), current=None, target_roll=0.0)
+    assert result is not None
+    assert set(result) == set(names)
+    assert ((solver.fk_position(result) - target) ** 2).sum() ** 0.5 < 0.01
+    for name, value in result.items():
+        lower, upper = solver.joint_limit(name)
+        assert lower <= value <= upper
 
 
 # ── parse_joint_velocity_and_limits ─────────────────────────────────────────
@@ -128,17 +147,22 @@ _SYNTHETIC_URDF = """<?xml version="1.0"?>
 
 
 class TestParseJointVelocity:
-
     def test_prefers_ros2_control_param_over_limit_velocity(self):
-        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
+        found, _ = parse_joint_velocity_and_limits(
+            _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
+        )
         assert found['joint_a'] == 1.5  # not 9.9 from <limit velocity>
 
     def test_falls_back_to_limit_velocity(self):
-        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
+        found, _ = parse_joint_velocity_and_limits(
+            _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
+        )
         assert found['joint_b'] == 2.5
 
     def test_joint_with_neither_is_absent(self):
-        found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c'])
+        found, _ = parse_joint_velocity_and_limits(
+            _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
+        )
         assert 'joint_c' not in found
 
     def test_unrequested_joint_ignored(self):
@@ -148,15 +172,17 @@ class TestParseJointVelocity:
 
 # ── KinematicLimiter ─────────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def limiter():
     return KinematicLimiter(
-        ['joint_a', 'joint_b', 'joint_c'], publish_rate=30.0, max_acceleration=40.0,
+        ['joint_a', 'joint_b', 'joint_c'],
+        publish_rate=30.0,
+        max_acceleration=40.0,
     )
 
 
 class TestKinematicLimiterLoadMaxVelocity:
-
     def test_returns_missing_joints(self, limiter):
         missing = limiter.load_max_velocity(_SYNTHETIC_URDF)
         assert missing == ['joint_c']
@@ -168,6 +194,14 @@ class TestKinematicLimiterLoadMaxVelocity:
 
 
 class TestKinematicLimiterCurrentState:
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+    def test_bad_feedback_retains_last_valid_state(self, limiter, bad):
+        from sensor_msgs.msg import JointState
+
+        good = {'joint_a': 0.1, 'joint_b': 0.2, 'joint_c': 0.3}
+        limiter.on_joint_states(JointState(name=list(good), position=list(good.values())))
+        limiter.on_joint_states(JointState(name=['joint_a'], position=[bad]))
+        assert limiter.current_state() == good
 
     def test_prefers_live_joint_state_when_complete(self, limiter):
         limiter.latest_joint_state = {'joint_a': 0.1, 'joint_b': 0.2, 'joint_c': 0.3}
@@ -206,7 +240,6 @@ class TestKinematicLimiterWarmStart:
 
 
 class TestKinematicLimiterKinematicLimit:
-
     def test_passthrough_when_no_current(self, limiter):
         solution = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
         assert limiter.kinematic_limit(solution, None) == solution

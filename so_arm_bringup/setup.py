@@ -20,13 +20,12 @@ setup(
     maintainer='adityakamath',
     maintainer_email='adityakamath@live.com',
     description=(
-        'Top-level orchestration for SO-ARM100/101: composes so_arm_control\'s control and '
+        "Top-level orchestration for SO-ARM100/101: composes so_arm_control's control and "
         'teleop stacks into single-arm and leader-follower dual-arm launches, and hosts '
         'record/replay and the wrist camera.'
     ),
     license='Apache-2.0',
     extras_require={'test': ['pytest']},
-    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'record_replay_node = so_arm_bringup.record_replay_node:main',

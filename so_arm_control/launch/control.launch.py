@@ -1,231 +1,381 @@
 #!/usr/bin/env python3
-"""SO-ARM control stack: robot_state_publisher, controller_manager, JSB, so_arm_controller
-(arm + gripper), joint_trajectory_bridge. Control only - see so_arm_bringup for a launch
-file that composes this with teleop.launch.py.
+"""
+Start the SO-ARM description, hardware interface and selected controllers.
+
+Robot geometry and hardware parameters come from xacro. This launch file supplies its
+arguments, configures the controllers and sequences their startup. Teleop, recording, cameras
+and MoveIt are composed by so_arm_bringup.
 """
 
-import os
+from functools import partial
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ElementTree
 
-import yaml
-
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction, TimerAction
-from launch.substitutions import Command, FindExecutable, LaunchConfiguration
-from launch_ros.actions import Node
+from launch.actions import (
+    DeclareLaunchArgument,
+    EmitEvent,
+    GroupAction,
+    OpaqueFunction,
+    RegisterEventHandler,
+)
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
+from launch.substitutions import FindExecutable, LaunchConfiguration, PythonExpression
+from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from launch_ros.utilities import make_namespace_absolute, prefix_namespace
+from so_arm_control.utilities import VALID_MODELS
+import yaml
 
-from so_arm_control.so_arm_utils.namespacing import (
-    in_namespace, namespace_arg, resolve_frame_prefix,
-)
-from so_arm_control.so_arm_utils.robot_description import urdf_xacro_cmd
-from so_arm_control.so_arm_utils.robot_paths import VALID_MODELS
-
-
-# The joints sag_compensator compensates, in the order of sag_compensator.yaml's lists.
+# Order of the stiffness coefficients in sag_compensator.yaml.
 SAG_JOINTS = ('shoulder_lift', 'elbow_flex', 'wrist_flex')
 
 
+def _continue_startup(event, context, *, next_spawner=None):
+    """Advance only after a controller spawner succeeds; stop on startup failure."""
+    if event.returncode == 0:
+        return [next_spawner] if next_spawner is not None else []
+
+    return [
+        EmitEvent(
+            event=Shutdown(
+                reason=f'Controller spawner failed with exit code {event.returncode}',
+            )
+        )
+    ]
+
+
 def launch_setup(context):
+    # Resolve launch options once. An empty use_mock/serial_port keeps the YAML value.
     model = LaunchConfiguration('model').perform(context)
+    six_dof = LaunchConfiguration('6dof').perform(context) == 'true'
+    if six_dof and model != 'so101':
+        raise ValueError('6dof is supported only for so101')
+
+    hardware_type = LaunchConfiguration('ros2_control_hardware_type').perform(context)
     serial_port = LaunchConfiguration('serial_port').perform(context)
     use_mock = LaunchConfiguration('use_mock').perform(context)
     use_sim_time = LaunchConfiguration('use_sim_time').perform(context).lower() in ('true', '1')
-    effective_hw_type = LaunchConfiguration('ros2_control_hardware_type').perform(context)
+    wrist_camera = LaunchConfiguration('wrist_camera_urdf').perform(context)
     mujoco_headless = LaunchConfiguration('mujoco_headless').perform(context)
-    mujoco_arena = LaunchConfiguration('mujoco_arena').perform(context)
-    namespace = LaunchConfiguration('namespace').perform(context)
-    frame_prefix = resolve_frame_prefix(
-        namespace, LaunchConfiguration('frame_prefix').perform(context))
-    wrist_camera_urdf = LaunchConfiguration('wrist_camera_urdf').perform(context)
+    mujoco_arena = LaunchConfiguration('mujoco_arena').perform(context) == 'true'
+
+    namespace = LaunchConfiguration('namespace').perform(context).strip().strip('/')
+    frame_prefix = LaunchConfiguration('frame_prefix').perform(context).strip()
+    if not frame_prefix and namespace:
+        # ROS namespaces do not prefix TF frame IDs.
+        frame_prefix = f'{namespace}/'
+
+    # Event callbacks do not retain PushRosNamespace's visit context. Give spawners
+    # absolute names, including any parent namespace from leader_follower.launch.py.
+    ros_namespace = make_namespace_absolute(
+        prefix_namespace(context.launch_configurations.get('ros_namespace', ''), namespace)
+    )
+    controller_manager_name = f'{ros_namespace.rstrip("/")}/controller_manager'
+    stop_service = f'{ros_namespace.rstrip("/")}/emergency_stop'
 
     pkg_desc = FindPackageShare('so_arm_description').perform(context)
     pkg_ctrl = FindPackageShare('so_arm_control').perform(context)
-    # Resolved unconditionally, not just under the mujoco branch below - mujoco_control_node's
-    # plugin config (further down) needs it regardless of effective_hw_type, since that Node is
-    # always constructed, just conditionally launched.
-    pkg_mujoco = FindPackageShare('so_arm_mujoco').perform(context)
     xacro = FindExecutable(name='xacro').perform(context)
 
-    # MJCF must land on disk (mesh paths are filesystem-based), unlike robot_description below.
-    if effective_hw_type == 'mujoco':
-        # mujoco_arena is a plain on/off switch at the launch-argument level; the richer
-        # flat/arena/none scene selector (mjcf/scenes/) lives one layer down, in
-        # so_arm.mjcf.xacro's own "scene" arg - 'none' isn't exposed here since composing this
-        # arm into an external scene isn't a launch-time concern.
-        scene = 'arena' if mujoco_arena.lower() == 'true' else 'flat'
-        # The simulated SO-101 sags like the real one: its load-carrying joints get the stiffness
-        # fitted in sag_compensator.yaml (so_arm_mujoco's xacro applies its own floor and scaling).
-        sag_fit = yaml.safe_load(open(f'{pkg_ctrl}/config/sag_compensator.yaml'))[model]['real']
-        k_eff_args = ([f'k_eff_{joint}:={k_eff}' for joint, k_eff in zip(
-            SAG_JOINTS, sag_fit['k_eff'])] if model == 'so101' else [])
-        mjcf_xml = subprocess.run(
-            [xacro, f'{pkg_mujoco}/mjcf/so_arm.mjcf.xacro', f'so_arm_config:={model}',
-             f'scene:={scene}', *k_eff_args],
-            capture_output=True, text=True, check=True,
-        ).stdout
-        mjcf_file = tempfile.NamedTemporaryFile(
-            mode='w', suffix='.xml', prefix=f'{model}_mujoco_', delete=False)
-        mjcf_file.write(mjcf_xml)
-        mjcf_file.close()
-        final_mujoco_model = mjcf_file.name
-    else:
-        final_mujoco_model = ''
+    # Load each source configuration once. Only the in-memory controller copy changes.
+    with open(f'{pkg_desc}/config/urdf_config.yaml') as stream:
+        urdf_args = yaml.safe_load(stream)
+    with open(f'{pkg_ctrl}/config/control.yaml') as stream:
+        controllers = yaml.safe_load(stream)
+    with open(f'{pkg_ctrl}/config/sag_compensator.yaml') as stream:
+        sag_profiles = yaml.safe_load(stream)[model]
+    with open(f'{pkg_ctrl}/config/controller_modes.yaml') as stream:
+        modes = yaml.safe_load(stream)
+    with open(f'{pkg_ctrl}/config/joint_trajectory_bridge.yaml') as stream:
+        bridge_params = yaml.safe_load(stream)['/**/joint_trajectory_bridge']['ros__parameters']
 
-    xacro_cmd = urdf_xacro_cmd(
-        xacro, pkg_desc, pkg_ctrl, model, serial_port=serial_port, use_mock=use_mock,
-        hardware_type=effective_hw_type, mujoco_model=final_mujoco_model,
-        mujoco_headless=mujoco_headless, wrist_camera_urdf=wrist_camera_urdf,
+    controller_mode = (
+        LaunchConfiguration('controller_mode').perform(context) or modes['default_mode']
     )
+    if controller_mode not in modes['modes']:
+        raise ValueError(
+            f'Unknown controller_mode {controller_mode!r}; choose from {list(modes["modes"])}'
+        )
 
-    robot_description = {
-        'robot_description': ParameterValue(Command([xacro_cmd]), value_type=str)
+    # MuJoCo reads its model from disk. Forward the same wrist/camera choices and
+    # stiffness fit used by the URDF and sag controller.
+    mujoco_model = ''
+    mujoco_xml = ''
+    plugin_params = []
+
+    if hardware_type == 'mujoco':
+        pkg_mujoco = FindPackageShare('so_arm_mujoco').perform(context)
+        mujoco_args = {
+            'so_arm_config': model,
+            'scene': 'arena' if mujoco_arena else 'flat',
+            '6dof': str(six_dof).lower(),
+            'wrist_camera_mjcf': wrist_camera,
+        }
+        if model == 'so101':
+            mujoco_args.update(
+                {
+                    f'k_eff_{joint}': stiffness
+                    for joint, stiffness in zip(SAG_JOINTS, sag_profiles['real']['k_eff'])
+                }
+            )
+        if six_dof:
+            for name in (
+                'wrist_yaw_lower',
+                'wrist_yaw_upper',
+                'wrist_roll_lower',
+                'wrist_roll_upper',
+                'wrist_flex_upper',
+            ):
+                if name in urdf_args:
+                    mujoco_args[name] = urdf_args[name]
+
+        command = [
+            xacro,
+            f'{pkg_mujoco}/mjcf/so_arm.mjcf.xacro',
+            *[f'{key}:={value}' for key, value in mujoco_args.items()],
+        ]
+        mujoco_xml = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        with tempfile.NamedTemporaryFile(
+            mode='w',
+            suffix='.xml',
+            prefix=f'{model}_mujoco_',
+            delete=False,
+        ) as stream:
+            stream.write(mujoco_xml)
+            mujoco_model = stream.name
+
+        # The external stop plugin has an absolute default service name. Override
+        # it so one namespaced arm cannot operate another arm's emergency stop.
+        plugin_params = [
+            f'{pkg_mujoco}/config/mujoco_ros2_control_plugins.yaml',
+            {'mujoco_plugins.emergency_stop_plugin.service_name': stop_service},
+        ]
+        if model == 'so101' and wrist_camera == 'true':
+            plugin_params.append(
+                f'{pkg_mujoco}/config/mujoco_ros2_control_plugins_so101_camera.yaml'
+            )
+            plugin_params.append(
+                {
+                    'mujoco_plugins.mujoco_camera_plugin.wrist_cam.frame_name': (
+                        f'{frame_prefix}wrist_camera_' 'optical_frame'
+                    ),
+                }
+            )
+
+    # Build the URDF once and give exactly that description to both ROS nodes.
+    # The normal arm keeps roll=5/gripper=6; 6DOF uses yaw=5/roll=6/gripper=7.
+    if six_dof:
+        for joint, default in [('wrist_roll', 6), ('gripper', 7)]:
+            urdf_args[f'{joint}_motor_id'] = urdf_args.get(f'{joint}_6dof_motor_id', default)
+
+    if serial_port:
+        urdf_args['serial_port'] = serial_port
+    if use_mock:
+        urdf_args['use_mock'] = use_mock
+
+    mock_enabled = str(urdf_args.get('use_mock', False)).lower() in ('true', '1')
+    urdf_args['ros2_control_hardware_type'] = hardware_type
+    if hardware_type == 'mujoco':
+        urdf_args.update(mujoco_model=mujoco_model, mujoco_headless=mujoco_headless)
+    if model == 'so101':
+        urdf_args.update({'wrist_camera_urdf': wrist_camera, '6dof': six_dof})
+
+    command = [
+        xacro,
+        f'{pkg_desc}/urdf/{model}/{model}.urdf.xacro',
+        *[
+            f'{key}:={str(value).lower() if isinstance(value, bool) else value}'
+            for key, value in urdf_args.items()
+        ],
+    ]
+    urdf = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    robot_description = {'robot_description': ParameterValue(urdf, value_type=str)}
+
+    # Extend controller joint lists for the optional wrist. The three compensated
+    # joints and their fitted coefficients retain their existing order.
+    if six_dof:
+        for node in controllers.values():
+            params = node.get('ros__parameters', {})
+            for field in ('joints', 'command_joints'):
+                names = params.get(field, [])
+                for roll in ('wrist_roll_joint', 'sag_compensator/wrist_roll_joint'):
+                    yaw = roll.replace('wrist_roll_joint', 'wrist_yaw_joint')
+                    if roll in names and yaw not in names:
+                        names.insert(names.index(roll), yaw)
+            constraints = params.get('constraints', {})
+            if 'wrist_roll_joint' in constraints:
+                constraints['wrist_yaw_joint'] = dict(constraints['wrist_roll_joint'])
+
+        names = bridge_params['joint_names']
+        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
+
+    sag_profile = 'mujoco' if hardware_type == 'mujoco' else 'mock' if mock_enabled else 'real'
+    sag_params = controllers['/**/sag_compensator']['ros__parameters']
+    sag_params.update(sag_profiles[sag_profile])
+
+    if hardware_type == 'mujoco':
+        # MuJoCo position actuators accept one command mode at a time. Claiming
+        # velocity too would switch the actuator away from position control.
+        sag_params['interfaces'] = ['position']
+        for name in ('so_arm_controller', 'arm_trajectory_controller'):
+            controllers[f'/**/{name}']['ros__parameters']['command_interfaces'] = ['position']
+
+        if model == 'so101':
+            actuators = {
+                a.get('name'): a for a in ElementTree.fromstring(mujoco_xml).iter('position')
+            }
+            sag_params['k_eff'] = [
+                float(actuators[f'{joint}_joint'].get('kp')) for joint in SAG_JOINTS
+            ]
+
+    # Every spawner reads the same resolved controller YAML, including on ROS
+    # releases that do not forward controller_manager parameters to controllers.
+    with tempfile.NamedTemporaryFile(
+        mode='w',
+        suffix='.yaml',
+        prefix='so_arm_control_',
+        delete=False,
+    ) as stream:
+        yaml.safe_dump(controllers, stream)
+        control_yaml = stream.name
+
+    # Hardware-specific telemetry is absent from the MuJoCo interface.
+    joints = controllers['/**/joint_state_broadcaster']['ros__parameters']['joints']
+    state_interfaces = ['effort']
+    if hardware_type == 'real':
+        state_interfaces += ['voltage', 'temperature', 'current', 'is_moving']
+
+    telemetry = {
+        '/**/state_interfaces_broadcaster': {
+            'ros__parameters': {
+                'interfaces': [
+                    f'{joint}/{interface}' for joint in joints for interface in state_interfaces
+                ],
+            }
+        }
     }
+    with tempfile.NamedTemporaryFile(
+        mode='w',
+        suffix='.yaml',
+        prefix='so_arm_state_ifaces_',
+        delete=False,
+    ) as stream:
+        yaml.safe_dump(telemetry, stream)
+        telemetry_yaml = stream.name
 
-    robot_state_publisher_node = Node(
+    # Only construct the selected hardware host. MuJoCo publishes its own clock.
+    if hardware_type == 'mujoco':
+        control_node = Node(
+            package='mujoco_ros2_control',
+            executable='ros2_control_node',
+            parameters=[robot_description, control_yaml, *plugin_params, {'use_sim_time': True}],
+            output='both',
+        )
+    else:
+        control_node = Node(
+            package='controller_manager',
+            executable='ros2_control_node',
+            parameters=[robot_description, control_yaml, {'use_sim_time': use_sim_time}],
+            output='log',
+            emulate_tty=True,
+            arguments=['--ros-args', '--log-level', 'rclcpp:=ERROR'],
+        )
+
+    robot_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
-        output='log',
-        parameters=[robot_description, {'use_sim_time': use_sim_time, 'frame_prefix': frame_prefix}],
         name='robot_state_publisher',
+        parameters=[
+            robot_description,
+            {'use_sim_time': use_sim_time, 'frame_prefix': frame_prefix},
+        ],
+        output='log',
         emulate_tty=True,
         arguments=['--ros-args', '--log-level', 'WARN'],
     )
-
-    control_yaml = f'{pkg_ctrl}/config/control.yaml'
-
-    controller_manager = Node(
-        package='controller_manager',
-        executable='ros2_control_node',
-        parameters=[robot_description, control_yaml, {'use_sim_time': use_sim_time}],
-        output='log',
-        emulate_tty=True,
-        arguments=['--ros-args', '--log-level', 'rclcpp:=ERROR'],
-    )
-
-    # emergency_stop_plugin (mujoco_ros2_plugins) always applies; mujoco_camera_plugin
-    # (mujoco_ros2_control_plugins) only when the model actually has the wrist_cam camera in
-    # its MJCF - so100 has none, and SO101 drops it entirely when wrist_camera_urdf:=false.
-    mujoco_plugin_params = [f'{pkg_mujoco}/config/mujoco_ros2_control_plugins.yaml']
-    if model == 'so101' and wrist_camera_urdf.lower() == 'true':
-        mujoco_plugin_params.append(
-            f'{pkg_mujoco}/config/mujoco_ros2_control_plugins_so101_camera.yaml')
-
-    # Hosts the MuJoCo sim itself; always needs use_sim_time regardless of the launch arg.
-    mujoco_control_node = Node(
-        package='mujoco_ros2_control',
-        executable='ros2_control_node',
-        parameters=[
-            robot_description, control_yaml, *mujoco_plugin_params, {'use_sim_time': True},
-        ],
-        output='both',
-    )
-
-    control_node = mujoco_control_node if effective_hw_type == 'mujoco' else controller_manager
-
-    bridge_config = f'{pkg_ctrl}/config/joint_trajectory_bridge.yaml'
-
-    joint_trajectory_bridge_node = Node(
+    bridge = Node(
         package='so_arm_control',
         executable='joint_trajectory_bridge',
         name='joint_trajectory_bridge',
+        parameters=[bridge_params],
         output='screen',
-        parameters=[bridge_config],
     )
 
-    # Lyrical+ no longer forwards the controller_manager's parameters to controllers, so the
-    # spawners load control.yaml themselves.
-    spawner_params = (['--param-file', control_yaml]
-                      if os.environ.get('ROS_DISTRO') in ('lyrical', 'rolling') else [])
-    joint_state_broadcaster_spawner = Node(
-        package='controller_manager', executable='spawner',
-        arguments=['joint_state_broadcaster', '-c', 'controller_manager',
-                   '--controller-manager-timeout', '30', *spawner_params], output='both',
-    )
-    # /dynamic_joint_states is gone on Lyrical, so extra state goes through state_interfaces_broadcaster.
-    # Voltage/temperature/current/is_moving exist on real hardware only (see the URDF's ros2_control block).
-    joints = yaml.safe_load(open(control_yaml))['/**/joint_state_broadcaster']['ros__parameters']['joints']
-    state_ifaces = ['effort']
-    if effective_hw_type == 'real':
-        state_ifaces += ['voltage', 'temperature', 'current', 'is_moving']
-    with tempfile.NamedTemporaryFile(
-            mode='w', suffix='.yaml', prefix='so_arm_state_ifaces_', delete=False) as f:
-        yaml.safe_dump({'/**/state_interfaces_broadcaster': {'ros__parameters': {
-            'interfaces': [f'{j}/{i}' for j in joints for i in state_ifaces]}}}, f)
-    state_interfaces_broadcaster_spawner = Node(
-        package='controller_manager', executable='spawner',
-        arguments=['state_interfaces_broadcaster', '-c', 'controller_manager',
-                   '--controller-manager-timeout', '30', '--param-file', f.name], output='both',
-    )
-    # Motion controllers that would fight over the same joints are all loaded, but only the
-    # selected mode's are activated (controller_modes.yaml); the rest start --inactive.
-    modes = yaml.safe_load(open(f'{pkg_ctrl}/config/controller_modes.yaml'))
-    controller_mode = LaunchConfiguration('controller_mode').perform(context) or modes['default_mode']
-    active_motion = set(modes['modes'][controller_mode])
-    motion_controllers = sorted({c for names in modes['modes'].values() for c in names})
+    # Keep one host process per spawner stage. The standard spawner waits for the
+    # controller manager; process-exit events sequence the stages without sleeps.
+    spawner_options = {
+        'package': 'controller_manager',
+        'executable': 'spawner',
+        'namespace': ros_namespace,
+        'output': 'both',
+    }
+    manager_args = ['-c', controller_manager_name, '--controller-manager-timeout', '30']
+    controller_args = [*manager_args, '--param-file', control_yaml]
 
-    # sag_compensator is chained in front of the hardware: the motion controllers write to
-    # it, not to the joints. It is active in every mode and is spawned in the same call as the mode's
-    # active motion controllers, which ros2_control then activates together in dependency order (a
-    # separate, earlier spawner raced the activation of the controllers chained to it).
-    # control.yaml's parameters plus the block for this model and hardware type (sag_compensator.yaml,
-    # the file to edit for your own arm) go to that call as one file.
-    sag_profile = ('mujoco' if effective_hw_type == 'mujoco'
-                   else 'mock' if use_mock.lower() == 'true' else 'real')
-    effective_control = yaml.safe_load(open(control_yaml))
-    sag_params = effective_control['/**/sag_compensator']['ros__parameters']
-    sag_params.update(yaml.safe_load(open(f'{pkg_ctrl}/config/sag_compensator.yaml'))[model][sag_profile])
-    if sag_profile == 'mujoco' and model == 'so101':
-        # It has to cancel the stiffness the simulated servos actually got, so read it from the model.
-        actuators = {a.get('name'): a for a in ElementTree.fromstring(mjcf_xml).iter('position')}
-        sag_params['k_eff'] = [float(actuators[f'{joint}_joint'].get('kp')) for joint in SAG_JOINTS]
-    with tempfile.NamedTemporaryFile(
-            mode='w', suffix='.yaml', prefix='so_arm_control_', delete=False) as f:
-        yaml.safe_dump(effective_control, f)
+    joint_state_spawner = Node(
+        **spawner_options,
+        arguments=['joint_state_broadcaster', *controller_args],
+    )
+    active_names = modes['modes'][controller_mode]
     active_spawner = Node(
-        package='controller_manager', executable='spawner',
-        arguments=['sag_compensator', *[n for n in motion_controllers if n in active_motion],
-                   '-c', 'controller_manager', '--controller-manager-timeout', '30',
-                   '--param-file', f.name], output='both',
+        **spawner_options,
+        # Activate sag_compensator with its consumers so ros2_control resolves
+        # the chain in dependency order, rather than racing separate spawners.
+        arguments=['sag_compensator', *active_names, *controller_args],
+    )
+    telemetry_spawner = Node(
+        **spawner_options,
+        arguments=['state_interfaces_broadcaster', *manager_args, '--param-file', telemetry_yaml],
     )
 
-    # One process for all the inactive controllers: fewer Python processes starting at once, and
-    # overlapping spawners hung the Jazzy test run at shutdown.
-    inactive_names = [n for n in motion_controllers if n not in active_motion]
-    inactive_spawners = [Node(
-        package='controller_manager', executable='spawner',
-        arguments=[*inactive_names, '-c', 'controller_manager', '--controller-manager-timeout',
-                   '30', *spawner_params, '--inactive'],
-        output='both',
-    )] if inactive_names else []
+    motion_controllers = {name for names in modes['modes'].values() for name in names}
+    inactive_names = sorted(motion_controllers - set(active_names))
+    spawners = [joint_state_spawner, active_spawner, telemetry_spawner]
+    if inactive_names:
+        spawners.append(
+            Node(
+                **spawner_options,
+                arguments=[*inactive_names, *controller_args, '--inactive'],
+            )
+        )
 
-    # NOTE: lekiwi_control's stagger pattern (RegisterEventHandler+OnProcessStart) is NOT used
-    # here - actions fired from an event handler callback run outside the synchronous visit
-    # tree that PushRosNamespace relies on to apply namespacing, so under leader_follower's
-    # namespaced groups those spawners would silently target the wrong (unnamespaced)
-    # controller_manager. Plain TimerActions stay inside that tree and are namespace-safe.
-    controller_spawner_actions = [
-        TimerAction(period=2.0, actions=[joint_state_broadcaster_spawner]),
-        TimerAction(period=2.5, actions=[active_spawner]),
-        # After the active controllers: overlapping spawners hung the Jazzy test run at shutdown.
-        TimerAction(period=3.0, actions=[state_interfaces_broadcaster_spawner]),
-        *[TimerAction(period=3.5 + 0.5 * i, actions=[spawner])
-          for i, spawner in enumerate(inactive_spawners)],
+    startup_handlers = [
+        RegisterEventHandler(
+            OnProcessExit(
+                target_action=current,
+                on_exit=partial(_continue_startup, next_spawner=following),
+            )
+        )
+        for current, following in zip(spawners, [*spawners[1:], None])
     ]
 
-    return in_namespace(namespace, [
-        robot_state_publisher_node,
-        control_node,
-        *controller_spawner_actions,
-        joint_trajectory_bridge_node,
-    ])
+    return [
+        GroupAction(
+            [
+                PushRosNamespace(namespace),
+                SetParameter(name='use_sim_time', value=use_sim_time),
+                *startup_handlers,
+                robot_state_publisher,
+                control_node,
+                joint_state_spawner,
+                bridge,
+            ]
+        )
+    ]
 
 
 def generate_launch_description():
     declared_arguments = [
+        DeclareLaunchArgument(
+            '6dof',
+            default_value='false',
+            choices=['true', 'false'],
+            description='SO101 only: enable the additional wrist yaw joint',
+        ),
         DeclareLaunchArgument(
             'model',
             default_value='so101',
@@ -244,8 +394,16 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'use_sim_time',
-            default_value='false',
-            description='Use /clock from a simulator.',
+            default_value=PythonExpression(
+                [
+                    "'",
+                    LaunchConfiguration('ros2_control_hardware_type', default='real'),
+                    "' == 'mujoco'",
+                ]
+            ),
+            description=(
+                'Use /clock; defaults to true for MuJoCo ' 'and false for real/mock hardware.'
+            ),
         ),
         DeclareLaunchArgument(
             'ros2_control_hardware_type',
@@ -283,7 +441,9 @@ def generate_launch_description():
                 'in so_arm_bringup for that).'
             ),
         ),
-        namespace_arg(),
+        DeclareLaunchArgument(
+            'namespace', default_value='', description='ROS namespace for this arm'
+        ),
         DeclareLaunchArgument(
             'controller_mode',
             default_value='',

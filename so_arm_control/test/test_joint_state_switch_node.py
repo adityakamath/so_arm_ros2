@@ -18,30 +18,32 @@ get_logger()) - the actual production logic under test, not a reimplementation o
 
 import types
 
+import pytest
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
-
 from so_arm_control.joint_state_switch_node import JointStateSwitchNode
 
 
 class TestRealConstruction:
-
     def test_constructs_without_error(self):
-        """Regression test for _own_switch_cb/_on_status_topic once being undefined.
+        """
+        Regression test for _own_switch_cb/_on_status_topic once being undefined.
 
         'ik' has neither own_service nor status_topic, so this alone wouldn't have caught it -
         'gui' (own_service) and 'replay' (status_topic) exercise both missing-method code paths
         that only broke at real construction time, not in the doubles above.
         """
-        node = JointStateSwitchNode(parameter_overrides=[
-            Parameter('output_topic', Parameter.Type.STRING, '/joint_commands'),
-            Parameter('inputs', Parameter.Type.STRING_ARRAY, ['replay', 'gui', 'ik']),
-            Parameter('replay.topic', Parameter.Type.STRING, '/joint_commands_replay'),
-            Parameter('replay.status_topic', Parameter.Type.STRING, '/replay_active'),
-            Parameter('gui.topic', Parameter.Type.STRING, '/joint_commands_gui'),
-            Parameter('gui.own_service', Parameter.Type.STRING, '/joint_state_switch'),
-            Parameter('ik.topic', Parameter.Type.STRING, '/joint_commands_ik'),
-        ])
+        node = JointStateSwitchNode(
+            parameter_overrides=[
+                Parameter('output_topic', Parameter.Type.STRING, '/joint_commands'),
+                Parameter('inputs', Parameter.Type.STRING_ARRAY, ['replay', 'gui', 'ik']),
+                Parameter('replay.topic', Parameter.Type.STRING, '/joint_commands_replay'),
+                Parameter('replay.status_topic', Parameter.Type.STRING, '/replay_active'),
+                Parameter('gui.topic', Parameter.Type.STRING, '/joint_commands_gui'),
+                Parameter('gui.own_service', Parameter.Type.STRING, '/joint_state_switch'),
+                Parameter('ik.topic', Parameter.Type.STRING, '/joint_commands_ik'),
+            ]
+        )
         node.destroy_node()
 
 
@@ -56,10 +58,12 @@ def _make_double(node, inputs, *, max_velocity=None, default_velocity=2.0, perio
         _own_service_pubs={
             inp['name']: types.SimpleNamespace(
                 publish=lambda msg, name=inp['name']: own_service_published.setdefault(
-                    name, [],
+                    name,
+                    [],
                 ).append(msg.data),
             )
-            for inp in inputs if inp['own_service']
+            for inp in inputs
+            if inp['own_service']
         },
         _timer=types.SimpleNamespace(timer_period_ns=period_s * 1e9),
         _max_velocity=max_velocity or {},
@@ -85,12 +89,21 @@ def _make_double(node, inputs, *, max_velocity=None, default_velocity=2.0, perio
 def _inputs():
     """Priority order: replay (highest) > gui > ik (no-service fallback, must be last)."""
     return [
-        {'name': 'replay', 'active': False, 'latest': None,
-         'own_service': '', 'status_topic': '/replay_active'},
-        {'name': 'gui', 'active': False, 'latest': None,
-         'own_service': '/joint_state_switch', 'status_topic': ''},
-        {'name': 'ik', 'active': False, 'latest': None,
-         'own_service': '', 'status_topic': ''},
+        {
+            'name': 'replay',
+            'active': False,
+            'latest': None,
+            'own_service': '',
+            'status_topic': '/replay_active',
+        },
+        {
+            'name': 'gui',
+            'active': False,
+            'latest': None,
+            'own_service': '/joint_state_switch',
+            'status_topic': '',
+        },
+        {'name': 'ik', 'active': False, 'latest': None, 'own_service': '', 'status_topic': ''},
     ]
 
 
@@ -102,7 +115,6 @@ def _activate(inputs, *names):
 
 
 class TestActiveInputName:
-
     def test_fallback_wins_when_nothing_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
         assert double._active_input_name() == 'ik'
@@ -121,7 +133,6 @@ class TestActiveInputName:
 
 
 class TestSetActive:
-
     def test_marks_named_input_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
         double._set_active('gui', True)
@@ -140,15 +151,16 @@ class TestSetActive:
 
 
 class TestStatusPropagation:
-
     def test_status_topic_updates_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
         from std_msgs.msg import Bool
+
         double._on_status_topic('replay', Bool(data=True))
         assert double._active_input_name() == 'replay'
 
     def test_own_switch_cb_publishes_and_activates(self, ros_node):
         from std_srvs.srv import SetBool
+
         double = _make_double(ros_node, _inputs())
         double._own_switch_cb(SetBool.Request(data=True), SetBool.Response(), name='gui')
         assert double._active_input_name() == 'gui'
@@ -156,6 +168,12 @@ class TestStatusPropagation:
 
 
 class TestHandle:
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+    def test_bad_input_retains_last_valid_target(self, ros_node, bad):
+        double = _make_double(ros_node, _activate(_inputs(), 'gui'))
+        double._handle(JointState(name=['j1'], position=[0.1]), name='gui')
+        double._handle(JointState(name=['j1'], position=[bad]), name='gui')
+        assert next(i for i in double._inputs if i['name'] == 'gui')['latest'] == {'j1': 0.1}
 
     def test_records_latest_for_active_input(self, ros_node):
         double = _make_double(ros_node, _activate(_inputs(), 'replay'))
@@ -163,7 +181,7 @@ class TestHandle:
         assert next(i for i in double._inputs if i['name'] == 'replay')['latest'] == {'j1': 0.5}
 
     def test_records_latest_for_inactive_input_too(self, ros_node):
-        """Kept fresh even while inactive, so there's an immediate target the moment it wins."""
+        """Retain inactive inputs so their latest target is ready when selected."""
         double = _make_double(ros_node, _activate(_inputs(), 'replay'))
         double._handle(JointState(name=['j1'], position=[0.1]), name='gui')
         assert next(i for i in double._inputs if i['name'] == 'gui')['latest'] == {'j1': 0.1}
@@ -176,7 +194,6 @@ class TestHandle:
 
 
 class TestOnTimer:
-
     def test_no_publish_when_active_input_has_no_data_yet(self, ros_node):
         double = _make_double(ros_node, _inputs())  # ik active (fallback), nothing published to it
         double._on_timer()

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""launch_testing integration test for teleop.launch.py, the composed control+teleop stack -
-uses use_mock:=true against ros2_control_hardware_type:=real (requires sts_hardware_interface
-built). Covers the composition itself and the record/replay filesystem round trip."""
+"""
+Test composed teleop bringup and recording with mock hardware.
+
+launch_testing integration test for teleop.launch.py, the composed control+teleop stack - uses
+use_mock:=true against ros2_control_hardware_type:=real (requires sts_hardware_interface
+built). Covers the composition itself and the record/replay filesystem round trip.
+"""
 
 import os
 import shutil
@@ -13,11 +17,11 @@ import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
+from launch_test_support import make_node
 import launch_testing
 import launch_testing.actions
 import pytest
 import rclpy
-from so_arm_control.so_arm_utils.launch_test_support import make_node
 from std_srvs.srv import SetBool, Trigger
 
 # recordings_dir isn't exposed as a launch arg, so this writes into the real recordings dir -
@@ -28,25 +32,32 @@ _REAL_RECORDINGS_DIR = os.path.join(_WS_ROOT, 'src', 'so_arm_ros2', 'so_arm_brin
 
 @pytest.mark.launch_test
 def generate_test_description():
-    so_arm_launch = launch.substitutions.PathJoinSubstitution([
-        launch_ros.substitutions.FindPackageShare('so_arm_bringup'), 'launch', 'teleop.launch.py',
-    ])
+    so_arm_launch = launch.substitutions.PathJoinSubstitution(
+        [
+            launch_ros.substitutions.FindPackageShare('so_arm_bringup'),
+            'launch',
+            'teleop.launch.py',
+        ]
+    )
     so_arm = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(so_arm_launch),
         # wrist_camera:=false - no camera hardware in CI; this test covers the record/replay +
         # teleop composition, not the camera.
         launch_arguments={
-            'model': 'so101', 'use_mock': 'true', 'wrist_camera': 'false',
+            'model': 'so101',
+            'use_mock': 'true',
+            'wrist_camera': 'false',
         }.items(),
     )
-    return launch.LaunchDescription([
-        so_arm,
-        launch_testing.actions.ReadyToTest(),
-    ]), {}
+    return launch.LaunchDescription(
+        [
+            so_arm,
+            launch_testing.actions.ReadyToTest(),
+        ]
+    ), {}
 
 
 class TestComposedStackComesUp(unittest.TestCase):
-
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_bringup_teleop')
@@ -90,7 +101,9 @@ class TestRecordingIntegration(unittest.TestCase):
         return future.result()
 
     def test_start_stop_writes_a_bag(self):
-        before = set(os.listdir(_REAL_RECORDINGS_DIR)) if os.path.isdir(_REAL_RECORDINGS_DIR) else set()
+        before = (
+            set(os.listdir(_REAL_RECORDINGS_DIR)) if os.path.isdir(_REAL_RECORDINGS_DIR) else set()
+        )
 
         start = self._call(True)
         self.assertTrue(start is not None and start.success, getattr(start, 'message', None))
@@ -105,7 +118,9 @@ class TestRecordingIntegration(unittest.TestCase):
         new_recordings = after - before
         try:
             self.assertEqual(
-                len(new_recordings), 1, f'expected one new recording, found {new_recordings}',
+                len(new_recordings),
+                1,
+                f'expected one new recording, found {new_recordings}',
             )
             bag_dir = os.path.join(_REAL_RECORDINGS_DIR, next(iter(new_recordings)))
             self.assertTrue(os.path.isfile(os.path.join(bag_dir, 'metadata.yaml')))
@@ -116,13 +131,13 @@ class TestRecordingIntegration(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
-
     def test_exit_codes(self, proc_info):
         # -2 (SIGINT): this stack's own nodes catch it and exit 0 via spin_and_shutdown, but
         # joy_teleop exits with the raw signal - see test_teleop_launch.py for the same quirk.
         for info in proc_info:
             allowable = [0, -2, 1] if 'joy_teleop' in info.process_name else [0, -2]
             self.assertIn(
-                info.returncode, allowable,
+                info.returncode,
+                allowable,
                 f'Proc {info.process_name} exited with code {info.returncode}',
             )

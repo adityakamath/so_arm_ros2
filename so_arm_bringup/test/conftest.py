@@ -1,4 +1,5 @@
 """Shared pytest fixtures for so_arm_bringup tests."""
+
 import pytest
 import rclpy
 

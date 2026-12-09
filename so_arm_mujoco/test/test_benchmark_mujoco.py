@@ -1,16 +1,18 @@
 """so_arm_mujoco.benchmark_mujoco: headless step-response measurement, no GUI required."""
+
 import json
 
 import mujoco
-
+import pytest
 from so_arm_mujoco.benchmark_mujoco import benchmark, main, STEP_FRACTIONS
 from so_arm_mujoco.simulation import build_model_xml, Simulation
 
 
-def test_benchmark_covers_every_joint_and_step_fraction():
-    sim = Simulation(mujoco.MjModel.from_xml_string(build_model_xml('so101')))
+@pytest.mark.parametrize('six_dof', [False, True])
+def test_benchmark_covers_every_joint_and_step_fraction(six_dof):
+    sim = Simulation(mujoco.MjModel.from_xml_string(build_model_xml('so101', six_dof=six_dof)))
 
-    rows = benchmark('so101')
+    rows = benchmark('so101', six_dof=six_dof)
 
     assert len(rows) == len(sim.joint_names) * len(STEP_FRACTIONS)
     assert {row['joint'] for row in rows} == set(sim.joint_names)
@@ -36,3 +38,14 @@ def test_main_writes_json_report(tmp_path):
     rows = json.loads(output.read_text())
     assert rows
     assert all(row['model'] == 'so101' for row in rows)
+
+
+def test_six_dof_cli_selects_so101_and_reports_yaw(tmp_path):
+    path = tmp_path / 'six_dof.json'
+    main(['--6dof', '--output', str(path)])
+    rows = json.loads(path.read_text())
+    assert len(rows) == 7 * len(STEP_FRACTIONS)
+    assert all(row['model'] == 'so101' and row['six_dof'] for row in rows)
+    assert any(row['joint'] == 'wrist_yaw_joint' for row in rows)
+    with pytest.raises(SystemExit):
+        main(['--model', 'so100', '--6dof', '--output', str(path)])

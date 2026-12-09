@@ -1,12 +1,29 @@
-#!/usr/bin/env python3
-"""Parse per-joint velocity limits and position limits from a rendered robot_description URDF."""
+"""Lightweight joint-message and URDF helpers shared by arm control nodes."""
 
+import math
 import xml.etree.ElementTree as ElementTree
 
+VALID_MODELS = ('so100', 'so101')
+
+
+def joint_positions(message) -> dict[str, float]:
+    """Return a position map, rejecting truncated, ambiguous or non-finite messages."""
+    names, positions = message.name, message.position
+    if not names or len(names) != len(positions):
+        raise ValueError('joint names and positions must be nonempty and have equal lengths')
+    if len(set(names)) != len(names) or not all(names):
+        raise ValueError('joint names must be nonempty and unique')
+    if not all(math.isfinite(value) for value in positions):
+        raise ValueError('joint positions must be finite')
+    return dict(zip(names, positions))
+
+
 def parse_joint_velocity_and_limits(
-    urdf_xml: str, joint_names: list[str] | None,
+    urdf_xml: str,
+    joint_names: list[str] | None,
 ) -> tuple[dict[str, float], dict[str, tuple[float, float]]]:
-    """Return (max_velocity, limits) parsed from urdf_xml.
+    """
+    Return (max_velocity, limits) parsed from urdf_xml.
 
     max_velocity prefers ros2_control's own <param name="max_velocity"> (the real, servo-derived
     ceiling) over the kinematic <joint>'s own <limit velocity="..."> (a dummy placeholder in this

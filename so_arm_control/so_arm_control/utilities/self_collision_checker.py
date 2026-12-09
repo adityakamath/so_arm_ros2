@@ -6,8 +6,7 @@ import xml.etree.ElementTree as ElementTree
 
 from ament_index_python.packages import get_package_share_directory
 import numpy as np
-
-from so_arm_control.so_arm_utils.rotation import rpy_to_R
+from scipy.spatial.transform import Rotation
 
 try:
     import fcl
@@ -59,7 +58,8 @@ class SelfCollisionChecker:
             ) from _FCL_IMPORT_ERROR
         if stlmesh is None:
             raise RuntimeError(
-                'numpy-stl is required for self-collision checking mesh loading but is not installed. '
+                'numpy-stl is required for self-collision checking mesh loading '
+                'but is not installed. '
                 'Install it with: pip install -r so_arm_control/requirements.txt '
                 '(or disable self-collision checking via enable_self_collision_check:=false).'
             ) from _STL_IMPORT_ERROR
@@ -79,10 +79,14 @@ class SelfCollisionChecker:
                 if mesh_el is not None:
                     # <mesh scale> is optional; some STLs (the camera mount) are in millimetres.
                     scale = np.array([float(s) for s in mesh_el.get('scale', '1 1 1').split()])
-                    meshes.append((
-                        _resolve_package_uri(mesh_el.get('filename')), xyz, rpy,
-                        np.broadcast_to(scale, 3),
-                    ))
+                    meshes.append(
+                        (
+                            _resolve_package_uri(mesh_el.get('filename')),
+                            xyz,
+                            rpy,
+                            np.broadcast_to(scale, 3),
+                        )
+                    )
             if meshes:
                 self._link_meshes[link.get('name')] = meshes
 
@@ -103,8 +107,13 @@ class SelfCollisionChecker:
             else:
                 limit = None
             self._joints[joint.get('name')] = {
-                'parent': parent, 'child': child, 'xyz': xyz, 'rpy': rpy,
-                'axis': axis, 'type': joint.get('type'), 'limit': limit,
+                'parent': parent,
+                'child': child,
+                'xyz': xyz,
+                'rpy': rpy,
+                'axis': axis,
+                'type': joint.get('type'),
+                'limit': limit,
             }
             self._children_of.setdefault(parent, []).append(joint.get('name'))
 
@@ -130,7 +139,7 @@ class SelfCollisionChecker:
             model.beginModel()
             all_verts = []
             for mesh_path, xyz, rpy, scale in meshes:
-                R, t = rpy_to_R(*rpy), np.array(xyz)
+                R, t = Rotation.from_euler('xyz', rpy).as_matrix(), np.array(xyz)
                 verts = stlmesh.Mesh.from_file(mesh_path).vectors.reshape(-1, 3) * scale @ R.T + t
                 for i in range(0, len(verts), 3):
                     model.addTriangle(verts[i], verts[i + 1], verts[i + 2])
@@ -150,7 +159,10 @@ class SelfCollisionChecker:
         }
 
         links = list(self._link_models)
+        # Keep ament's slice spacing where it differs from the formatter.
+        # fmt: off
         candidate_pairs = [(a, b) for i, a in enumerate(links) for b in links[i + 1:]]
+        # fmt: on
 
         # Pairs already touching at rest are a valid touch, not a collision - checked once since
         # non-adjacent links only get close by coincidence, not as a function of one joint.
@@ -219,13 +231,17 @@ class SelfCollisionChecker:
             R_p, t_p = transforms[parent]
             for jname in self._children_of.get(parent, []):
                 j = self._joints[jname]
-                R_j = rpy_to_R(*j['rpy'])
+                R_j = Rotation.from_euler('xyz', j['rpy']).as_matrix()
                 if j['type'] in ('revolute', 'continuous'):
                     axis = np.array(j['axis'])
                     angle = joint_values.get(jname, 0.0)
-                    K = np.array([
-                        [0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0],
-                    ])
+                    K = np.array(
+                        [
+                            [0, -axis[2], axis[1]],
+                            [axis[2], 0, -axis[0]],
+                            [-axis[1], axis[0], 0],
+                        ]
+                    )
                     R_j = R_j @ (np.eye(3) + np.sin(angle) * K + (1 - np.cos(angle)) * (K @ K))
                 R_c, t_c = R_p @ R_j, t_p + R_p @ np.array(j['xyz'])
                 transforms[j['child']] = (R_c, t_c)
@@ -262,7 +278,9 @@ class SelfCollisionChecker:
         return colliding
 
     def check(
-        self, joint_values: dict, pairs: list[tuple[str, str]] | None = None,
+        self,
+        joint_values: dict,
+        pairs: list[tuple[str, str]] | None = None,
     ) -> list[tuple[str, str]]:
-        """Return the (link_a, link_b) pairs colliding; checks `pairs` or every tracked pair."""
+        """Return colliding link pairs from the requested set or all tracked pairs."""
         return self._collide(joint_values, pairs if pairs is not None else self.checked_pairs)

@@ -1,10 +1,14 @@
-"""The SO101's load-carrying joints take their stiffness from the fitted k_eff (passed to the xacro
-by control.launch.py), scale damping, armature, friction and force limit with it, and never go
-below the stiffness and friction floors."""
+"""
+Check fitted servo stiffness and scaled dynamics against the shared xacro model.
+
+The SO101's load-carrying joints take their stiffness from the fitted k_eff (passed to the
+xacro by control.launch.py), scale damping, armature, friction and force limit with it, and
+never go below the stiffness and friction floors.
+"""
+
 import xml.etree.ElementTree as ET
 
 import pytest
-
 from so_arm_mujoco.simulation import description_share_dir, mujoco_share_dir
 
 xacro = pytest.importorskip('xacro')
@@ -32,9 +36,14 @@ def _servo(root, joint):
     actuator = root.find(f"actuator/position[@name='{joint}_joint']")
     body = root.find(f".//joint[@name='{joint}_joint']")
     low, high = (float(v) for v in actuator.get('forcerange').split())
-    return {'kp': float(actuator.get('kp')), 'force': high, 'low': low,
-            'damping': float(body.get('damping')), 'friction': float(body.get('frictionloss')),
-            'armature': float(body.get('armature'))}
+    return {
+        'kp': float(actuator.get('kp')),
+        'force': high,
+        'low': low,
+        'damping': float(body.get('damping')),
+        'friction': float(body.get('frictionloss')),
+        'armature': float(body.get('armature')),
+    }
 
 
 def test_stiffness_follows_k_eff_above_the_floor():
@@ -45,13 +54,14 @@ def test_stiffness_follows_k_eff_above_the_floor():
 def test_stiffness_never_goes_below_30_percent_of_the_identified_value():
     floor = 0.3 * KP
     for joint in SAG:
-        servo = _servo(_compile(**{j: 1.0 for j in SAG}), joint)
+        servo = _servo(_compile(**dict.fromkeys(SAG, 1.0)), joint)
         assert servo['kp'] == pytest.approx(floor, abs=1e-3), joint
 
 
 def test_force_limit_and_damping_scale_with_stiffness():
-    servo = _servo(_compile(shoulder_lift=KP / 2, elbow_flex=KP / 2, wrist_flex=KP / 2),
-                   'shoulder_lift')
+    servo = _servo(
+        _compile(shoulder_lift=KP / 2, elbow_flex=KP / 2, wrist_flex=KP / 2), 'shoulder_lift'
+    )
     assert servo['force'] == pytest.approx(FORCE / 2, abs=1e-3)
     assert servo['low'] == pytest.approx(-FORCE / 2, abs=1e-3)
     assert servo['damping'] > 0 and servo['armature'] > 0
@@ -59,7 +69,7 @@ def test_force_limit_and_damping_scale_with_stiffness():
 
 def test_passive_friction_never_goes_below_half_the_identified_value():
     for joint in SAG:
-        servo = _servo(_compile(**{j: 1.0 for j in SAG}), joint)
+        servo = _servo(_compile(**dict.fromkeys(SAG, 1.0)), joint)
         assert servo['friction'] >= 0.5 * FRICTION - 1e-4, joint
 
 

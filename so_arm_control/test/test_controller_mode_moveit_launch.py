@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-launch_testing integration test for control.launch.py's `moveit` controller mode
+launch_testing integration test for control.launch.py's `moveit` controller mode.
+
 (config/controller_modes.yaml): the arm-only trajectory controller and the gripper action
 controller are active, and so_arm_controller - which would otherwise fight them for the same
 joints - is not. Needs no MoveIt; so_arm_moveit's own launch tests cover MoveIt on top of this.
@@ -9,9 +10,7 @@ joints - is not. Needs no MoveIt; so_arm_moveit's own launch tests cover MoveIt 
 import unittest
 
 from _launch_helpers import mode_description
-from so_arm_control.so_arm_utils.launch_test_support import (
-    controller_states, make_node, wait_for_action,
-)
+from launch_test_support import controller_states, make_node, wait_for_action
 import launch_testing
 import pytest
 
@@ -22,7 +21,6 @@ def generate_test_description():
 
 
 class TestMoveitMode(unittest.TestCase):
-
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_moveit_mode')
@@ -33,9 +31,12 @@ class TestMoveitMode(unittest.TestCase):
 
     def test_moveit_controllers_are_active_and_teleop_one_is_not(self):
         want = {
-            'joint_state_broadcaster': 'active', 'state_interfaces_broadcaster': 'active',
-            'arm_trajectory_controller': 'active', 'gripper_controller': 'active',
-            'so_arm_controller': 'inactive', 'forward_position_controller': 'inactive',
+            'joint_state_broadcaster': 'active',
+            'state_interfaces_broadcaster': 'active',
+            'arm_trajectory_controller': 'active',
+            'gripper_controller': 'active',
+            'so_arm_controller': 'inactive',
+            'forward_position_controller': 'inactive',
         }
         states = controller_states(self._node, want=want)
         for name, state in want.items():
@@ -56,10 +57,10 @@ class TestMoveitMode(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
-
     def test_exit_codes(self, proc_info):
         for info in proc_info:
             self.assertIn(
-                info.returncode, [0, -2],
+                info.returncode,
+                [0, -2],
                 f'Proc {info.process_name} exited with code {info.returncode}',
             )

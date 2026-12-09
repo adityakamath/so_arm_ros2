@@ -15,11 +15,13 @@ __new__()/Node.__init__() directly.
 import itertools
 
 # Must be this file's first non-stdlib import - teleop_ik_node transitively imports
-# so_arm_utils.kinematics, which needs pinocchio's numpy 1.x ABI; geometry_msgs.msg (below)
+# utilities.kinematics, which needs pinocchio's numpy 1.x ABI; geometry_msgs.msg (below)
 # already pulls in the wrong (user-site, numpy 2.x) one if imported first. See conftest.py.
 from so_arm_control.teleop_ik_node import TeleopIkNode
 
-from geometry_msgs.msg import TwistStamped
+# isort: split
+
+from geometry_msgs.msg import TwistStamped  # noqa: I100 - native ABI initialization runs first
 import pytest
 from rclpy.duration import Duration
 from rclpy.node import Node as RclpyNode
@@ -29,12 +31,27 @@ _name_counter = itertools.count()
 
 
 class TestRealConstruction:
-
     def test_constructs_without_error(self):
-        node = TeleopIkNode(parameter_overrides=[
-            Parameter('end_effector_link', Parameter.Type.STRING, 'end_effector_link'),
-        ])
+        node = TeleopIkNode(
+            parameter_overrides=[
+                Parameter('end_effector_link', Parameter.Type.STRING, 'end_effector_link'),
+            ]
+        )
         node.destroy_node()
+
+    def test_six_dof_solves_and_limits_the_new_joint(self):
+        node = TeleopIkNode(
+            parameter_overrides=[
+                Parameter('end_effector_link', Parameter.Type.STRING, 'end_effector_link'),
+                Parameter('6dof', Parameter.Type.BOOL, True),
+            ]
+        )
+        try:
+            assert node._joint_names[-2:] == ['wrist_yaw_joint', 'wrist_roll_joint']
+            assert len(node._all_joint_names) == 7
+            assert node._limiter.joint_names == node._all_joint_names
+        finally:
+            node.destroy_node()
 
 
 def _make_node():
@@ -44,6 +61,7 @@ def _make_node():
     node._target_roll = 0.0
     node._target_max_reach = None
     node._last_twist_time = None
+    node._motion_requested = False
     node._estop_active = False
     node._own_input_name = 'ik'
     node._active_input = 'ik'
@@ -63,7 +81,6 @@ def node():
 
 
 class TestClampPositionToReach:
-
     def test_within_reach_is_untouched(self, node):
         node._position = [0.1, 0.0, 0.0]
         node._target_max_reach = 0.45
@@ -88,6 +105,14 @@ class TestClampPositionToReach:
 
 
 class TestOnTwistIntegration:
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+    def test_bad_twist_does_not_poison_target(self, node, bad):
+        node._last_twist_time = node.get_clock().now() - Duration(seconds=0.1)
+        before = list(node._position)
+        node._on_twist(self._twist(vx=bad))
+        assert node._position == before
+        node._on_gripper_teleop(type('Input', (), {'data': bad})())
+        assert node._gripper_raw is None
 
     def _twist(self, vx=0.0, vy=0.0, vz=0.0, wx=0.0):
         msg = TwistStamped()
@@ -167,3 +192,51 @@ class TestComputeGripperTarget:
         assert node._compute_gripper_target() == pytest.approx(0.5)
 
 
+class TestStartupHold:
+    @pytest.mark.parametrize('six_dof', [False, True])
+    def test_idle_teleop_holds_seed_and_requires_feedback_before_solving(self, six_dof):
+        from unittest.mock import Mock
+
+        from sensor_msgs.msg import JointState
+
+        node = TeleopIkNode(
+            parameter_overrides=[
+                Parameter('end_effector_link', Parameter.Type.STRING, 'end_effector_link'),
+                Parameter('6dof', Parameter.Type.BOOL, six_dof),
+            ]
+        )
+        try:
+            node._ik = Mock()
+            node._ik.fk_position.return_value = (0.2, 0.0, 0.2)
+            published = []
+            node._joint_pub.publish = published.append
+            node._on_timer()
+            assert not published
+            node._ik.solve.assert_not_called()
+            node._on_joint_states(JointState(name=['wrist_roll_joint'], position=[0.2]))
+            node._on_timer()
+            assert not node._seeded_from_fk
+            assert not published
+            initial = {name: 0.1 * index for index, name in enumerate(node._all_joint_names)}
+            feedback = JointState(name=list(initial), position=list(initial.values()))
+            node._on_joint_states(feedback)
+            node._on_timer()
+            assert dict(zip(published[-1].name, published[-1].position)) == initial
+            node._ik.solve.assert_not_called()
+            node._on_twist(TwistStamped())  # zero/deadman input must not align the wrist
+            node._on_timer()
+            node._ik.solve.assert_not_called()
+            twist = TwistStamped()
+            twist.twist.linear.x = 0.01
+            node._ik.solve.return_value = dict(initial)
+            node._on_twist(twist)
+            node._on_timer()
+            node._ik.solve.assert_called_once()
+            node._estop_active = True
+            node._on_timer()
+            assert not node._motion_requested
+            node._estop_active = False
+            node._on_timer()
+            node._ik.solve.assert_called_once()
+        finally:
+            node.destroy_node()
