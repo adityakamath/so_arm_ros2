@@ -98,7 +98,12 @@ jobs:
           # python-fcl/numpy-stl pull in their own numpy as a transitive dependency; without
           # --user that lands in /usr/local/lib (not matched by the filter) and shadows the
           # correct one, crashing pinocchio's import with a numpy ABI mismatch.
+          # The constraint pins that numpy to the apt version: an unpinned install picks the
+          # newest release (even a release candidate), and the apt scipy that
+          # self_collision_checker imports then fails with "numpy.dtype size changed".
+          python3 -c 'import numpy; print("numpy==" + numpy.__version__)' > /tmp/numpy-constraint.txt
           pip install --break-system-packages --user --ignore-installed \
+            -c /tmp/numpy-constraint.txt \
             -r src/so_arm_ros2/so_arm_control/requirements.txt
 
       - name: ROS style checks
@@ -202,7 +207,9 @@ jobs:
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           . install/setup.sh
+          python3 -c 'import numpy; print("numpy==" + numpy.__version__)' > /tmp/numpy-constraint.txt
           pip install --break-system-packages --user --ignore-installed \
+            -c /tmp/numpy-constraint.txt \
             -r src/so_arm_ros2/so_arm_mujoco/requirements.txt \
             -r src/so_arm_ros2/so_arm_mujoco/requirements-gym.txt
           cd src/so_arm_ros2/so_arm_mujoco/test
