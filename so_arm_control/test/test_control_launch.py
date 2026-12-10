@@ -99,6 +99,7 @@ def _collect_messages(node, topic, msg_type, duration, after_subscribed=None):
 
 
 class TestControlStackComesUp(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_control_launch')
@@ -283,6 +284,7 @@ class TestSagCompensatorIntegration(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
+
     def test_exit_codes(self, proc_info):
         # control.launch.py is control-only now (no teleop.launch.py, no joy_teleop) - see
         # so_arm_bringup's test_bringup_teleop_launch.py for the composed-stack exit-code test that

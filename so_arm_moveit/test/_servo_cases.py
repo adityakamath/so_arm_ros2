@@ -32,6 +32,7 @@ def _spin_for(node, seconds):
 
 
 class ServoCases:
+
     @classmethod
     def setUpClass(cls, namespace=''):
         cls._node = make_node('test_moveit_servo')

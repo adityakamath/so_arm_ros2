@@ -141,6 +141,7 @@ def generate_test_description(scenario):
 
 
 class TestSixDofStack(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls, scenario):
         case = CONFIGS[scenario]
@@ -559,6 +560,7 @@ class TestSixDofStack(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
+
     def test_exit_codes(self, proc_info, proc_output):
         known_teardown_crashes = []
         for info in proc_info:

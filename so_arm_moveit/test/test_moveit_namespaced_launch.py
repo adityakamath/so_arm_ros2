@@ -41,6 +41,7 @@ def generate_test_description():
 
 
 class TestNamespacedMoveItStack(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_moveit_namespaced')

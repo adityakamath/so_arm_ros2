@@ -38,6 +38,7 @@ def _teleop_yaml_overrides():
 
 
 class TestRealConstruction:
+
     def test_constructs_with_all_five_modes(self):
         node = TargetVisualizerNode(parameter_overrides=_teleop_yaml_overrides())
         try:
@@ -62,6 +63,7 @@ class TestRealConstruction:
 
 
 class TestRecordEstopFlash:
+
     def test_flashes_between_record_and_estop_when_both_active(self):
         node = TargetVisualizerNode(parameter_overrides=_teleop_yaml_overrides())
         try:

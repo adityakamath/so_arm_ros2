@@ -10,6 +10,7 @@ from so_arm_control.joint_state_switch_node import velocity_clamped_step
 
 
 class TestVelocityClampedStep:
+
     def test_steps_toward_target_at_capped_velocity(self):
         result = velocity_clamped_step(
             {'j1': 0.0},

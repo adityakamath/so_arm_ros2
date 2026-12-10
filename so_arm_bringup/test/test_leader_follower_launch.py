@@ -84,6 +84,7 @@ def _launch_args_of(include, ctx):
 
 
 class TestDeclaredArgs:
+
     def test_expected_args_declared(self, built):
         ld, _ = built
         names = {a.name for a in ld.entities if isinstance(a, DeclareLaunchArgument)}
@@ -106,6 +107,7 @@ class TestDeclaredArgs:
 
 
 class TestNamespacing:
+
     def test_exactly_four_groups(self, built):
         ld, _ = built
         assert len(_groups(ld)) == 4
@@ -117,6 +119,7 @@ class TestNamespacing:
 
 
 class TestLeaderGroup:
+
     def _leader_group(self, built):
         """Return the leader group that includes control rather than teleop."""
         ld, ctx = built
@@ -175,6 +178,7 @@ class TestLeaderGroup:
 
 
 class TestLeaderRecordReplayGroup:
+
     def _leader_record_replay_group(self, built):
         ld, ctx = built
         for g in _groups(ld):
@@ -213,6 +217,7 @@ class TestLeaderRecordReplayGroup:
 
 
 class TestFollowerTracksLeader:
+
     def _follower_group(self, built):
         ld, ctx = built
         for g in _groups(ld):

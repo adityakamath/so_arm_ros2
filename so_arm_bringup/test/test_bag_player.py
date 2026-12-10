@@ -38,12 +38,14 @@ def _write_bag(bag_dir, samples, topic='/joint_states'):
 
 
 class TestConstruction:
+
     def test_negative_replay_loops_raises(self):
         with pytest.raises(ValueError):
             BagPlayer(-1)
 
 
 class TestLoadLatest:
+
     def test_picks_the_lexicographically_latest_directory(self, tmp_path):
         _write_bag(
             tmp_path / '20260101_000000',
@@ -103,6 +105,7 @@ class TestLoadLatest:
 
 
 class TestArmAbortFinish:
+
     def test_arm_resets_position_and_loop_count(self):
         player = BagPlayer(replay_loops=1)
         player.index = 5
@@ -131,6 +134,7 @@ class TestArmAbortFinish:
 
 
 class TestStartPauseResume:
+
     def test_start_sets_segment_start(self):
         player = BagPlayer(replay_loops=1)
         player.start(100.0)
@@ -153,6 +157,7 @@ class TestStartPauseResume:
 
 
 class TestAdvance:
+
     def _samples(self):
         return [
             (0.0, JointState(name=_JOINT_NAMES, position=[0.0, 0.0])),

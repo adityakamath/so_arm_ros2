@@ -37,6 +37,7 @@ def _show_arguments(package, launch_file):
 
 
 class TestControlYaml:
+
     def setup_method(self):
         self.cfg = _load('control.yaml')
 
@@ -128,6 +129,7 @@ class TestControllerModes:
 
 
 class TestJointTrajectoryBridgeYaml:
+
     def setup_method(self):
         self.cfg = _load('joint_trajectory_bridge.yaml')
         self.params = self.cfg['joint_trajectory_bridge']['ros__parameters']
@@ -177,6 +179,7 @@ class TestJointTrajectoryBridgeYaml:
 
 
 class TestTeleopYaml:
+
     def setup_method(self):
         self.cfg = _load('teleop.yaml')
 

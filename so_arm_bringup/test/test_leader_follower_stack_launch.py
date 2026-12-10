@@ -40,6 +40,7 @@ def generate_test_description(six_dof):
 
 
 class TestLeaderFollower(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls, six_dof):
         cls.node = make_node('test_leader_follower')

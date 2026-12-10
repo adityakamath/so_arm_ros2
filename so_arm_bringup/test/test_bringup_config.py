@@ -46,6 +46,7 @@ def _show_arguments(package, launch_file):
 
 
 class TestRecordReplayYaml:
+
     def setup_method(self):
         self.cfg = _load('record_replay.yaml')
         self.params = self.cfg['record_replay_node']['ros__parameters']

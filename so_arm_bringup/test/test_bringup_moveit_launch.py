@@ -84,6 +84,7 @@ def generate_test_description(servo):
 
 
 class TestMoveitBringup(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls, servo):
         cls._node = make_node('test_bringup_moveit')

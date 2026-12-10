@@ -63,6 +63,7 @@ def _mesh_paths(root):
 
 @pytest.mark.parametrize('model', _MODELS)
 class TestUrdfXacroDefaults:
+
     def test_processes_to_valid_xml(self, model):
         root = _process_urdf(model)
         assert root.tag == 'robot'

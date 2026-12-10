@@ -39,6 +39,7 @@ def generate_test_description():
 
 
 class TestSo100Stack(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_control_so100')

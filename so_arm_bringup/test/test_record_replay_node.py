@@ -47,6 +47,7 @@ class TestRealConstruction:
 
 
 class TestResolvePackageUri:
+
     def test_resolves_package_scheme_via_ament_index(self):
         from ament_index_python.packages import get_package_share_directory
 
@@ -167,6 +168,7 @@ def node():
 
 
 class TestEstopChange:
+
     def test_sets_flag(self, node):
         node._on_estop_change(True)
         assert node._estop_active is True
@@ -209,6 +211,7 @@ class TestEstopChange:
 
 
 class TestAbortReplay:
+
     def test_noop_when_nothing_loaded(self, node):
         node._abort_replay('test')
         assert node._playback.completed is True
@@ -229,6 +232,7 @@ class TestAbortReplay:
 
 
 class TestRawWriteCallbacks:
+
     def test_forwards_to_recorder_when_recording(self, node):
         fake = _FakeRecorder(is_recording=True)
         node._recorder = fake
@@ -258,6 +262,7 @@ class TestRawWriteCallbacks:
 
 
 class TestRecordCallbackGating:
+
     def test_start_allowed_while_estop_active(self, node, tmp_path):
         """Allow recording with torque disabled for hand-guided teaching."""
         node._recorder = BagRecorder(
@@ -468,6 +473,7 @@ class TestActiveTopics:
 
 
 class TestReplayCallbackGating:
+
     def _req(self, data):
         return SetBool.Request(data=data)
 
@@ -529,6 +535,7 @@ class TestReplayCallbackGating:
 
 
 class TestSimulationClock:
+
     def test_playback_advances_only_when_ros_time_advances(self, node):
         from rclpy.time import Time
 

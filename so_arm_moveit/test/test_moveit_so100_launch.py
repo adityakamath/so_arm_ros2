@@ -68,6 +68,7 @@ class TestMoveItStackSo100(MoveItBasics, unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestMoveGroupShutdown(unittest.TestCase):
+
     def test_move_group_exits_cleanly(self, proc_info, proc_output):
         processes = [
             p for p in proc_info.processes() if p.process_details['name'].startswith('move_group-')

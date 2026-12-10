@@ -30,6 +30,7 @@ _name_counter = itertools.count()
 
 
 class TestRealConstruction:
+
     def test_constructs_without_error(self):
         node = JointTrajectoryBridge(
             parameter_overrides=[
@@ -89,6 +90,7 @@ def bridge():
 
 
 class TestOnJointState:
+
     @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
     def test_bad_feedback_does_not_replace_valid_position(self, bridge, bad):
         bridge._on_joint_states(JointState(name=['j1'], position=[0.1]))

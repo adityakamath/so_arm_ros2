@@ -32,6 +32,7 @@ _name_counter = itertools.count()
 
 
 class TestParseIndexOrPath:
+
     def test_digit_string_becomes_int_index(self):
         assert _parse_index_or_path('0') == 0
         assert _parse_index_or_path('2') == 2
@@ -44,6 +45,7 @@ class TestParseIndexOrPath:
 
 
 class TestBackends:
+
     def test_empty_and_any_both_map_to_cap_any(self):
         assert _BACKENDS[''] == cv2.CAP_ANY
         assert _BACKENDS['any'] == cv2.CAP_ANY
@@ -54,6 +56,7 @@ class TestBackends:
 
 
 class TestLoadCameraInfo:
+
     def test_empty_path_returns_uncalibrated_info(self):
         info = _load_camera_info('', 640, 480, 'camera_optical_frame')
         assert info.width == 640
@@ -152,6 +155,7 @@ def _make_node(publish_compressed=True):
 
 
 class _Publisher:
+
     def __init__(self, sink):
         self._sink = sink
 
@@ -174,6 +178,7 @@ def node_no_compressed():
 
 
 class TestOnTimer:
+
     def test_no_frame_yet_publishes_nothing(self, node):
         node._on_timer()
         assert node.published_images == []
@@ -241,6 +246,7 @@ class TestOnTimer:
 
 
 class TestDestroyNode:
+
     def test_closes_the_capture(self, node):
         node.destroy_node()
         assert node._capture.closed is True

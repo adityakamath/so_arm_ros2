@@ -19,6 +19,7 @@ _TOPICS = [
 
 
 class TestStartStop:
+
     def test_start_creates_a_bag_directory(self, tmp_path):
         recorder = BagRecorder(str(tmp_path), _TOPICS)
         ok, message = recorder.start()
@@ -51,6 +52,7 @@ class TestStartStop:
 
 
 class TestWrite:
+
     def test_writes_forward_to_the_open_writer(self, tmp_path):
         recorder = BagRecorder(str(tmp_path), _TOPICS)
         recorder.start()

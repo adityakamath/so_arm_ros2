@@ -58,6 +58,7 @@ def generate_test_description():
 
 
 class TestComposedStackComesUp(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_bringup_teleop')
@@ -131,6 +132,7 @@ class TestRecordingIntegration(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
+
     def test_exit_codes(self, proc_info):
         # -2 (SIGINT): this stack's own nodes catch it and exit 0 via spin_and_shutdown, but
         # joy_teleop exits with the raw signal - see test_teleop_launch.py for the same quirk.
