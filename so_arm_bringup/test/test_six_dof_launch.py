@@ -577,8 +577,11 @@ class TestProcessExit(unittest.TestCase):
             if info.process_name.startswith('servo_node-') and info.returncode == -6:
                 known_teardown_crashes.append(info.process_name)
                 continue
+            # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
+            # after rclpy's own handler did; see test_teleop_launch.py in so_arm_control.
+            allowable = [0, -2, 1] if info.process_name.startswith('joy_teleop-') else [0, -2]
             self.assertIn(
-                info.returncode, [0, -2], f'{info.process_name} exited with {info.returncode}'
+                info.returncode, allowable, f'{info.process_name} exited with {info.returncode}'
             )
         if known_teardown_crashes:
             self.skipTest(
