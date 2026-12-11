@@ -163,6 +163,7 @@ CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
 CallbackReturn SagCompensator::on_activate(const rclcpp_lifecycle::State &)
 {
   std::fill(reference_values_.begin(), reference_values_.end(), kNaN);
+  for (const auto & handle : reference_handles_) {push_value(handle, kNaN);}
   for (auto & c : compensated_) {
     c.last_reference = kNaN;
     c.direction = 0.0;
@@ -179,18 +180,20 @@ CallbackReturn SagCompensator::on_deactivate(const rclcpp_lifecycle::State &)
 std::vector<hardware_interface::CommandInterface::SharedPtr>
 SagCompensator::on_export_reference_interfaces_list()
 {
-  // The exported interfaces point into reference_values_, so it must not be resized afterwards.
+  // On Jazzy/Kilted the exported interfaces point into reference_values_, so it must not be
+  // resized afterwards. On Lyrical the handles own the values and update() copies them over.
   reference_values_.resize(joints_.size() * interfaces_.size(), kNaN);
-  std::vector<hardware_interface::CommandInterface::SharedPtr> interfaces;
-  interfaces.reserve(reference_values_.size());
+  reference_handles_.clear();
+  reference_handles_.reserve(reference_values_.size());
   for (size_t j = 0; j < joints_.size(); ++j) {
     for (size_t i = 0; i < interfaces_.size(); ++i) {
-      interfaces.push_back(std::make_shared<hardware_interface::CommandInterface>(
+      reference_handles_.push_back(make_command_handle(
         std::string(get_node()->get_name()), joints_[j] + "/" + interfaces_[i],
         &reference_values_[ref_index(j, i)]));
+      push_value(reference_handles_.back(), kNaN);
     }
   }
-  return interfaces;
+  return reference_handles_;
 }
 
 bool SagCompensator::on_set_chained_mode(bool) {return true;}
@@ -206,6 +209,9 @@ return_type SagCompensator::update_and_write_commands(
 {
   const double dt = period.seconds();
   const bool enabled = enabled_;
+  for (size_t k = 0; k < reference_handles_.size(); ++k) {
+    pull_value(reference_handles_[k], reference_values_[k]);
+  }
 
   bool have_pose = false;
   if (enabled) {
