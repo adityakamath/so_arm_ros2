@@ -56,10 +56,10 @@ ros2 launch so_arm_bringup teleop.launch.py model:=so100 wrist_camera:=false   #
 ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + cubes/tray
-ros2 launch so_arm_bringup follower.launch.py tracking:=false                 # MoveIt, real hardware (set tracking to true to hand the arm to your node)
-ros2 launch so_arm_bringup follower.launch.py use_leader:=false                # tracking your own node on joint_commands_ext
-ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5   # a leader arm on COM5 drives the follower
-ros2 launch so_arm_bringup follower.launch.py leader:=remote                   # the leader runs elsewhere (leader.launch.py)
+ros2 launch so_arm_bringup follower.launch.py                                 # MoveIt, real hardware (tracking:=true hands the arm to a leader or your node)
+ros2 launch so_arm_bringup follower.launch.py tracking:=true use_leader:=false  # tracking your own node on joint_commands_ext
+ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true   # a leader arm on COM5 drives the follower
+ros2 launch so_arm_bringup follower.launch.py leader:=remote tracking:=true     # the leader runs elsewhere (leader.launch.py)
 ros2 launch so_arm_bringup viz.launch.py                                       # RViz (MotionPlanning panel) + Foxglove for a running follower
 ros2 launch so_arm_bringup leader.launch.py serial_port:=COM5                  # ... the leader arm's own launch
 ros2 launch so_arm_bringup follower.launch.py tracking_config:=/path/my.yaml   # your own tracking parameters
@@ -98,7 +98,7 @@ Both `teleop.launch.py` and `follower.launch.py` share `model`, `serial_port`, `
 | Argument | Default | Meaning |
 |----------|---------|---------|
 | `kinematics_solver` | `pick_ik` | `pick_ik`, or `kdl` as the fallback |
-| `tracking` | `true` | Start with the arm tracking joint positions; `false` starts with MoveIt in control. The `tracking` service changes it while running |
+| `tracking` | `false` | `false` starts with MoveIt in control; `true` starts with the arm tracking joint positions. The `tracking` service changes it while running |
 | `use_leader` | `true` | Tracking source at start-up: the leader (with `leader:=local\|remote`; ignored without one) or, when `false`, your node on `joint_commands_ext`. The `use_leader` service changes it while tracking |
 | `leader` | `false` | `local` also starts `leader.launch.py`; `remote` expects it to be started separately, on this computer or another one on the same network — see [Leader arm](#leader-arm) |
 | `tracking_config` | `""` | Path of a parameters YAML for the tracking stack (the external input, the tracking manager, the leader watchdog), loaded after the shipped defaults — see [Who commands the follower](#who-commands-the-follower-tracking) |
@@ -162,8 +162,8 @@ flowchart LR
 
 | `tracking` | Who commands the arm |
 |---|---|
-| `false` | MoveIt: Plan & Execute in RViz or from your own code |
-| `true` (default) | Tracking: the arm follows one of two sources. Your own node's `sensor_msgs/JointState` on `joint_commands_ext` (joint names + positions at about 10-60 Hz; send any subset of the joints, the rest hold their position), or with `leader:=local\|remote` the leader's `/leader/joint_states`. With a leader, the leader is the source at start-up (`use_leader:=true`, the default); the `use_leader` service switches between the two while tracking |
+| `false` (default) | MoveIt: Plan & Execute in RViz or from your own code |
+| `true` | Tracking: the arm follows one of two sources. Your own node's `sensor_msgs/JointState` on `joint_commands_ext` (joint names + positions at about 10-60 Hz; send any subset of the joints, the rest hold their position), or with `leader:=local\|remote` the leader's `/leader/joint_states`. With a leader, the leader is the source once tracking starts (`use_leader:=true`, the default); the `use_leader` service switches between the two while tracking |
 
 ```bash
 ros2 service call /tracking std_srvs/srv/SetBool "{data: true}"     # start tracking
@@ -200,7 +200,7 @@ Read the arm's state from `joint_states` and the URDF from `robot_description` (
 
 **E-stop.** The hardware's `/emergency_stop` service (`SetBool`) works in every mode; the launch also starts a `bool_toggle_node` with just the e-stop toggle (`ros2 service call /emergency_stop_toggle std_srvs/srv/Trigger` flips it). It publishes `emergency_stop_active`; while that is true the switch freezes, the bridge drops every command, and starting to track is refused. On release, tracking goes to wherever its input is. The follower can be real or mocked (`use_mock:=true`, e.g. to watch it in Foxglove); the leader is always real. Joystick teleop (`teleop.launch.py`) is separate and has no leader option.
 
-**Start-up.** The follower always starts at the rest pose (`urdf_config.yaml`'s start pose) and, with a leader, follows it as soon as it publishes. The move from rest to the leader's pose goes through the bridge's joint limits and self-collision check, at the speed the servos allow.
+**Start-up.** The follower always starts at the rest pose (`urdf_config.yaml`'s start pose) with MoveIt in control. With `tracking:=true` and a leader, it follows the leader as soon as the leader publishes. The move from rest to the leader's pose goes through the bridge's joint limits and self-collision check, at the speed the servos allow.
 
 **If the leader stops.** While tracking, `leader_watchdog_node` watches `/leader/joint_states` (while MoveIt is in control the leader may be off or unplugged, so it isn't watched). After `timeout` seconds (default 1) of silence it publishes `leader_lost`, a higher-priority `rest` input of the switch takes over, and the follower goes back to the rest pose, still through the bridge's collision and joint limits (the move is as fast as the servos). The gripper stays where the leader last had it. The follower follows the leader again once it has published steadily for `resume_after` seconds (default 2), so a flapping link doesn't make the arm jump. Both values, and the topic names, are in `config/leader_watchdog.yaml`, which `follower.launch.py` loads into the node. A closed or killed leader, a lost network link, an unplugged or powered-off leader arm and a crashed leader control stack all show up as silence. After an unplug or power loss the leader's hardware stays in error even when the arm is back: restart `leader.launch.py` (the follower then follows again after `resume_after`). With a held object the gripper command is not changed, so the object stays held while the arm returns to rest.
 

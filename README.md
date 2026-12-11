@@ -97,8 +97,8 @@ ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     #
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo simulation
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + graspable cubes/tray
 ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1                    # everything under /arm1, tf frames "arm1/..."
-ros2 launch so_arm_bringup follower.launch.py                                  # the arm tracks a leader or your own node; tracking:=false = MoveIt
-ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5  # a read-only leader arm drives this one
+ros2 launch so_arm_bringup follower.launch.py                                  # MoveIt in control; tracking:=true = the arm tracks a leader or your own node
+ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true  # a read-only leader arm drives this one
 ```
 
 `so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick/GUI teleop with record/replay, `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
@@ -197,7 +197,7 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 [`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model; MoveIt Servo is an option of its `move_group.launch.py`. MoveIt is packaged for Lyrical, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode (and the tracking path next to it, see [Leader arm and external control](#leader-arm-and-external-control)):
 
 ```bash
-ros2 launch so_arm_bringup follower.launch.py use_mock:=true tracking:=false  # control + move_group (MoveIt in control)
+ros2 launch so_arm_bringup follower.launch.py use_mock:=true  # control + move_group (MoveIt in control)
 ros2 launch so_arm_bringup viz.launch.py                                    # RViz (MotionPlanning panel) + Foxglove
 ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4      # fit the sag compensator to your arm
 ros2 launch so_arm_moveit move_group.launch.py servo:=true launch_control:=true use_mock:=true  # MoveIt Servo (joint jog) instead
@@ -238,13 +238,13 @@ Each launch starts the control stack in its own controller mode: `teleop.launch.
 
 ## Leader arm and external control
 
-`follower.launch.py` starts with the arm *tracking* a stream of joint positions (`tracking:=true`, the default); the `tracking` service, or `tracking:=false` at launch, hands the arm to MoveIt instead. The stream is either a leader arm (`use_leader`, true by default) or your own node. The follower always starts at the rest pose.
+`follower.launch.py` starts with MoveIt in control (`tracking:=false`, the default); `tracking:=true` at launch, or the `tracking` service, hands the arm to *tracking* a stream of joint positions instead. The stream is either a leader arm (`use_leader`, true by default) or your own node. The follower always starts at the rest pose.
 
 ```bash
-ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5   # leader arm on this PC, tracked at start-up
-ros2 launch so_arm_bringup follower.launch.py leader:=remote                           # leader.launch.py runs elsewhere
-ros2 launch so_arm_bringup follower.launch.py use_leader:=false                        # track your own node (joint_commands_ext)
-ros2 launch so_arm_bringup follower.launch.py tracking:=false                          # start with MoveIt in control
+ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true   # leader arm on this PC, tracked at start-up
+ros2 launch so_arm_bringup follower.launch.py leader:=remote tracking:=true             # leader.launch.py runs elsewhere
+ros2 launch so_arm_bringup follower.launch.py tracking:=true use_leader:=false          # track your own node (joint_commands_ext)
+ros2 launch so_arm_bringup follower.launch.py                                           # start with MoveIt in control (the default)
 ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"                       # MoveIt in control ...
 ros2 service call /tracking std_srvs/srv/SetBool "{data: true}"                        # ... track again
 ros2 service call /use_leader std_srvs/srv/SetBool "{data: false}"                     # while tracking: your node instead of the leader
@@ -259,7 +259,7 @@ flowchart LR
     S["Tracking<br/>tracking:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
 ```
 
-- **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source at start-up. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.
+- **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source once tracking starts. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.
 - **Your own node** (visual servoing, a learned policy): publish `sensor_msgs/JointState` positions, any subset of the joints, to `joint_commands_ext` at 10-60 Hz (with `use_leader:=false`, or switch with the `use_leader` service). With a leader attached, `use_leader false` (while tracking) makes the follower take your node's commands instead of the leader's; `use_leader true` goes back. Commands pass the same joint limits and self-collision check, with a speed cap of 1.5 rad/s per joint on your node's commands. Read `/joint_states` and `/robot_description` (for pinocchio or your own kinematics) from outside this repository; nothing needs to be edited here. `tracking_config:=<yaml>` overrides the defaults.
 - **Starting to track** is refused while the e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in control. The e-stop works in every mode: `/emergency_stop` (`SetBool`) or the `/emergency_stop_toggle` trigger. The latched `tracking_active` and `use_leader_active` topics say what is in control.
 - Joystick teleop (`teleop.launch.py`) is separate and has no leader option. The follower can be real or mocked; the leader is always real.

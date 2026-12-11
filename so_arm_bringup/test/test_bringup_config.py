@@ -401,16 +401,16 @@ def _dict_parameters(result, executable):
 
 class TestTrackingAndUseLeaderArguments:
 
-    def test_defaults_track_the_leader_from_start_up(self):
+    def test_defaults_start_with_moveit_in_control(self):
         result = _follower_leader_actions('remote')
+        assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is False
+
+    def test_tracking_true_starts_tracking_the_leader(self):
+        result = _follower_leader_actions('remote', tracking='true')
         assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is True
         assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == [
             'leader'
         ]
-
-    def test_tracking_false_starts_in_moveit_mode(self):
-        result = _follower_leader_actions('remote', tracking='false')
-        assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is False
 
     def test_use_leader_false_starts_with_your_own_node(self):
         result = _follower_leader_actions('remote', use_leader='false')

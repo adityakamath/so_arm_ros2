@@ -17,7 +17,7 @@ import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
-from launch_test_support import make_node
+from launch_test_support import assert_clean_exits, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -136,10 +136,4 @@ class TestProcessExit(unittest.TestCase):
     def test_exit_codes(self, proc_info):
         # -2 (SIGINT): this stack's own nodes catch it and exit 0 via spin_and_shutdown, but
         # joy_teleop exits with the raw signal - see test_teleop_launch.py for the same quirk.
-        for info in proc_info:
-            allowable = [0, -2, 1] if 'joy_teleop' in info.process_name else [0, -2]
-            self.assertIn(
-                info.returncode,
-                allowable,
-                f'Proc {info.process_name} exited with code {info.returncode}',
-            )
+        assert_clean_exits(self, proc_info, {'joy_teleop': [1]})

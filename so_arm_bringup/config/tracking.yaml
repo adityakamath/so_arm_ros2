@@ -1,4 +1,4 @@
-# Who commands the follower: tracking (default) or MoveIt (`tracking:=false`), chosen with the
+# Who commands the follower: MoveIt (default) or tracking (`tracking:=true`), chosen with the
 # `tracking` argument or service. While tracking, the source is your own node's joint_commands_ext or, with a leader arm, the leader
 # (`use_leader` service). follower.launch.py loads this first, then the file passed as
 # `tracking_config:=<path>`, so a file of your own only needs the keys it changes.

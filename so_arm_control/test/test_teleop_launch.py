@@ -26,7 +26,7 @@ import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
-from launch_test_support import make_node
+from launch_test_support import assert_clean_exits, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -115,10 +115,4 @@ class TestProcessExit(unittest.TestCase):
         # rclpy.shutdown() after rclpy's own signal handler already did, raising RCLError
         # mid-shutdown. The same upstream package is clean on kilted, so this is a
         # jazzy-specific quirk in code we don't own, not a regression in ours.
-        for info in proc_info:
-            allowable = [0, -2, 1] if 'joy_teleop' in info.process_name else [0, -2]
-            self.assertIn(
-                info.returncode,
-                allowable,
-                f'Proc {info.process_name} exited with code {info.returncode}',
-            )
+        assert_clean_exits(self, proc_info, {'joy_teleop': [1]})

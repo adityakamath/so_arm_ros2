@@ -23,13 +23,13 @@ from launch.launch_description_sources import (
     FrontendLaunchDescriptionSource,
     PythonLaunchDescriptionSource,
 )
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
 from so_arm_control.utilities import VALID_MODELS
 
 
 def generate_launch_description():
     moveit = get_package_share_directory('so_arm_moveit')
-    foxglove = get_package_share_directory('foxglove_bridge')
     forwarded = [
         'model',
         '6dof',
@@ -83,8 +83,15 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration('rviz')),
             ),
             IncludeLaunchDescription(
+                # Resolved only when foxglove:=true, so RViz alone works without foxglove_bridge.
                 FrontendLaunchDescriptionSource(
-                    f'{foxglove}/launch/foxglove_bridge_launch.xml'
+                    PathJoinSubstitution(
+                        [
+                            FindPackageShare('foxglove_bridge'),
+                            'launch',
+                            'foxglove_bridge_launch.xml',
+                        ]
+                    )
                 ),
                 condition=IfCondition(LaunchConfiguration('foxglove')),
             ),

@@ -18,7 +18,7 @@ import launch.actions
 import launch.launch_description_sources
 import launch_ros.actions
 import launch_ros.substitutions
-from launch_test_support import controller_states, make_node
+from launch_test_support import controller_states, lyrical_shutdown_segfault, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -485,13 +485,7 @@ class TestProcessExit(unittest.TestCase):
             ):
                 known_teardown_crashes.append(info.process_name)
                 continue
-            # TODO: on Lyrical the Python bridge now and then segfaults (-11) while rclpy shuts
-            # down after SIGINT; the log shows nothing else. Not diagnosed yet.
-            if (
-                os.environ.get('ROS_DISTRO') == 'lyrical'
-                and info.process_name.startswith('joint_trajectory_bridge-')
-                and info.returncode == -11
-            ):
+            if lyrical_shutdown_segfault(info):
                 known_teardown_crashes.append(info.process_name)
                 continue
             # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
@@ -502,7 +496,7 @@ class TestProcessExit(unittest.TestCase):
             )
         if known_teardown_crashes:
             self.skipTest(
-                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor; Lyrical: '
-                'joint_trajectory_bridge): '
+                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor; Lyrical '
+                'Python nodes: rclpy shutdown segfault): '
                 + ', '.join(known_teardown_crashes)
             )
