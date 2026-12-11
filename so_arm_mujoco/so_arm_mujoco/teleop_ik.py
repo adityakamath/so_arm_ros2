@@ -49,7 +49,7 @@ TELEOP_ATTACHED_MESSAGE = (
 
 
 def _build_teleop_model(
-    model_name: str, scene: str = 'flat', six_dof: bool = False
+    model_name: str, scene: str = 'flat', six_dof: bool = False, pgripper: bool = False
 ) -> mujoco.MjModel:
     """
     Build an arm model with a mocap tracker connected to its end effector.
@@ -59,7 +59,7 @@ def _build_teleop_model(
     scene='arena' is the natural pairing here: graspable cubes and a tray within reach, to
     actually pick up and move with the tracker/gripper rather than just look at.
     """
-    xml = build_model_xml(model_name, scene=scene, six_dof=six_dof)
+    xml = build_model_xml(model_name, scene=scene, six_dof=six_dof, pgripper=pgripper)
     spec = mujoco.MjSpec.from_string(xml)
     spec.modelname = model_name.upper().replace('SO', 'SO-')  # "so101" -> "SO-101": viewer title
 
@@ -176,8 +176,8 @@ JOINT_CONTROL_VALUES = "Right sidebar's Control panel\nSpace\nM (switch to IK)"
 STATUS_LABELS = 'Model\nTime\nMode\nStatus'
 
 
-def run(model_name: str, scene: str = 'flat', six_dof: bool = False):
-    model = _build_teleop_model(model_name, scene, six_dof=six_dof)
+def run(model_name: str, scene: str = 'flat', six_dof: bool = False, pgripper: bool = False):
+    model = _build_teleop_model(model_name, scene, six_dof=six_dof, pgripper=pgripper)
     sim = Simulation(model)
     sim.reset()
 
@@ -292,8 +292,11 @@ def teleop_main(argv=None):
     parser.add_argument(
         '--6dof', dest='six_dof', action='store_true', help='SO101 wrist yaw option'
     )
+    parser.add_argument(
+        '--pgripper', action='store_true', help='SO101 ElRobot parallel gripper option'
+    )
     args = parser.parse_args(argv)
-    run(args.model, args.scene, six_dof=args.six_dof)
+    run(args.model, args.scene, six_dof=args.six_dof, pgripper=args.pgripper)
 
 
 if __name__ == '__main__':

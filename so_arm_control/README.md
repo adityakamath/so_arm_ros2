@@ -64,6 +64,8 @@ ros2 launch so_arm_control teleop.launch.py                                     
 |----------|---------|---------|
 | `model` | `so101` | `so100` or `so101` |
 | `6dof` | `false` | SO101 only: enable the additional wrist yaw joint throughout the model and controllers |
+| `pgripper` | `false` | SO101 only: use the ElRobot parallel gripper (`gripper_joint` is its pinion, 0 = open, 2.17 rad = closed) instead of the stock claw. Independent of `6dof` |
+| `allow_unverified_hardware` | `false` | Allow `pgripper:=true` on real hardware. Without it the launch refuses: the pinion range is not calibrated against the servo. Temporary gate |
 | `serial_port` | `""` | Serial port; empty uses the xacro default (`/dev/ttySERVO`) |
 | `use_mock` | `""` | `true`/`false`; empty uses the xacro default (`false`) |
 | `use_sim_time` | hardware dependent | Defaults to `true` for MuJoCo, `false` for real/mock hardware |

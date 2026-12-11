@@ -129,6 +129,8 @@ These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined
 |----------|---------|-----|
 | `model` | `so101` | `so100` or `so101` |
 | `6dof` | `false` | SO101 only: use the wrist yaw/roll assembly; match the control stack |
+| `pgripper` | `false` | SO101 only: use the ElRobot parallel gripper. `open` and `closed` are the pinion's lower and upper limits; the jaws follow the pinion. Match the control stack |
+| `allow_unverified_hardware` | `false` | With `launch_control:=true` only: allow `pgripper:=true` on real hardware. Temporary gate until the pinion limits are calibrated |
 | `namespace` | empty | ROS namespace for the arm and MoveIt |
 | `frame_prefix` | empty | TF frame prefix; defaults to `<namespace>/` when namespaced |
 | `wrist_camera_urdf` | `true` | Include SO101 camera-mount geometry; match the control stack |

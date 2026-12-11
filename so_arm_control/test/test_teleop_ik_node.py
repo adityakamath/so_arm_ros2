@@ -71,6 +71,7 @@ def _make_node():
     node._gripper_raw = None
     node._current_effort = None
     node._effort_gain = 0.0
+    node._gripper_open_fraction = 0.5
     return node
 
 
@@ -179,6 +180,28 @@ class TestComputeGripperTarget:
         node._gripper_limit = (-1.0, 1.0)
         node._gripper_raw = -1.0
         assert node._compute_gripper_target() == pytest.approx(0.0)
+
+    def test_open_fraction_zero_releases_to_the_lower_limit(self, node):
+        # The parallel gripper (pgripper:=true) is fully open at its lower limit.
+        node._gripper_limit = (0.0, 2.17)
+        node._gripper_open_fraction = 0.0
+        node._gripper_raw = -1.0
+        assert node._compute_gripper_target() == pytest.approx(0.0)
+        node._gripper_raw = 1.0
+        assert node._compute_gripper_target() == pytest.approx(2.17)
+        node._gripper_raw = 0.0
+        assert node._compute_gripper_target() == pytest.approx(1.085)
+
+    @pytest.mark.parametrize('override, expected', ((None, 0.5), (0.0, 0.0)))
+    def test_open_fraction_parameter_defaults_to_the_midpoint(self, override, expected):
+        parameters = [Parameter('end_effector_link', Parameter.Type.STRING, 'end_effector_link')]
+        if override is not None:
+            parameters.append(Parameter('gripper_open_fraction', Parameter.Type.DOUBLE, override))
+        node = TeleopIkNode(parameter_overrides=parameters)
+        try:
+            assert node._gripper_open_fraction == expected
+        finally:
+            node.destroy_node()
 
     def test_effort_gain_disabled_by_default_ignores_current_effort(self, node):
         node._gripper_limit = (-1.0, 1.0)

@@ -151,11 +151,11 @@ the parallel gripper goes. With `pgripper:=false` the output is unchanged.
 - **Links:** `gripper_link` (base, covers and servo, in the stock `gripper_link` frame: `-Z` is the tool
   direction), `gripper_pinion_link`, `left_jaw_link` and `right_jaw_link`. `moving_jaw_link` is gone.
 - **`gripper_joint`** is the pinion, still the one joint `ros2_control` drives. It is **0 when the jaws
-  are fully open** (fingertips 50 mm apart) and closes as the angle grows, up to 2.2028 rad. That is the
+  are fully open** (fingertips 50 mm apart) and closes as the angle grows, up to 2.17 rad, where the fingertips touch. That is the
   direction of the stock claw, where closed is the upper limit. The default limits follow the pinion;
   `gripper_lower` and `gripper_upper` still override them.
 - **Jaws:** `left_jaw_joint` and `right_jaw_joint` are prismatic and mimic the pinion at 11.5 mm per
-  radian (25.3 mm each at full travel). They are not in `ros2_control`.
+  radian (25 mm each at full travel). They are not in `ros2_control`.
 - **Camera:** `wrist_camera_urdf:=true` adds the ElRobot 27 mm camera mount, which fits the Innomaker
   U20CAM-1080P, and the camera, under the same names as on the stock gripper
   (`wrist_camera_mount_link`, `wrist_camera_body_link`, `wrist_camera_frame` and

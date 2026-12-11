@@ -73,6 +73,10 @@ class TeleopIkNode(Node):
         # rad per unit of load - compliant setpoint-shaping gain, 0.0 = disabled. Uncalibrated,
         # tune empirically starting from 0.
         self.declare_parameter('effort_gain', 0.0)
+        # Where the released (open) gripper sits between the joint's lower (0.0) and upper (1.0)
+        # limit. 0.5 is the midpoint, which suits the stock claw; the parallel gripper is open at
+        # its lower limit, so so_arm_control's teleop.launch.py sets 0.0 for it.
+        self.declare_parameter('gripper_open_fraction', 0.5)
         # roll, pitch, yaw (rad) - roll[0] is just the initial value, driven live afterward.
         self.declare_parameter('default_orientation', [0.0, 0.0, 0.0])
         # No default - seeding the start position and IK solving both need the real link.
@@ -116,6 +120,7 @@ class TeleopIkNode(Node):
         self._all_joint_names = [*self._joint_names, self._gripper_joint]
         gripper_teleop_topic = self.get_parameter('gripper_teleop_topic').value
         self._effort_gain = float(self.get_parameter('effort_gain').value)
+        self._gripper_open_fraction = float(self.get_parameter('gripper_open_fraction').value)
         self._gripper_limit: tuple | None = None
         self._gripper_raw: float | None = None
         self._current_effort: float | None = None
@@ -271,8 +276,9 @@ class TeleopIkNode(Node):
         if self._gripper_limit is None or self._gripper_raw is None:
             return None
         lower, upper = self._gripper_limit
-        # Released position is the midpoint, not the full-open mechanical limit.
-        open_position = (lower + upper) / 2
+        # Released position: gripper_open_fraction of the way from the lower to the upper limit,
+        # by default the midpoint rather than the full-open mechanical limit.
+        open_position = lower + self._gripper_open_fraction * (upper - lower)
         target = _remap(self._gripper_raw, open_position, upper)
         if self._effort_gain and self._current_effort is not None:
             target = min(

@@ -10,7 +10,7 @@
   Frame: gripper_link is the stock gripper_link frame: the wrist_roll_joint output plane is z = 0,
   -Z is the tool direction and the roll axis, and the wrist camera sits on the +Y side.
   gripper_joint is the pinion: 0 = jaws fully open (fingertips 50 mm apart), closing as the angle
-  increases, up to 2.2028 rad (the ElRobot URDF's range). The jaws mimic it at 11.5 mm per radian. The
+  increases, up to 2.17 rad, where the fingertips touch. The jaws mimic it at 11.5 mm per radian. The
   jaw closing direction matches the stock claw, where closed is the upper joint limit.
   The pinion angle is not yet matched to a servo position (position_center_steps stays 2048 and the
   range is the ElRobot's), so real hardware needs calibrating before use.
@@ -23,9 +23,11 @@
 
   <xacro:arg name="pgripper" default="false"/>
 
-  <!-- Pinion range and ratio (ElRobot URDF: rev_motor_08 and its mimic joints). -->
+  <!-- Pinion range and ratio (ElRobot URDF: rev_motor_08 and its mimic joints). The ElRobot range ends at
+       2.2028 rad, but in the self-collision model the fingertips first touch at 2.175 rad, so the
+       upper limit is 2.17: the largest angle that is collision-free. -->
   <xacro:property name="pgripper_pinion_lower" value="0"/>
-  <xacro:property name="pgripper_pinion_upper" value="2.2028"/>
+  <xacro:property name="pgripper_pinion_upper" value="2.17"/>
   <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
   <xacro:property name="pgripper_jaw_travel" value="${pgripper_pinion_upper * pgripper_jaw_per_rad}"/>
 

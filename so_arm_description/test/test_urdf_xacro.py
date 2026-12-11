@@ -408,8 +408,8 @@ def test_so101_pgripper_pinion_and_jaws():
     assert pinion.find('parent').get('link') == 'gripper_link'
     assert pinion.find('child').get('link') == 'gripper_pinion_link'
     assert pinion.find('axis').get('xyz') == '0 0 -1'
-    assert _limit(root, 'gripper_joint') == (0.0, 2.2028)
-    travel = 2.2028 * 0.0115
+    assert _limit(root, 'gripper_joint') == (0.0, 2.17)
+    travel = 2.17 * 0.0115
     for name, side, axis in (('left_jaw_joint', -1, 1), ('right_jaw_joint', 1, -1)):
         jaw = root.find(f"joint[@name='{name}']")
         assert jaw.get('type') == 'prismatic'
@@ -437,7 +437,7 @@ def test_so101_pgripper_limits_reach_the_servo_but_arm_limits_are_untouched():
         for p in root.find("ros2_control/joint[@name='gripper_joint']").findall('param')
     }
     assert float(params['min_position']) == 0.0
-    assert float(params['max_position']) == 2.2028
+    assert float(params['max_position']) == 2.17
     # The pinion range is only the default: the gripper limits stay overridable.
     custom = _process_urdf('so101', pgripper='true', gripper_lower='0.1', gripper_upper='2.0')
     assert _limit(custom, 'gripper_joint') == (0.1, 2.0)

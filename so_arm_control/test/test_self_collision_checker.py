@@ -271,3 +271,90 @@ class TestSyntheticPositiveControl:
         # surface case. checked_pairs construction is bypassed to test _collide() directly.
         result = synthetic_checker._collide({}, [('link_a', 'link_b')])
         assert result == [('link_a', 'link_b')]
+
+
+class TestPrismaticAndMimicJoints:
+    """A prismatic joint slides along its axis and a mimic joint follows the joint it mimics."""
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def slider_checker(cls):
+        mesh = 'package://so_arm_description/meshes/so101/base_so101_v2.stl'
+        links = ''.join(
+            f'<link name="{name}"><collision><geometry><mesh filename="{mesh}"/></geometry>'
+            '</collision></link>'
+            for name in ('link_a', 'link_b', 'link_c')
+        )
+        urdf = f"""<?xml version="1.0"?>
+<robot name="sliders">
+  {links}
+  <joint name="slider" type="prismatic">
+    <parent link="link_a"/><child link="link_b"/>
+    <origin xyz="0 0 0.1"/><axis xyz="1 0 0"/><limit lower="0" upper="0.05"/>
+  </joint>
+  <joint name="follower" type="prismatic">
+    <parent link="link_a"/><child link="link_c"/>
+    <origin xyz="0 0 0"/><axis xyz="0 1 0"/><limit lower="0" upper="0.1"/>
+    <mimic joint="slider" multiplier="2.0" offset="0.001"/>
+  </joint>
+</robot>
+"""
+        return SelfCollisionChecker(urdf)
+
+    def test_prismatic_joint_slides_along_its_axis(self, slider_checker):
+        _, t = slider_checker._forward_kinematics({'slider': 0.03})['link_b']
+        assert t == pytest.approx([0.03, 0.0, 0.1])
+
+    def test_mimic_joint_follows_its_source(self, slider_checker):
+        _, t = slider_checker._forward_kinematics({'slider': 0.03})['link_c']
+        assert t == pytest.approx([0.0, 0.061, 0.0])
+
+    def test_a_joint_named_explicitly_overrides_its_mimic(self, slider_checker):
+        _, t = slider_checker._forward_kinematics({'slider': 0.03, 'follower': 0.5})['link_c']
+        assert t == pytest.approx([0.0, 0.5, 0.0])
+
+
+@pytest.fixture(scope='module')
+def pgripper_checker():
+    urdf = subprocess.run(
+        [
+            'xacro',
+            get_package_share_directory('so_arm_description') + '/urdf/so101/so101.urdf.xacro',
+            'pgripper:=true',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return SelfCollisionChecker(urdf)
+
+
+class TestParallelGripper:
+
+    _REST = {'shoulder_lift_joint': 1.72, 'elbow_flex_joint': -1.55, 'wrist_flex_joint': -0.99}
+    _READY = {'shoulder_lift_joint': 0.5, 'elbow_flex_joint': 0.5, 'wrist_flex_joint': 0.5}
+
+    def test_jaws_close_with_the_pinion(self, pgripper_checker):
+        open_pose = pgripper_checker._forward_kinematics({'gripper_joint': 0.0})
+        closed = pgripper_checker._forward_kinematics({'gripper_joint': 2.17})
+        travel = 2.17 * 0.0115
+        left_shift = closed['left_jaw_link'][1] - open_pose['left_jaw_link'][1]
+        right_shift = closed['right_jaw_link'][1] - open_pose['right_jaw_link'][1]
+        # The jaws move toward each other, along the gripper's X axis.
+        gripper_x = open_pose['gripper_link'][0][:, 0]
+        assert left_shift @ gripper_x == pytest.approx(travel, abs=1e-6)
+        assert right_shift @ gripper_x == pytest.approx(-travel, abs=1e-6)
+
+    @pytest.mark.parametrize('pose', ('_REST', '_READY'))
+    @pytest.mark.parametrize('angle', (0.0, 0.5, 1.1, 1.8, 2.17))
+    def test_no_collision_at_any_gripper_angle_in_the_validated_range(
+        self, pgripper_checker, pose, angle
+    ):
+        joints = {**getattr(self, pose), 'gripper_joint': angle}
+        assert pgripper_checker.check(joints) == []
+
+    def test_sliding_and_meshing_pairs_are_not_checked(self, pgripper_checker):
+        # The jaws slide in the base and mesh with the pinion by design.
+        for jaw in ('left_jaw_link', 'right_jaw_link'):
+            assert not _pair_in(pgripper_checker.checked_pairs, 'gripper_link', jaw)
+        assert not _pair_in(pgripper_checker.checked_pairs, 'gripper_link', 'gripper_pinion_link')

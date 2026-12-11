@@ -31,7 +31,7 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
   `right_jaw_link`), so the files are not the upstream STL files, which are in part frames.
 - Parts that belong to one link are merged (the servo with its horn and idler horn; the shields with
   the wiring bracket). No triangle was changed otherwise.
-- Joint data (pinion range 0 to 2.2028 rad, jaws at 11.5 mm per radian) and the masses of the base,
+- Joint data (jaws at 11.5 mm per radian, pinion range 0 to 2.2028 rad in the simulation) and the masses of the base,
   servo, gear and jaws are the values of the ElRobot simulation URDF
   (`hardware/elrobot/simulation/elrobot_follower.urdf`). The printed covers and the mount use the
   effective density of the base (infill included). Inertias come from the meshes; the servo and the
@@ -46,13 +46,13 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
   0.32 mm. The assembly gear and jaws land on their simulation meshes within 0.34 mm and 0.9 mm, so
   the assembly frame and the simulation frame agree. The simulation frame is tilted by about 1
   degree, which is CAD noise; the assembly frame, with exact axes, is used here.
-- Open and closed: at a pinion angle of 0 the fingertips are 50 mm apart (fully open). At 2.2028 rad,
-  25.3 mm of travel per jaw, they have closed, and overlap by about 0.7 mm. The closing direction
-  matches the stock claw, where closed is the upper joint limit.
+- Open and closed: at a pinion angle of 0 the fingertips are 50 mm apart (fully open). In the self-collision
+  model the fingertips first touch at 2.175 rad (25.0 mm of travel per jaw), so the upper limit is
+  2.17 rad and not the simulation's 2.2028 rad. The closing direction matches the stock claw, where
+  closed is the upper joint limit.
 
 ## Not checked
 
 - Real hardware. `position_center_steps` stays 2048, so servo centre is a pinion angle of 0 (fully
   open); calibrate before driving a real gripper.
-- Collisions between the two jaws at the closed end, which overlap slightly in the mesh.
 - The camera pose on the real mount.

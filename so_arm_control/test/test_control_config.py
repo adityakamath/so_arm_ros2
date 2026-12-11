@@ -261,6 +261,8 @@ class TestControlLaunchArgs:
     EXPECTED_ARGS = [
         'model',
         '6dof',
+        'pgripper',
+        'allow_unverified_hardware',
         'serial_port',
         'use_mock',
         'use_sim_time',

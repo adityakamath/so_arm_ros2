@@ -11,6 +11,7 @@ test_forward_kinematics_matches_urdf.
 """
 
 from pathlib import Path
+import subprocess
 import xml.etree.ElementTree as ET
 
 import mujoco
@@ -232,16 +233,34 @@ def _urdf_optical_in_world(urdf, data):
     )
 
 
-@pytest.fixture(params=[False, True])
+def _pgripper_urdf():
+    """Generate the pgripper URDF from the xacro: it has no checked-in static copy."""
+    xacro_file = Path(description_share_dir()) / 'urdf' / 'so101' / 'so101.urdf.xacro'
+    result = subprocess.run(
+        ['xacro', str(xacro_file), 'pgripper:=true'], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    return ET.fromstring(result.stdout)
+
+
+@pytest.fixture(params=['stock', '6dof', 'pgripper'])
 def so101(request):
-    name = 'so101_6dof' if request.param else 'so101'
-    urdf = Path(description_share_dir()) / 'urdf' / 'so101' / f'{name}.urdf'
-    if not urdf.is_file():
-        pytest.skip(f'{urdf} not found')
-    model = mujoco.MjModel.from_xml_string(build_model_xml('so101', six_dof=request.param))
+    if request.param == 'pgripper':
+        urdf = _pgripper_urdf()
+    else:
+        name = 'so101_6dof' if request.param == '6dof' else 'so101'
+        path = Path(description_share_dir()) / 'urdf' / 'so101' / f'{name}.urdf'
+        if not path.is_file():
+            pytest.skip(f'{path} not found')
+        urdf = ET.parse(path).getroot()
+    model = mujoco.MjModel.from_xml_string(
+        build_model_xml(
+            'so101', six_dof=request.param == '6dof', pgripper=request.param == 'pgripper'
+        )
+    )
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
-    return ET.parse(urdf).getroot(), model, data
+    return urdf, model, data
 
 
 def test_camera_position_matches_urdf_optical_frame(so101):
@@ -299,3 +318,109 @@ def test_end_effector_site_matches_urdf_joint(so101):
 
     assert np.linalg.norm(site.xpos - expected[:3, 3]) < HOME_POSITION_TOLERANCE_M
     assert _angle_between(site.xmat.reshape(3, 3), expected[:3, :3]) < HOME_ANGLE_TOLERANCE_DEG
+
+
+# --- pgripper: the ElRobot parallel gripper replaces the stock claw ---
+
+PGRIPPER_LINKS = (
+    'gripper_link',
+    'gripper_pinion_link',
+    'left_jaw_link',
+    'right_jaw_link',
+    'wrist_camera_mount_link',
+    'wrist_camera_body_link',
+)
+
+
+def _pgripper_pose_by_urdf(urdf, pinion):
+    """
+    URDF link poses with the pinion at `pinion` rad and both jaws slid by their mimic ratio.
+
+    Implemented here, not by extending _urdf_forward_kinematics, because the shared helper
+    knows no prismatic joints and every other model has none.
+    """
+    angles = {'gripper_joint': pinion}
+    poses = _urdf_forward_kinematics(urdf, angles)
+    for joint in urdf.findall('./joint'):
+        mimic = joint.find('mimic')
+        if joint.get('type') != 'prismatic' or mimic is None:
+            continue
+        axis = np.array([float(v) for v in joint.find('axis').get('xyz').split()])
+        slide = float(mimic.get('multiplier')) * pinion
+        poses[joint.find('child').get('link')][:3, 3] += (
+            poses[joint.find('parent').get('link')][:3, :3] @ axis * slide
+        )
+    return poses
+
+
+@pytest.mark.parametrize('pinion', [0.0, 1.0, 2.17])
+def test_pgripper_bodies_match_urdf_with_the_jaws_following_the_pinion(so101, pinion):
+    urdf, model, data = so101
+    if 'left_jaw_link' not in {link.get('name') for link in urdf.findall('./link')}:
+        pytest.skip('stock gripper')
+    ratio = float(urdf.find("./joint[@name='left_jaw_joint']/mimic").get('multiplier'))
+    data.qpos[model.joint('gripper_joint').qposadr[0]] = pinion
+    for jaw in ('left_jaw_joint', 'right_jaw_joint'):
+        data.qpos[model.joint(jaw).qposadr[0]] = ratio * pinion
+    mujoco.mj_forward(model, data)
+
+    expected = _pgripper_pose_by_urdf(urdf, pinion)
+    for link in PGRIPPER_LINKS:
+        body = data.body(link)
+        error = np.linalg.norm(body.xpos - expected[link][:3, 3])
+        assert error < HOME_POSITION_TOLERANCE_M, f'{link}: {error * 1000:.3f} mm at {pinion} rad'
+
+
+def test_pgripper_joint_axes_and_ranges_match_urdf(so101):
+    urdf, model, data = so101
+    if 'left_jaw_link' not in {link.get('name') for link in urdf.findall('./link')}:
+        pytest.skip('stock gripper')
+    home = _urdf_forward_kinematics(urdf)
+    for joint in urdf.findall('./joint'):
+        name = joint.get('name')
+        if name not in ('gripper_joint', 'left_jaw_joint', 'right_jaw_joint'):
+            continue
+        axis = [float(v) for v in joint.find('axis').get('xyz').split()]
+        urdf_world = home[joint.find('child').get('link')][:3, :3] @ axis
+        body = data.body(joint.find('child').get('link'))
+        mjcf_world = body.xmat.reshape(3, 3) @ model.joint(name).axis
+        assert np.dot(urdf_world, mjcf_world) > 0.999, f'{name}: {mjcf_world} vs {urdf_world}'
+        limit = joint.find('limit')
+        lower, upper = float(limit.get('lower')), float(limit.get('upper'))
+        assert np.allclose(model.joint(name).range, (lower, upper), atol=1e-3), name
+
+
+def test_pgripper_jaws_are_tied_to_the_pinion_by_the_mimic_ratio(so101):
+    urdf, model, _ = so101
+    if 'left_jaw_link' not in {link.get('name') for link in urdf.findall('./link')}:
+        pytest.skip('stock gripper')
+    for jaw in ('left_jaw_joint', 'right_jaw_joint'):
+        ratio = float(urdf.find(f"./joint[@name='{jaw}']/mimic").get('multiplier'))
+        ties = [
+            model.eq_data[i]
+            for i in range(model.neq)
+            if model.eq_type[i] == mujoco.mjtEq.mjEQ_JOINT
+            and model.eq_obj1id[i] == model.joint(jaw).id
+            and model.eq_obj2id[i] == model.joint('gripper_joint').id
+        ]
+        assert len(ties) == 1 and np.allclose(ties[0][:2], (0.0, ratio)), (jaw, ties)
+
+
+def test_pgripper_jaws_follow_a_commanded_pinion_in_simulation():
+    """The equality constraint holds against the position actuator, with no stuck contact."""
+    from so_arm_mujoco.simulation import Simulation
+
+    model = mujoco.MjModel.from_xml_string(build_model_xml('so101', pgripper=True))
+    sim = Simulation(model)
+    sim.reset()
+    sim.step(count=1500, targets={'gripper_joint': 2.0})
+    pinion = sim.data.joint('gripper_joint').qpos[0]
+    assert pinion == pytest.approx(2.0, abs=0.05)
+    for jaw in ('left_jaw_joint', 'right_jaw_joint'):
+        assert sim.data.joint(jaw).qpos[0] == pytest.approx(0.0115 * pinion, abs=1e-3), jaw
+    assert sim.data.ncon == 0, 'the gripper rests on a contact'
+
+
+def test_pgripper_is_so101_only():
+    with pytest.raises(ValueError, match='pgripper is supported only for so101'):
+        build_model_xml('so100', pgripper=True)

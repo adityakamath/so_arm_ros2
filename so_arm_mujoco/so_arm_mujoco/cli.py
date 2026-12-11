@@ -23,9 +23,15 @@ from so_arm_mujoco.simulation import (
 
 
 def _build_sim(
-    model: str, wrist_camera: bool, scene: str = 'flat', six_dof: bool = False
+    model: str,
+    wrist_camera: bool,
+    scene: str = 'flat',
+    six_dof: bool = False,
+    pgripper: bool = False,
 ) -> Simulation:
-    xml = build_model_xml(model, wrist_camera=wrist_camera, scene=scene, six_dof=six_dof)
+    xml = build_model_xml(
+        model, wrist_camera=wrist_camera, scene=scene, six_dof=six_dof, pgripper=pgripper
+    )
     sim = Simulation(mujoco.MjModel.from_xml_string(xml))
     sim.reset()
     return sim
@@ -37,8 +43,9 @@ def run_headless(
     wrist_camera: bool = True,
     scene: str = 'flat',
     six_dof: bool = False,
+    pgripper: bool = False,
 ) -> dict:
-    sim = _build_sim(model, wrist_camera, scene, six_dof)
+    sim = _build_sim(model, wrist_camera, scene, six_dof, pgripper)
     sim.step(count=steps)
     return sim.info()
 
@@ -51,7 +58,11 @@ STATUS_LABELS = 'Model\nTime\nStatus'
 
 
 def run_interactive(
-    model: str, wrist_camera: bool = True, scene: str = 'flat', six_dof: bool = False
+    model: str,
+    wrist_camera: bool = True,
+    scene: str = 'flat',
+    six_dof: bool = False,
+    pgripper: bool = False,
 ):
     import time
 
@@ -59,7 +70,7 @@ def run_interactive(
     import mujoco.viewer
     from so_arm_mujoco.keyboard import EStop, HeldKeys
 
-    sim = _build_sim(model, wrist_camera, scene, six_dof)
+    sim = _build_sim(model, wrist_camera, scene, six_dof, pgripper)
 
     message = 'Held-key input attached (space=e-stop)'
     keys = HeldKeys({glfw.KEY_SPACE}, edge_keys={glfw.KEY_SPACE}, attached_message=message)
@@ -110,6 +121,9 @@ def build_main(argv=None):
         '--6dof', dest='six_dof', action='store_true', help='SO101 wrist yaw option'
     )
     parser.add_argument(
+        '--pgripper', action='store_true', help='SO101 ElRobot parallel gripper option'
+    )
+    parser.add_argument(
         '--scene',
         choices=VALID_SCENES,
         default='flat',
@@ -142,6 +156,7 @@ def build_main(argv=None):
         scene=args.scene,
         description_share=args.description_package,
         six_dof=args.six_dof,
+        pgripper=args.pgripper,
     )
     if args.output:
         Path(args.output).write_text(xml)
@@ -156,6 +171,9 @@ def preview_main(argv=None):
     parser.add_argument('--no-wrist-camera', action='store_true')
     parser.add_argument(
         '--6dof', dest='six_dof', action='store_true', help='SO101 wrist yaw option'
+    )
+    parser.add_argument(
+        '--pgripper', action='store_true', help='SO101 ElRobot parallel gripper option'
     )
     parser.add_argument(
         '--scene',
@@ -175,6 +193,7 @@ def preview_main(argv=None):
                 wrist_camera=not args.no_wrist_camera,
                 scene=args.scene,
                 six_dof=args.six_dof,
+                pgripper=args.pgripper,
             )
         )
     else:
@@ -183,6 +202,7 @@ def preview_main(argv=None):
             wrist_camera=not args.no_wrist_camera,
             scene=args.scene,
             six_dof=args.six_dof,
+            pgripper=args.pgripper,
         )
 
 
