@@ -341,3 +341,133 @@ def test_so100_simulation_starts_in_ready_pose_without_changing_real_or_mock_sta
                 assert float(initial.text) == expected[joint.get('name')]
             else:
                 assert initial is None
+
+
+# ── SO101 parallel gripper (pgripper) ────────────────────────────────────────
+
+_PGRIPPER_LINKS = {'gripper_link', 'gripper_pinion_link', 'left_jaw_link', 'right_jaw_link'}
+_PGRIPPER_CAMERA_LINKS = {
+    'wrist_camera_mount_link',
+    'wrist_camera_body_link',
+    'wrist_camera_frame',
+    'wrist_camera_optical_frame',
+}
+
+
+def _xyz(element):
+    return [float(v) for v in element.get('xyz').split()]
+
+
+def test_so101_pgripper_is_opt_in():
+    default = _process_urdf('so101')
+    links = {link.get('name') for link in default.findall('link')}
+    assert 'moving_jaw_link' in links
+    assert not (_PGRIPPER_LINKS - {'gripper_link'}) & links
+    off = _process_urdf('so101', pgripper='false')
+    assert {link.get('name') for link in off.findall('link')} == links
+    assert _limit(off, 'gripper_joint') == _limit(default, 'gripper_joint')
+
+
+@pytest.mark.parametrize('six_dof', ('false', 'true'))
+@pytest.mark.parametrize('camera', ('true', 'false'))
+def test_so101_pgripper_chain_meshes_and_control_interfaces(camera, six_dof):
+    root = _process_urdf(
+        'so101', pgripper='true', wrist_camera_urdf=camera, **{'6dof': six_dof}
+    )
+    links = [link.get('name') for link in root.findall('link')]
+    assert len(links) == len(set(links))
+    assert _PGRIPPER_LINKS <= set(links)
+    assert 'moving_jaw_link' not in links
+    assert (_PGRIPPER_CAMERA_LINKS <= set(links)) == (camera == 'true')
+    children = [j.find('child').get('link') for j in root.findall('joint')]
+    assert len(children) == len(set(children))
+    assert set(children) == set(links) - {'base_footprint'}
+    # The gripper hangs from the wrist roll joint, with or without the yaw module before it.
+    roll = root.find("joint[@name='wrist_roll_joint']")
+    assert roll.find('child').get('link') == 'gripper_link'
+    expected_parent = 'wrist_yaw_link' if six_dof == 'true' else 'wrist_link'
+    assert roll.find('parent').get('link') == expected_parent
+    # Only the pinion is driven; the jaws follow it.
+    jaws = {'left_jaw_joint', 'right_jaw_joint'}
+    movable = {j.get('name') for j in root.findall('joint') if j.get('type') != 'fixed'}
+    controlled = {j.get('name') for j in root.findall('ros2_control/joint')}
+    assert movable - jaws == controlled
+    assert jaws <= movable
+    paths = list(_mesh_paths(root))
+    assert all(os.path.exists(os.path.join(_SHARE, path)) for path in paths)
+    assert any('pgripper/pgripper_base.stl' in path for path in paths)
+    assert not any('moving_jaw_so101' in path for path in paths)
+    assert not any('wrist_roll_follower' in path for path in paths)
+    assert any('pgripper_camera_mount.stl' in path for path in paths) == (camera == 'true')
+
+
+def test_so101_pgripper_pinion_and_jaws():
+    root = _process_urdf('so101', pgripper='true')
+    pinion = root.find("joint[@name='gripper_joint']")
+    assert pinion.get('type') == 'revolute'
+    assert pinion.find('parent').get('link') == 'gripper_link'
+    assert pinion.find('child').get('link') == 'gripper_pinion_link'
+    assert pinion.find('axis').get('xyz') == '0 0 -1'
+    assert _limit(root, 'gripper_joint') == (0.0, 2.2028)
+    travel = 2.2028 * 0.0115
+    for name, side, axis in (('left_jaw_joint', -1, 1), ('right_jaw_joint', 1, -1)):
+        jaw = root.find(f"joint[@name='{name}']")
+        assert jaw.get('type') == 'prismatic'
+        mimic = jaw.find('mimic')
+        assert mimic.get('joint') == 'gripper_joint'
+        assert float(mimic.get('multiplier')) == 0.0115
+        assert _limit(root, name) == pytest.approx((0.0, travel), abs=1e-4)
+        # Each jaw starts on its own side and slides toward the centre as the pinion closes.
+        x, ax = _xyz(jaw.find('origin'))[0], _xyz(jaw.find('axis'))[0]
+        assert x * side > 0
+        assert ax == axis
+        assert abs(x + ax * travel) < abs(x)
+    end_effector = root.find("joint[@name='end_effector_joint']")
+    assert end_effector.find('parent').get('link') == 'gripper_link'
+    assert _xyz(end_effector.find('origin')) == [0.0, 0.0, -0.0981]
+
+
+def test_so101_pgripper_limits_reach_the_servo_but_arm_limits_are_untouched():
+    default = _process_urdf('so101')
+    root = _process_urdf('so101', pgripper='true')
+    for joint in _MOVABLE_JOINTS[:-1]:
+        assert _limit(root, joint) == _limit(default, joint)
+    params = {
+        p.get('name'): p.text
+        for p in root.find("ros2_control/joint[@name='gripper_joint']").findall('param')
+    }
+    assert float(params['min_position']) == 0.0
+    assert float(params['max_position']) == 2.2028
+    # The pinion range is only the default: the gripper limits stay overridable.
+    custom = _process_urdf('so101', pgripper='true', gripper_lower='0.1', gripper_upper='2.0')
+    assert _limit(custom, 'gripper_joint') == (0.1, 2.0)
+
+
+def test_so101_pgripper_camera_sits_on_the_mount_and_looks_along_the_tool():
+    from scipy.spatial.transform import Rotation
+
+    root = _process_urdf('so101', pgripper='true')
+    mount = root.find("joint[@name='wrist_camera_mount_joint']")
+    assert mount.find('parent').get('link') == 'gripper_link'
+    frame = root.find("joint[@name='wrist_camera_frame_joint']")
+    rpy = [float(v) for v in frame.find('origin').get('rpy').split()]
+    optical = root.find("joint[@name='wrist_camera_optical_joint']")
+    optical_rpy = [float(v) for v in optical.find('origin').get('rpy').split()]
+    axis = (
+        Rotation.from_euler('xyz', rpy) * Rotation.from_euler('xyz', optical_rpy)
+    ).apply([0, 0, 1])
+    # The tool points along -Z of gripper_link; the camera is on the +Y side, as on the stock one.
+    assert axis == pytest.approx([0, 0, -1], abs=1e-3)
+    assert _xyz(frame.find('origin'))[1] > 0.05
+
+
+def test_so101_pgripper_meshes_carry_their_licence_and_provenance():
+    folder = os.path.join(_SHARE, 'meshes', 'so101', 'pgripper')
+    for name in ('LICENSE.txt', 'README.md'):
+        assert os.path.isfile(os.path.join(folder, name))
+    with open(os.path.join(folder, 'LICENSE.txt')) as f:
+        assert 'Apache License' in f.read()
+    with open(os.path.join(folder, 'README.md')) as f:
+        text = f.read()
+    assert 'norma-core/norma-core' in text
+    assert re.search(r'\b[0-9a-f]{40}\b', text)

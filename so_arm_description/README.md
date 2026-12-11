@@ -23,6 +23,7 @@ flowchart LR
 | `urdf/*/*.common.xacro` | Geometry constants: colours and joint origins (from onshape-to-robot calibration) |
 | `urdf/so100/so100.urdf`, `urdf/so101/so101.urdf` | Pre-built plain URDFs (default arguments, wrist camera included) with mesh paths relative to the file, for tools that don't resolve `package://`; kept in sync by a test |
 | `meshes/so100/`, `meshes/so101/` | STL files for each model, including the SO101 wrist camera mount |
+| `meshes/so101/pgripper/` | STL files of the optional parallel gripper, with its licence and provenance |
 
 ## Requirements
 
@@ -129,6 +130,43 @@ stacks. Standalone MuJoCo build/preview supports `--6dof`; see
 Mesh, frame and inertia provenance is recorded in
 [`meshes/so101/6dof/README.md`](meshes/so101/6dof/README.md) and the main `so101.urdf.xacro`.
 
+
+### Optional SO101 parallel gripper
+
+`pgripper:=true` replaces the stock claw with the parallel jaw gripper of the Norma Core ElRobot
+(`hardware/pgripper` in [norma-core/norma-core](https://github.com/norma-core/norma-core)): a rack and
+pinion with two sliding jaws, driven by one STS3215 servo. It is SO101 only, independent of `6dof`
+(use either, or both), and off by default. The geometry, the licence (Apache-2.0) and every
+adaptation are in [`meshes/so101/pgripper/README.md`](meshes/so101/pgripper/README.md).
+
+```bash
+xacro urdf/so101/so101.urdf.xacro pgripper:=true
+xacro urdf/so101/so101.urdf.xacro pgripper:=true 6dof:=true wrist_camera_urdf:=false
+```
+
+The code is `urdf/so101/pgripper.module.xacro`, included by `so101.common.xacro`, in the same way as
+`6dof.module.xacro`; `so101.urdf.xacro` keeps the stock gripper and calls the module's macros where
+the parallel gripper goes. With `pgripper:=false` the output is unchanged.
+
+- **Links:** `gripper_link` (base, covers and servo, in the stock `gripper_link` frame: `-Z` is the tool
+  direction), `gripper_pinion_link`, `left_jaw_link` and `right_jaw_link`. `moving_jaw_link` is gone.
+- **`gripper_joint`** is the pinion, still the one joint `ros2_control` drives. It is **0 when the jaws
+  are fully open** (fingertips 50 mm apart) and closes as the angle grows, up to 2.2028 rad. That is the
+  direction of the stock claw, where closed is the upper limit. The default limits follow the pinion;
+  `gripper_lower` and `gripper_upper` still override them.
+- **Jaws:** `left_jaw_joint` and `right_jaw_joint` are prismatic and mimic the pinion at 11.5 mm per
+  radian (25.3 mm each at full travel). They are not in `ros2_control`.
+- **Camera:** `wrist_camera_urdf:=true` adds the ElRobot 27 mm camera mount, which fits the Innomaker
+  U20CAM-1080P, and the camera, under the same names as on the stock gripper
+  (`wrist_camera_mount_link`, `wrist_camera_body_link`, `wrist_camera_frame` and
+  `wrist_camera_optical_frame`); `wrist_camera_urdf:=false` leaves both out. The mount holds the
+  camera straight along the tool, 62 mm off the axis, where the stock mount tilts it inward.
+- **End effector:** `end_effector_link` stays on the axis at the stock depth.
+
+This is the description only. The launch files, MoveIt, MuJoCo and teleop do not know the option yet,
+and real hardware is **not** calibrated for it: `position_center_steps` stays 2048, so the servo centre is
+a pinion angle of 0, fully open. Check how the pinion sits on the servo horn and set the limits before
+you drive a real gripper.
 
 ### SO101 mounting plate
 

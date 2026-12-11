@@ -3,6 +3,8 @@
 
   <!-- The optional 6-DoF wrist: its limits, arguments, links, joints and ros2_control block. -->
   <xacro:include filename="$(find so_arm_description)/urdf/so101/6dof.module.xacro"/>
+  <!-- The optional parallel gripper: its argument, joint range and macros. -->
+  <xacro:include filename="$(find so_arm_description)/urdf/so101/pgripper.module.xacro"/>
 
   <!-- Color properties (RGBA) -->
   <xacro:property name="light_grey_rgba" value="0.8 0.8 0.8 1.0"/>
