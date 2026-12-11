@@ -109,19 +109,19 @@ flowchart TB
     F["follower.launch.py"]
     V["viz.launch.py"]
 
-    T --> T1["control<br/>ros2_control, sag compensator"]
-    T --> T2["teleop IK<br/>joystick / GUI"]
-    T --> T3["record / replay"]
-    T -->|"wrist_camera:=true"| T4["wrist camera"]
+    T --> T1["Control<br/>ros2_control, sag compensator"]
+    T --> T2["Teleop IK<br/>joystick, GUI sliders"]
+    T --> T3["Record / replay<br/>teach and repeat"]
+    T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
 
-    F --> F1["control"]
+    F --> F1["Control<br/>ros2_control, sag compensator"]
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
-    F -->|"in control when tracking:=true"| F3["tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
-    F -->|"wrist_camera:=true"| F4["wrist camera"]
-    F -.->|"leader:=local"| F5["leader arm<br/>leader.launch.py"]
+    F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
+    F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
+    F -.->|"leader:=local"| F5["Leader arm<br/>leader.launch.py"]
 
-    V -->|"rviz:=true"| V1["RViz"]
-    V -->|"foxglove:=true"| V2["Foxglove"]
+    V -->|"rviz:=true"| V1["RViz<br/>MotionPlanning panel"]
+    V -->|"foxglove:=true"| V2["Foxglove<br/>foxglove_bridge"]
 ```
 
 To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
@@ -224,14 +224,14 @@ MoveIt needs different controllers than teleop, and two controllers can't comman
 ```mermaid
 flowchart LR
     subgraph modes["Controller modes, one active at a time"]
-        TM["teleop (default)<br/>so_arm_controller"]
-        MM["moveit<br/>arm_trajectory_controller<br/>gripper_controller"]
-        SM["servo<br/>forward_position_controller<br/>gripper_controller"]
+        TM["Teleop mode, default<br/>so_arm_controller"]
+        MM["MoveIt mode<br/>arm_trajectory_controller<br/>gripper_controller"]
+        SM["Servo mode<br/>forward_position_controller<br/>gripper_controller"]
     end
     T["teleop.launch.py"] -->|"starts in"| TM
-    M["follower.launch.py"] -->|"tracking:=true (default)"| TM
-    M -->|"tracking:=false"| MM
-    S["move_group.launch.py<br/>servo:=true launch_control:=true"] -->|"starts in"| SM
+    F["follower.launch.py"] -->|"tracking:=true"| TM
+    F -->|"tracking:=false"| MM
+    S["move_group.launch.py"] -->|"servo:=true launch_control:=true"| SM
 ```
 
 Each launch starts the control stack in its own controller mode: `teleop.launch.py` in `teleop`, `follower.launch.py` in `moveit`, and `move_group.launch.py servo:=true launch_control:=true` in `servo`. Only `follower.launch.py` switches modes while it runs: the `tracking` service swaps `moveit` for `teleop` (tracking a leader or an external client), and back. `follower.launch.py` has no joystick teleop or record/replay (use `teleop.launch.py` for those). To run `move_group` on its own next to a control stack you start yourself, start that stack in the matching mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
@@ -252,11 +252,11 @@ ros2 service call /use_leader std_srvs/srv/SetBool "{data: false}"              
 
 ```mermaid
 flowchart LR
-    M["MoveIt<br/>(tracking:=false)"] --> C1["MoveIt controllers"]
+    M["MoveIt<br/>tracking:=false"] --> C1["MoveIt controllers<br/>arm_trajectory_controller<br/>gripper_controller"]
     L["Leader arm<br/>/leader/joint_states"] -->|"use_leader:=true"| S
     E["Your node<br/>joint_commands_ext"] -->|"use_leader:=false"| S
-    W["Leader silent:<br/>rest pose"] --> S
-    S["tracking:=true<br/>speed limit, joint limits,<br/>self-collision check"] --> C2["so_arm_controller"]
+    W["Leader watchdog<br/>rest pose when the leader is silent"] --> S
+    S["Tracking<br/>tracking:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
 ```
 
 - **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source at start-up. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.
@@ -294,13 +294,13 @@ Every teleop input reaches the arm along one path, and replay always takes prior
 
 ```mermaid
 flowchart LR
-    JOY["Joystick"] --> IK["teleop_ik_node"]
+    JOY["Joystick"] --> IK["teleop_ik_node<br/>Cartesian IK"]
     IK -->|"ik"| SW["joint_state_switch_node<br/>priority: replay, gui, ik"]
     GUI["GUI sliders"] -->|"gui"| SW
-    REP["record_replay_node"] -->|"replay"| SW
-    SW --> BR["joint_trajectory_bridge_node<br/>self-collision check"]
+    REP["record_replay_node<br/>teach and repeat"] -->|"replay"| SW
+    SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision check"]
     BR --> CTL["so_arm_controller"]
-    CTL --> HW["sts_hardware_interface"]
+    CTL --> HW["sts_hardware_interface<br/>servos"]
 ```
 
 CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:lyrical` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.

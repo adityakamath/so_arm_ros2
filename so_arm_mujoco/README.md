@@ -8,7 +8,7 @@ MuJoCo models of the SO-ARM100 family (SO100, SO101), generated from `so_arm_des
 
 ```mermaid
 flowchart LR
-    URDF["so_arm_description<br/>URDF"] --> GEN["MJCF generator"]
+    URDF["so_arm_description<br/>URDF"] --> GEN["MJCF generator<br/>simulation.py"]
     GEN --> STAND["Standalone<br/>viewer, IK teleop"]
     GEN --> ROSSIM["ROS simulation<br/>mujoco_ros2_control"]
     GEN --> GYM["Gymnasium<br/>environments"]

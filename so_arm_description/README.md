@@ -4,9 +4,9 @@ URDF/xacro models of the SO-ARM100 family: SO100 and SO101, 5-DOF + gripper arms
 
 ```mermaid
 flowchart LR
-    CFG["config/urdf_config.yaml<br/>your arm's values"] --> XACRO["xacro<br/>so101 / so100"]
-    GEO["urdf, meshes"] --> XACRO
-    XACRO --> URDF["robot_description<br/>(URDF)"]
+    CFG["urdf_config.yaml<br/>your arm's values"] --> XACRO["xacro<br/>so101 or so100"]
+    GEO["urdf, meshes<br/>geometry"] --> XACRO
+    XACRO --> URDF["robot_description<br/>URDF"]
     URDF --> CTRL["so_arm_control<br/>ros2_control, TF"]
     URDF --> MV["so_arm_moveit<br/>planning model"]
     URDF --> MJ["so_arm_mujoco<br/>simulation model"]

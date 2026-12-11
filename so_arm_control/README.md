@@ -4,11 +4,11 @@ The `ros2_control` setup for the SO-ARM100 family: the joint trajectory controll
 
 ```mermaid
 flowchart LR
-    SRC["teleop_ik_node<br/>GUI sliders, replay"] --> SW["joint_state_switch_node"]
-    SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision"]
+    SRC["Command sources<br/>teleop_ik_node, GUI sliders, replay"] --> SW["joint_state_switch_node<br/>picks one source"]
+    SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision check"]
     BR --> SO["so_arm_controller"]
-    SO --> SAG["sag_compensator"]
-    MI["arm_trajectory_controller<br/>(MoveIt)"] --> SAG
+    SO --> SAG["sag_compensator<br/>gravity offset"]
+    MI["arm_trajectory_controller<br/>MoveIt"] --> SAG
     SAG --> HW["sts_hardware_interface<br/>servos"]
 ```
 

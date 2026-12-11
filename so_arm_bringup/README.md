@@ -3,11 +3,24 @@
 Top-level orchestration for the SO-ARM100 family. `teleop.launch.py` starts control, joystick/GUI teleop, teach-and-repeat record/replay and the optional wrist camera for a single arm; `follower.launch.py` starts control, MoveIt and the camera for a single arm, and `viz.launch.py` opens RViz and Foxglove for it; that arm can also be driven by a read-only leader arm or by your own node (see [Who commands the follower](#who-commands-the-follower-tracking)). The two are separate: teleop has no leader option. This package also holds the wrist camera driver and record/replay nodes — neither controls nor calibrates the robot, so they live here instead of `so_arm_control`.
 
 ```mermaid
-flowchart LR
-    T["teleop.launch.py"] --> TS["control<br/>joystick / GUI IK teleop<br/>record / replay<br/>wrist camera"]
-    F["follower.launch.py"] --> FS["control<br/>MoveIt (move_group)<br/>tracking: leader or your own node<br/>wrist camera"]
-    F -.->|"leader:=local"| L["leader.launch.py<br/>read-only leader arm"]
-    V["viz.launch.py"] --> VS["RViz (MotionPlanning panel)<br/>Foxglove"]
+flowchart TB
+    T["teleop.launch.py"]
+    F["follower.launch.py"]
+    V["viz.launch.py"]
+
+    T --> T1["Control<br/>ros2_control, sag compensator"]
+    T --> T2["Teleop IK<br/>joystick, GUI sliders"]
+    T --> T3["Record / replay<br/>teach and repeat"]
+    T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
+
+    F --> F1["Control<br/>ros2_control, sag compensator"]
+    F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
+    F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
+    F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
+    F -.->|"leader:=local"| F5["Leader arm<br/>leader.launch.py"]
+
+    V -->|"rviz:=true"| V1["RViz<br/>MotionPlanning panel"]
+    V -->|"foxglove:=true"| V2["Foxglove<br/>foxglove_bridge"]
 ```
 
 ## Contents
@@ -139,16 +152,12 @@ The rest of the system is configured in the packages that own it — see `so_arm
 `follower.launch.py` always starts at the rest pose and always runs the tracking path. Two `std_srvs/SetBool` services decide who commands the arm, and each has a launch argument with the same name for the start-up choice: `tracking` (MoveIt or tracking) and, nested inside it, `use_leader` (the leader or your node). The latched `tracking_active` and `use_leader_active` topics (`std_msgs/Bool`) report the current state.
 
 ```mermaid
-stateDiagram-v2
-    direction LR
-    state "Tracking (so_arm_controller)" as T {
-        Leader : Leader arm
-        Own : Your node
-        Leader --> Own: use_leader:=false
-        Own --> Leader: use_leader:=true
-    }
-    MoveIt --> T: tracking:=true
-    T --> MoveIt: tracking:=false
+flowchart LR
+    M["MoveIt<br/>tracking:=false"] <-->|"tracking"| TR
+    subgraph TR["Tracking<br/>tracking:=true, so_arm_controller"]
+        direction TB
+        L["Leader arm<br/>use_leader:=true"] <-->|"use_leader"| O["Your node<br/>use_leader:=false"]
+    end
 ```
 
 | `tracking` | Who commands the arm |

@@ -15,9 +15,9 @@ Build the workspace and source its `install/setup.bash` before running the comma
 
 ```mermaid
 flowchart LR
-    RV["RViz MotionPlanning panel<br/>or your own code"] -->|"plan and execute"| MG["move_group"]
-    MG -->|"FollowJointTrajectory"| AT["arm_trajectory_controller<br/>gripper_controller<br/>(so_arm_control)"]
-    AT --> HW["sag compensator<br/>and servos"]
+    RV["RViz or your own code<br/>MotionPlanning panel"] -->|"plan and execute"| MG["move_group"]
+    MG -->|"FollowJointTrajectory"| AT["arm_trajectory_controller<br/>gripper_controller"]
+    AT --> HW["sag_compensator<br/>sts_hardware_interface"]
     HW -.->|"joint_states"| MG
 ```
 
