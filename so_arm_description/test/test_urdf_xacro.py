@@ -290,6 +290,23 @@ def test_checked_in_so101_6dof_matches_xacro():
     assert ET.canonicalize(static, strip_text=True) == ET.canonicalize(expected, strip_text=True)
 
 
+@pytest.mark.parametrize(
+    'name, arguments',
+    [
+        ('so101_pgripper', ['pgripper:=true']),
+        ('so101_6dof_pgripper', ['6dof:=true', 'pgripper:=true']),
+    ],
+)
+def test_checked_in_pgripper_urdfs_match_xacro(name, arguments):
+    folder = os.path.join(_SHARE, 'urdf', 'so101')
+    expanded = _run_xacro(os.path.join(folder, 'so101.urdf.xacro'), *arguments)
+    expected = expanded.replace('package://so_arm_description/', '../../')
+    with open(os.path.join(folder, f'{name}.urdf')) as f:
+        static = f.read()
+    assert 'package://' not in static
+    assert ET.canonicalize(static, strip_text=True) == ET.canonicalize(expected, strip_text=True)
+
+
 def test_six_dof_limits_clamp_calibration_overrides_in_urdf_and_hardware():
     import math
 

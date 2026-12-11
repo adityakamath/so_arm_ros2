@@ -139,6 +139,8 @@ pinion with two sliding jaws, driven by one STS3215 servo. It is SO101 only, ind
 (use either, or both), and off by default. The geometry, the licence (Apache-2.0) and every
 adaptation are in [`meshes/so101/pgripper/README.md`](meshes/so101/pgripper/README.md).
 
+Ready-to-open versions, with relative mesh paths: [`urdf/so101/so101_pgripper.urdf`](urdf/so101/so101_pgripper.urdf) and, with the six-DOF wrist, [`urdf/so101/so101_6dof_pgripper.urdf`](urdf/so101/so101_6dof_pgripper.urdf).
+
 ```bash
 xacro urdf/so101/so101.urdf.xacro pgripper:=true
 xacro urdf/so101/so101.urdf.xacro pgripper:=true 6dof:=true wrist_camera_urdf:=false
@@ -190,6 +192,8 @@ for m in so100 so101; do
   xacro $m/$m.urdf.xacro | sed 's|package://so_arm_description/|../../|g' > $m/$m.urdf
 done
 xacro so101/so101.urdf.xacro 6dof:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_6dof.urdf
+xacro so101/so101.urdf.xacro pgripper:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_pgripper.urdf
+xacro so101/so101.urdf.xacro 6dof:=true pgripper:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_6dof_pgripper.urdf
 ```
 
 ## Tests
