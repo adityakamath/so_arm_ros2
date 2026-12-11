@@ -31,6 +31,7 @@ _name_counter = itertools.count()
 
 
 class TestRealConstruction:
+
     def test_constructs_without_error(self):
         node = TeleopIkNode(
             parameter_overrides=[
@@ -81,6 +82,7 @@ def node():
 
 
 class TestClampPositionToReach:
+
     def test_within_reach_is_untouched(self, node):
         node._position = [0.1, 0.0, 0.0]
         node._target_max_reach = 0.45
@@ -105,6 +107,7 @@ class TestClampPositionToReach:
 
 
 class TestOnTwistIntegration:
+
     @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
     def test_bad_twist_does_not_poison_target(self, node, bad):
         node._last_twist_time = node.get_clock().now() - Duration(seconds=0.1)
@@ -193,6 +196,7 @@ class TestComputeGripperTarget:
 
 
 class TestStartupHold:
+
     @pytest.mark.parametrize('six_dof', [False, True])
     def test_idle_teleop_holds_seed_and_requires_feedback_before_solving(self, six_dof):
         from unittest.mock import Mock

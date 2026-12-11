@@ -54,6 +54,7 @@ def _random_near_neutral(ik, seed, spread=0.4):
 
 
 class TestPinocchioIKForwardKinematics:
+
     def test_fk_position_neutral_is_finite(self, ik):
         pos = ik.fk_position({})
         assert pos.shape == (3,)
@@ -66,6 +67,7 @@ class TestPinocchioIKForwardKinematics:
 
 
 class TestPinocchioIKJointLimit:
+
     def test_known_joint_limit(self, ik):
         lo, hi = ik.joint_limit('elbow_flex_joint')
         assert lo < 0 <= hi  # so100's elbow_flex tops out exactly at 0, unlike so101's
@@ -147,6 +149,7 @@ _SYNTHETIC_URDF = """<?xml version="1.0"?>
 
 
 class TestParseJointVelocity:
+
     def test_prefers_ros2_control_param_over_limit_velocity(self):
         found, _ = parse_joint_velocity_and_limits(
             _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
@@ -183,6 +186,7 @@ def limiter():
 
 
 class TestKinematicLimiterLoadMaxVelocity:
+
     def test_returns_missing_joints(self, limiter):
         missing = limiter.load_max_velocity(_SYNTHETIC_URDF)
         assert missing == ['joint_c']
@@ -194,6 +198,7 @@ class TestKinematicLimiterLoadMaxVelocity:
 
 
 class TestKinematicLimiterCurrentState:
+
     @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
     def test_bad_feedback_retains_last_valid_state(self, limiter, bad):
         from sensor_msgs.msg import JointState
@@ -240,6 +245,7 @@ class TestKinematicLimiterWarmStart:
 
 
 class TestKinematicLimiterKinematicLimit:
+
     def test_passthrough_when_no_current(self, limiter):
         solution = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
         assert limiter.kinematic_limit(solution, None) == solution

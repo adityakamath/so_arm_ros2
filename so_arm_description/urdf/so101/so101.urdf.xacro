@@ -351,9 +351,7 @@
         <geometry>
           <mesh filename="package://so_arm_description/meshes/so101/6dof/wrist_yaw_back.stl"/>
         </geometry>
-        <material name="wrist_yaw_back_material">
-          <color rgba="0.756863 0.180392 0.121569 1"/>
-        </material>
+        <material name="light_grey"/>
       </visual>
       <collision>
         <origin xyz="0 0 0.0183" rpy="-1.5708 0 -4.712386327"/>
@@ -391,9 +389,7 @@
         <geometry>
           <mesh filename="package://so_arm_description/meshes/so101/6dof/wrist_yaw_front.stl"/>
         </geometry>
-        <material name="wrist_yaw_front_material">
-          <color rgba="0.756863 0.180392 0.121569 1"/>
-        </material>
+        <material name="light_grey"/>
       </visual>
       <collision>
         <origin xyz="-0.0125 -0 -0.0187" rpy="0 0 0"/>

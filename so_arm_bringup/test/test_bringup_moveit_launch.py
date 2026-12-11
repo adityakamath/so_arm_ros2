@@ -24,7 +24,6 @@ from rclpy.action import ActionClient
 
 for _package in (
     'moveit_ros_move_group',
-    'moveit_servo',
     'moveit_kinematics',
     'moveit_planners_ompl',
     'moveit_simple_controller_manager',
@@ -73,6 +72,7 @@ def generate_test_description(mode):
 
 
 class TestMoveitBringup(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls, mode):
         cls._node = make_node('test_bringup_moveit')
@@ -83,8 +83,8 @@ class TestMoveitBringup(unittest.TestCase):
         cls._node.destroy_node()
 
     def test_control_stack_starts_in_the_matching_mode(self):
-        states = controller_states(self._node, self._want, timeout=90.0)
-        for name, state in self._want.items():
+        states = controller_states(self._node, WANT, timeout=90.0)
+        for name, state in WANT.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
 
     def test_move_group_serves_move_action(self):

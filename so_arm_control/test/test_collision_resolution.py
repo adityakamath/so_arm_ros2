@@ -23,6 +23,7 @@ def _make_resolver(collision_checker, commandable_joints=('j1',)):
 
 
 class TestCheckPath:
+
     def test_catches_collision_strictly_between_safe_endpoints(self):
         """Endpoints j1=0.0/1.0 are individually safe; a pocket sits strictly between them."""
         checker = _FakeCollisionChecker(collide_when=lambda v: 0.4 < v.get('j1', 0) < 0.6)
@@ -37,6 +38,7 @@ class TestCheckPath:
 
 
 class TestResolve:
+
     def test_per_joint_clamp_resolves_when_sufficient(self):
         checker = _FakeCollisionChecker(
             collide_when=lambda v: v.get('j1', 0) > 0.5,

@@ -26,6 +26,7 @@ from std_srvs.srv import SetBool, SetBool_Event, Trigger
 
 
 class TestBoolToggleInitialState:
+
     def test_initial_state_false(self):
         node = rclpy.create_node('test_bool_toggle_initial_false')
         try:
@@ -79,6 +80,7 @@ def _call_trigger(client_node, service_name, timeout=5.0):
 
 
 class TestBoolToggleTriggerWithLiveTarget:
+
     def test_trigger_flips_and_calls_target(self, spinning_graph):
         owner, client_node = spinning_graph
         received = []

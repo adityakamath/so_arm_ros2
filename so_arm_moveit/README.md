@@ -68,6 +68,8 @@ ros2 launch so_arm_moveit move_group.launch.py model:=so101 use_mock:=true \
   servo:=true launch_control:=true
 ```
 
+Servo is an option of `move_group.launch.py` only; `so_arm_bringup`'s `moveit.launch.py` always plans. `launch_control:=true` starts the control stack in the `servo` mode. To use a control stack you started yourself, start it with `controller_mode:=servo`.
+
 Publish `control_msgs/msg/JointJog` messages to `/servo_node/delta_joint_cmds`. Servo uses `forward_position_controller`; planned trajectory execution is inactive in this mode. Servo checks the planning scene for collisions. For a namespaced arm, prefix the topic with its namespace.
 
 ### Leader arm through Servo (optional)

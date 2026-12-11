@@ -115,7 +115,7 @@ public:
     std::vector<hardware_interface::LoanedCommandInterface> loaned;
     for (size_t j = 0; j < kJoints.size(); ++j) {
       for (size_t i = 0; i < 2; ++i) {
-        auto handle = std::make_shared<hardware_interface::CommandInterface>(
+        auto handle = so_arm_control::make_command_handle(
           kJoints[j], i == 0 ? "position" : "velocity", &hardware_[j * 2 + i]);
         handles_.push_back(handle);
         loaned.push_back(loan(handle));
@@ -146,6 +146,8 @@ public:
         controller_.trigger_update(now_, rclcpp::Duration::from_seconds(kDt)).result,
         controller_interface::return_type::OK);
     }
+    // Where handles own their values (Lyrical), copy what the controller wrote into hardware_.
+    for (size_t k = 0; k < handles_.size(); ++k) {so_arm_control::pull_value(handles_[k], hardware_[k]);}
   }
 
   double position(size_t joint) const {return hardware_[joint * 2];}

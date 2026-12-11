@@ -58,6 +58,7 @@ def generate_test_description():
 
 
 class TestTeleopNodesComeUp(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_teleop_launch')
@@ -104,6 +105,7 @@ class TestTeleopTopicsAcceptInput(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
+
     def test_exit_codes(self, proc_info):
         # -2 (SIGINT): the test framework's own shutdown signal - so_arm_control's Python
         # nodes catch it and exit 0, but joy_teleop (not this package's code) exits with the

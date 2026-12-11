@@ -28,6 +28,7 @@ def checker(so101_robot_description):
 
 
 class TestConstruction:
+
     def test_checked_pairs_populated(self, checker):
         assert len(checker.checked_pairs) > 0
 
@@ -194,6 +195,7 @@ class TestMeshScale:
 
 
 class TestJointsBetween:
+
     def test_two_joint_separation(self, checker):
         assert checker.joints_between('base_link', 'upper_arm_link') == {
             'shoulder_pan_joint',
@@ -212,6 +214,7 @@ class TestJointsBetween:
 
 
 class TestCheck:
+
     def test_rest_pose_is_collision_free(self, checker):
         """The real robot must not start out self-colliding at its own zero pose."""
         assert checker.check({}) == []

@@ -25,6 +25,7 @@ def generate_test_description():
 
 
 class TestServoMode(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_servo_mode')
@@ -64,6 +65,7 @@ class TestServoMode(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
+
     def test_exit_codes(self, proc_info):
         for info in proc_info:
             self.assertIn(

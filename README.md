@@ -1,10 +1,13 @@
 # SO-ARM ROS 2
 
-[![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy_%7C_Kilted-blue?logo=ros)](https://docs.ros.org)
+[![ROS 2](https://img.shields.io/badge/ROS_2-Lyrical-blue?logo=ros)](https://docs.ros.org)
 [![CI](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick/GUI teleoperation with self-collision checking, gripper control, teach-and-repeat record/replay, an optional wrist camera (SO101), a dual-arm leader-follower mode, an interface for your own node (visual servoing, a learned policy) to command joint positions, and a MuJoCo simulation.
+
+> [!NOTE]
+> **The `main` branch supports ROS 2 Lyrical only.** For other distributions, use the [`kilted`](https://github.com/adityakamath/so_arm_ros2/tree/kilted) or [`jazzy`](https://github.com/adityakamath/so_arm_ros2/tree/jazzy) branch: `git clone -b kilted https://github.com/adityakamath/so_arm_ros2.git` (or `-b jazzy`), then follow that branch's README.
 
 ## ⚠️ Safety
 
@@ -50,12 +53,12 @@ to `/etc/udev/rules.d/`, then `sudo udevadm control --reload-rules && sudo udeva
 
 ## Installation
 
-Requires [ROS 2](https://docs.ros.org/en/kilted/) (Kilted and Jazzy) with:
+Requires [ROS 2](https://docs.ros.org/en/lyrical/) (Lyrical) with:
 
 - [`ros2_control`](https://control.ros.org/) and `ros2_controllers` (`joint_state_broadcaster`, `joint_trajectory_controller`)
-- [Pinocchio](https://github.com/stack-of-tasks/pinocchio) (`sudo apt install ros-kilted-pinocchio`)
+- [Pinocchio](https://github.com/stack-of-tasks/pinocchio) (`sudo apt install ros-lyrical-pinocchio`)
 - [`joy`](https://github.com/ros-drivers/joystick_drivers) and [`joy_teleop`](https://index.ros.org/p/joy_teleop/)
-- [rosbag2](https://github.com/ros2/rosbag2) with the mcap storage plugin (`ros-kilted-rosbag2-storage-mcap`), for teach-and-repeat
+- [rosbag2](https://github.com/ros2/rosbag2) with the mcap storage plugin (`ros-lyrical-rosbag2-storage-mcap`), for teach-and-repeat
 - Optional, only for [`so_arm_moveit`](so_arm_moveit/README.md): [MoveIt 2](https://moveit.ai) (`ros-<distro>-moveit-ros-move-group`, `-moveit-kinematics`, `-moveit-planners-ompl`, `-moveit-simple-controller-manager`, plus `-moveit-servo` for Servo and `ros-<distro>-pick-ik` for the default IK solver) and `ros-<distro>-controller-manager-msgs`, which its launch file uses to switch controller modes through services
 
 Clone and build:
@@ -77,7 +80,7 @@ source install/setup.bash
 `ros2_control_hardware_type:=mujoco` needs the MuJoCo packages, plus [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins) for the simulated `/emergency_stop` (not vendored here — same "build alongside" pattern as `sts_hardware_interface` above):
 
 ```bash
-sudo apt install ros-kilted-mujoco-ros2-control ros-kilted-mujoco-ros2-control-plugins
+sudo apt install ros-lyrical-mujoco-ros2-control ros-lyrical-mujoco-ros2-control-plugins
 git clone https://github.com/adityakamath/mujoco_ros2_plugins.git src/mujoco_ros2_plugins
 ./src/so_arm_ros2/so_arm_mujoco/scripts/bootstrap_external_deps.sh
 colcon build --packages-select mujoco_ros2_plugins
@@ -193,7 +196,7 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 
 ## MoveIt
 
-[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model; MoveIt Servo is an option of its `move_group.launch.py`. MoveIt is packaged for kilted and jazzy, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode (and the tracking path next to it, see [Leader arm and external control](#leader-arm-and-external-control)):
+[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model; MoveIt Servo is an option of its `move_group.launch.py`. MoveIt is packaged for Lyrical, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode (and the tracking path next to it, see [Leader arm and external control](#leader-arm-and-external-control)):
 
 ```bash
 ros2 launch so_arm_bringup follower.launch.py use_mock:=true                # control + move_group + RViz
@@ -205,6 +208,13 @@ Or run MoveIt next to a control stack you started yourself:
 ```bash
 ros2 launch so_arm_control control.launch.py use_mock:=true
 ros2 launch so_arm_moveit move_group.launch.py
+```
+
+MoveIt Servo (joint jog) is an option of `move_group.launch.py` only. Start the control stack in the `servo` mode, then add `servo:=true`:
+
+```bash
+ros2 launch so_arm_control control.launch.py use_mock:=true controller_mode:=servo
+ros2 launch so_arm_moveit move_group.launch.py servo:=true
 ```
 
 Pose goals are solved by `pick_ik` by default; add `kinematics_solver:=kdl` to either command to fall back to KDL.
@@ -289,7 +299,7 @@ flowchart LR
     CTL --> HW["sts_hardware_interface"]
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:<distro>` containers for Kilted and Jazzy (Lyrical also runs, but is informational). Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), `teleop.launch.py` with and without a `namespace`, `follower.launch.py` in its moveit and servo modes, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
+CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:lyrical` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
 
 ## License
 

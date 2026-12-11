@@ -99,6 +99,7 @@ def _collect_messages(node, topic, msg_type, duration, after_subscribed=None):
 
 
 class TestControlStackComesUp(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_control_launch')
@@ -180,13 +181,22 @@ class TestJointTrajectoryBridgeIntegration(unittest.TestCase):
         self._pub.publish(msg)
 
     def test_safe_target_is_forwarded(self):
-        messages = _collect_messages(
-            self._node,
-            '/so_arm_controller/joint_trajectory',
-            JointTrajectory,
-            duration=3.0,
-            after_subscribed=lambda: self._publish_target(shoulder_pan_joint=0.1),
+        # Republish until the bridge forwards: a single message can arrive before its
+        # self-collision checker is ready (it was dropped on a slow CI runner), and a fixed
+        # sleep in setUpClass cannot know when that is.
+        messages = []
+        sub = self._node.create_subscription(
+            JointTrajectory, '/so_arm_controller/joint_trajectory', messages.append, 10
         )
+        try:
+            deadline = time.monotonic() + 30.0
+            while not messages and time.monotonic() < deadline:
+                self._publish_target(shoulder_pan_joint=0.1)
+                end = time.monotonic() + 1.0
+                while not messages and time.monotonic() < end:
+                    rclpy.spin_once(self._node, timeout_sec=0.2)
+        finally:
+            self._node.destroy_subscription(sub)
         self.assertTrue(messages, 'no /so_arm_controller/joint_trajectory published')
 
     def test_self_colliding_target_is_not_forwarded_unclamped(self):
@@ -283,6 +293,7 @@ class TestSagCompensatorIntegration(unittest.TestCase):
 
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
+
     def test_exit_codes(self, proc_info):
         # control.launch.py is control-only now (no teleop.launch.py, no joy_teleop) - see
         # so_arm_bringup's test_bringup_teleop_launch.py for the composed-stack exit-code test that

@@ -135,6 +135,7 @@ class _CameraCapture:
 
 
 class OpenCVCameraNode(Node):
+
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('opencv_camera_node', parameter_overrides=parameter_overrides)
 

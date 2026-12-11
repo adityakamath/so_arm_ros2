@@ -16,9 +16,11 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "controller_interface/chainable_controller_interface.hpp"
+#include "hardware_interface/hardware_info.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "pinocchio/multibody/data.hpp"
 #include "pinocchio/multibody/model.hpp"
@@ -27,6 +29,41 @@
 
 namespace so_arm_control
 {
+
+// Jazzy and Kilted build a CommandInterface around a caller-owned double. Lyrical removed that
+// constructor: a handle owns its value and is built from an InterfaceDescription. The helpers
+// below hide the difference; `value` is only aliased by the pointer constructor, so on Lyrical
+// the caller's copy is kept in step with push_value / pull_value.
+template<typename Handle = hardware_interface::CommandInterface>
+std::shared_ptr<Handle> make_command_handle(
+  const std::string & prefix, const std::string & name, double * value)
+{
+  if constexpr (std::is_constructible_v<Handle, std::string, std::string, double *>) {
+    return std::make_shared<Handle>(prefix, name, value);
+  } else {
+    hardware_interface::InterfaceInfo info{};  // size and enable_limits have no default
+    info.name = name;
+    return std::make_shared<Handle>(hardware_interface::InterfaceDescription(prefix, info));
+  }
+}
+
+// handle -> value (no-op where the handle already points at value).
+template<typename Handle>
+void pull_value(const std::shared_ptr<Handle> & handle, double & value)
+{
+  if constexpr (!std::is_constructible_v<Handle, std::string, std::string, double *>) {
+    if (const auto v = handle->template get_optional<double>()) {value = *v;}
+  }
+}
+
+// value -> handle (no-op where the handle already points at value).
+template<typename Handle>
+void push_value(const std::shared_ptr<Handle> & handle, double value)
+{
+  if constexpr (!std::is_constructible_v<Handle, std::string, std::string, double *>) {
+    (void)handle->set_value(value);
+  }
+}
 
 class SagCompensator : public controller_interface::ChainableControllerInterface
 {
@@ -74,6 +111,8 @@ private:
   // Backing store of the exported reference interfaces. The base class's own reference_interfaces_
   // must stay empty with the current ros2_control API, so this controller keeps its own.
   std::vector<double> reference_values_;
+  // The exported handles; on Lyrical they hold the values (see pull_value / push_value).
+  std::vector<hardware_interface::CommandInterface::SharedPtr> reference_handles_;
 
   std::vector<std::string> joints_;
   std::vector<std::string> interfaces_;

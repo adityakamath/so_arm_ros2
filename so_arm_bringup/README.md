@@ -24,7 +24,7 @@ Top-level orchestration for the SO-ARM100 family. `teleop.launch.py` starts cont
 
 ## Requirements
 
-The other SO-ARM packages (`colcon build --packages-up-to so_arm_bringup` brings in `so_arm_control`, `so_arm_description` and `sts_hardware_interface`), plus `rosbag2` with the mcap storage plugin (`ros-kilted-rosbag2-storage-mcap`) for record/replay, and `cv_bridge` + `python3-opencv` for the wrist camera. See `so_arm_control`'s [Requirements](../so_arm_control/README.md#requirements) for the IK/collision-checking dependencies.
+The other SO-ARM packages (`colcon build --packages-up-to so_arm_bringup` brings in `so_arm_control`, `so_arm_description` and `sts_hardware_interface`), plus `rosbag2` with the mcap storage plugin (`ros-lyrical-rosbag2-storage-mcap`) for record/replay, and `cv_bridge` + `python3-opencv` for the wrist camera. See `so_arm_control`'s [Requirements](../so_arm_control/README.md#requirements) for the IK/collision-checking dependencies.
 
 ## Running
 
@@ -194,16 +194,13 @@ for f in test_*.py; do pytest "$f" -q; done      # one file at a time, as CI doe
 
 The `launch_testing` tests start the real stack on the mock STS hardware (`use_mock:=true`) and need `pytest<8` (see `requirements-dev.txt`). The MoveIt one is skipped without MoveIt.
 
-`test_six_dof_launch.py` exercises both normal and 6DOF SO101 in teleop, MoveIt and
-Servo modes, including motor IDs, controller selection, wrist motion, stale Servo
-commands and namespaced emergency-stop services. With the native MuJoCo ROS packages
+`test_six_dof_launch.py` exercises both normal and 6DOF SO101 in teleop and MoveIt
+modes, including motor IDs, controller selection, wrist motion and namespaced
+emergency-stop services. With the native MuJoCo ROS packages
 installed, run the full 12-case matrix headlessly using
 `PYTHONPATH=../../so_arm_control/test:$PYTHONPATH SO_ARM_TEST_MUJOCO=1 launch_test test_six_dof_launch.py` from the test directory.
 It uses mock or simulated hardware only. The known MoveIt shutdown segfault is
 reported as a skipped process-exit check; motion checks still run.
-Near zero, the added wrist can sit inside Servo's 10 mm proximity threshold:
-slow yaw jogging with `DECELERATE_FOR_COLLISION` is expected. The matrix checks
-that feedback explicitly and keeps the collision threshold and monitored pairs enabled.
 
 ## Design
 
@@ -216,10 +213,10 @@ Teach-and-repeat records the realized joint states rather than the commanded tar
 **Tests.** Unit and config tests cover the bag recorder/player round trip, the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack and the record/replay round trip, `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
 
 For the expanded launch audit, set `SO_ARM_TEST_MATRIX=full` when running
-`test_six_dof_launch.py`. It covers SO100, normal SO101 and 6DOF SO101; teleop, MoveIt
-and Servo; both MoveIt IK solvers; camera-model variants; and native flat/arena scenes.
+`test_six_dof_launch.py`. It covers SO100, normal SO101 and 6DOF SO101; teleop and MoveIt;
+both MoveIt IK solvers; camera-model variants; and native flat/arena scenes.
 `SO_ARM_TEST_MUJOCO=1` enables native simulation cases. Nodes' clock parameters, idle
-startup, Cartesian teleop and gripper motion, planned execution, joint jogging and e-stop
+startup, Cartesian teleop and gripper motion, planned execution and e-stop
 service recovery are checked. Real serial devices, physical cameras and RViz stay disabled.
 Native camera cases require the upstream CameraPlugin; a bridge built without it cannot
 validate those combinations. These checks complement the longer package-specific planning,

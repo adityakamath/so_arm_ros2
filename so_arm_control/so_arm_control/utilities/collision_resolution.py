@@ -11,6 +11,7 @@ import math
 
 
 class _NullLogger:
+
     def warning(self, *args, **kwargs) -> None:
         pass
 

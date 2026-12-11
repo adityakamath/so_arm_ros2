@@ -25,6 +25,7 @@ from so_arm_control.joint_state_switch_node import JointStateSwitchNode
 
 
 class TestRealConstruction:
+
     def test_constructs_without_error(self):
         """
         Regression test for _own_switch_cb/_on_status_topic once being undefined.
@@ -118,6 +119,7 @@ def _activate(inputs, *names):
 
 
 class TestActiveInputName:
+
     def test_fallback_wins_when_nothing_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
         assert double._active_input_name() == 'ik'
@@ -136,6 +138,7 @@ class TestActiveInputName:
 
 
 class TestSetActive:
+
     def test_marks_named_input_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
         double._set_active('gui', True)
@@ -154,6 +157,7 @@ class TestSetActive:
 
 
 class TestStatusPropagation:
+
     def test_status_topic_updates_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
         from std_msgs.msg import Bool
@@ -171,6 +175,7 @@ class TestStatusPropagation:
 
 
 class TestHandle:
+
     @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
     def test_bad_input_retains_last_valid_target(self, ros_node, bad):
         double = _make_double(ros_node, _activate(_inputs(), 'gui'))
@@ -197,6 +202,7 @@ class TestHandle:
 
 
 class TestOnTimer:
+
     def test_no_publish_when_active_input_has_no_data_yet(self, ros_node):
         double = _make_double(ros_node, _inputs())  # ik active (fallback), nothing published to it
         double._on_timer()

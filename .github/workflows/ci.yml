@@ -23,14 +23,12 @@ jobs:
 
   test:
     name: pytest (ros:${{ matrix.ros_distro }})
-    # Lyrical is informational: it runs, but a failure there does not fail the workflow.
-    continue-on-error: ${{ matrix.ros_distro == 'lyrical' }}
     # rclpy and the ROS message packages the test suite needs aren't on PyPI, so this
     # runs inside a ROS image instead of alongside the pip-only lint job above.
     strategy:
       fail-fast: false
       matrix:
-        ros_distro: [kilted, jazzy, lyrical]
+        ros_distro: [lyrical]
     runs-on: ubuntu-latest
     container: ros:${{ matrix.ros_distro }}
     # The MoveIt launch tests each bring up control + move_group (about a minute apiece), on
@@ -98,7 +96,12 @@ jobs:
           # python-fcl/numpy-stl pull in their own numpy as a transitive dependency; without
           # --user that lands in /usr/local/lib (not matched by the filter) and shadows the
           # correct one, crashing pinocchio's import with a numpy ABI mismatch.
+          # The constraint pins that numpy to the apt version: an unpinned install picks the
+          # newest release (even a release candidate), and the apt scipy that
+          # self_collision_checker imports then fails with "numpy.dtype size changed".
+          python3 -c 'import numpy; print("numpy==" + numpy.__version__)' > /tmp/numpy-constraint.txt
           pip install --break-system-packages --user --ignore-installed \
+            -c /tmp/numpy-constraint.txt \
             -r src/so_arm_ros2/so_arm_control/requirements.txt
 
       - name: ROS style checks
@@ -202,7 +205,9 @@ jobs:
         run: |
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           . install/setup.sh
+          python3 -c 'import numpy; print("numpy==" + numpy.__version__)' > /tmp/numpy-constraint.txt
           pip install --break-system-packages --user --ignore-installed \
+            -c /tmp/numpy-constraint.txt \
             -r src/so_arm_ros2/so_arm_mujoco/requirements.txt \
             -r src/so_arm_ros2/so_arm_mujoco/requirements-gym.txt
           cd src/so_arm_ros2/so_arm_mujoco/test

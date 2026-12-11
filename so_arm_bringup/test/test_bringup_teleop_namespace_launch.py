@@ -54,6 +54,7 @@ def generate_test_description(parent_namespace):
 
 
 class TestNamespacedStack(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls, parent_namespace):
         cls._namespace = f'{parent_namespace}/{_NAMESPACE}' if parent_namespace else _NAMESPACE

@@ -21,7 +21,7 @@ setup(
     maintainer_email='adityakamath@live.com',
     description=(
         "Top-level orchestration for SO-ARM100/101: composes so_arm_control's control and "
-        'teleop stacks into single-arm and leader-follower dual-arm launches, and hosts '
+        'teleop stacks into single-arm teleop and MoveIt launches, and hosts '
         'record/replay and the wrist camera.'
     ),
     license='Apache-2.0',
