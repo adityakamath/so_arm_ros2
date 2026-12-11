@@ -424,3 +424,15 @@ def test_pgripper_jaws_follow_a_commanded_pinion_in_simulation():
 def test_pgripper_is_so101_only():
     with pytest.raises(ValueError, match='pgripper is supported only for so101'):
         build_model_xml('so100', pgripper=True)
+
+
+@pytest.mark.parametrize('camera', [True, False])
+def test_pgripper_wrist_camera_follows_the_camera_argument(camera):
+    model = mujoco.MjModel.from_xml_string(
+        build_model_xml('so101', wrist_camera=camera, pgripper=True)
+    )
+    bodies = {model.body(i).name for i in range(model.nbody)}
+    assert ('wrist_camera_mount_link' in bodies) == camera
+    assert ('wrist_camera_body_link' in bodies) == camera
+    assert (model.ncam == 1) == camera
+    assert 'gripper_pinion_link' in bodies

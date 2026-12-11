@@ -6,7 +6,7 @@ Extract the ElRobot parallel gripper from its STEP assembly into gripper_link ST
 
 Gripper.stp is hardware/pgripper/STEP/Gripper.stp of norma-core/norma-core (commit
 78dd9f3774f16d0be0f5c7409943dbabc0d4096e). Also writes pgripper_params.json with the joint origins
-and the camera pose that pgripper.module.xacro uses. See ../meshes/so101/pgripper/README.md.
+and the joint origins that pgripper.module.xacro uses. See ../meshes/so101/pgripper/README.md.
 """
 
 import json
@@ -110,15 +110,11 @@ P['volumes_m3'] = {
         ('jaw_b', W['Gripper_Jaw:2']),
     )
 }
-# Camera: the repo mesh has its lens along +z with the board behind it. The lens tip goes on
-# the lens axis of the ElRobot camera and the board back points toward +Z of the assembly.
-Rcam = np.diag([-1.0, 1.0, -1.0])
-tip = np.array([-36.9, -2.5, 38.4])
-Tc = np.eye(4)
-Tc[:3, :3] = Rcam
-Tc[:3, 3] = tip + np.array([0, 0, 26.3])  # camera mesh (mm, its frame) -> assembly (mm)
-Tc_gl = A2G @ Tc
-P['camera_body_in_gl'] = Tc_gl.tolist()
+# Camera: the ElRobot's own model, in the gripper_link frame, with the cable (above the board,
+# z > 5.7 mm) cut off.
+camera = to_gl(W['UVC_Camera:1'])
+keep = (camera.vertices[camera.faces][:, :, 2] <= 0.0057).all(axis=1)
+export('pgripper_camera', camera.submesh([np.where(keep)[0]], append=True))
 json.dump(P, open(f'{OUT}/pgripper_params.json', 'w'), indent=1)
 print(
     json.dumps(

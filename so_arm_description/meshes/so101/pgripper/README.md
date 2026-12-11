@@ -19,6 +19,7 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
 | `pgripper_gear.stl` | The pinion (`Gripper Gear`) |
 | `pgripper_jaw_a.stl`, `pgripper_jaw_b.stl` | The two jaws (`Gripper_Jaw`, both instances) |
 | `pgripper_camera_mount.stl` | The 27 mm camera mount (`CameraMount_square_27mm`), for the Innomaker U20CAM-1080P |
+| `pgripper_camera.stl` | The ElRobot camera model (`UVC_Camera`), cable cut off, in the gripper_link frame |
 
 ## Adaptations
 
@@ -36,9 +37,10 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
   (`hardware/elrobot/simulation/elrobot_follower.urdf`). The printed covers and the mount use the
   effective density of the base (infill included). Inertias come from the meshes; the servo and the
   mount are not watertight, so their convex hull is used, which overestimates a little.
-- The wrist camera body is the existing SO-101 camera mesh (`../wrist_camera_so101_v1.stl`), placed on
-  the mount by the lens axis and the cable side of the ElRobot assembly. Its position is good to about
-  0.5 mm; the optical frame keeps the stock relation to the camera body.
+- The wrist camera body is the ElRobot's own camera model (`UVC_Camera` in the STEP assembly), exported in
+  the gripper_link frame as `pgripper_camera.stl` with the cable cut off at the board (everything above
+  z = 5.7 mm). It replaces the stock SO-101 camera mesh, which was placed by the lens axis and sat about
+  5 mm off the mount. The optical frame is on the lens axis, with the stock axis convention.
 
 ## Checks
 

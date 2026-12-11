@@ -41,11 +41,10 @@
   <xacro:property name="pgripper_end_effector_rpy" value="0 ${pi/2} 0"/>
 
   <!-- Wrist camera: the ElRobot 27 mm mount (CameraMount_square_27mm, for the Innomaker U20CAM-1080P)
-       holds the camera looking straight along the tool direction. The camera body and its frames are
-       placed from the STEP assembly (lens axis and cable side); the frames keep the stock relation to
-       the camera body, so camera_info and the optical frame mean the same as on the stock gripper. -->
-  <xacro:property name="pgripper_camera_body_xyz" value="0 0.06168 0.00192"/>
-  <xacro:property name="pgripper_camera_body_rpy" value="${pi} 0 ${pi/2}"/>
+       holds the camera looking straight along the tool direction. The camera body is the ElRobot's own
+       camera model (UVC_Camera in the STEP assembly, cable cut off), already in the gripper_link frame,
+       so it sits on the mount as in the CAD. The optical frame is on the lens axis, with the same
+       axes as on the stock gripper, so camera_info means the same. -->
   <xacro:property name="pgripper_camera_frame_xyz" value="0 0.06168 -0.01218"/>
   <xacro:property name="pgripper_camera_frame_rpy" value="0 ${pi/2} ${pi}"/>
 
@@ -190,14 +189,14 @@
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
         <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/wrist_camera_so101_v1.stl"/>
+          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_camera.stl"/>
         </geometry>
         <material name="charcoal"/>
       </visual>
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0"/>
         <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/wrist_camera_so101_v1.stl"/>
+          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_camera.stl"/>
         </geometry>
       </collision>
     </link>
@@ -247,7 +246,7 @@
     <joint name="wrist_camera_body_joint" type="fixed">
       <parent link="wrist_camera_mount_link"/>
       <child link="wrist_camera_body_link"/>
-      <origin xyz="${pgripper_camera_body_xyz}" rpy="${pgripper_camera_body_rpy}"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
     </joint>
     <joint name="wrist_camera_frame_joint" type="fixed">
       <parent link="gripper_link"/>
