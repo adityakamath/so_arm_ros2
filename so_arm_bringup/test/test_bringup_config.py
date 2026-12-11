@@ -11,9 +11,15 @@ import importlib.util
 import os
 from pathlib import Path
 import subprocess
+from unittest.mock import patch
 
 from launch import LaunchContext
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+)
+from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 import pytest
 import yaml
 
@@ -119,29 +125,6 @@ class TestRecordReplayYaml:
         assert self.params['recordings_dir'] == 'src://so_arm_ros2/so_arm_bringup/recordings'
 
 
-# ── leader_teleop.yaml / leader_record_replay.yaml ────────────────────────────
-
-
-class TestLeaderOverrideYamls:
-    """
-    Validate leader launch-argument overrides rather than ROS parameter files.
-
-    These are launch-argument overrides (see leader_follower.launch.py's
-    _load_launch_arg_overrides), not ROS params files - no '/**/' prefix to strip.
-    """
-
-    def test_leader_teleop_yaml_only_has_frame_prefix(self):
-        with open(os.path.join(_CFG, 'leader_teleop.yaml')) as f:
-            overrides = yaml.safe_load(f)
-        assert overrides == {'frame_prefix': 'leader/'}
-
-    def test_leader_record_replay_yaml_redirects_to_follower(self):
-        with open(os.path.join(_CFG, 'leader_record_replay.yaml')) as f:
-            overrides = yaml.safe_load(f)
-        assert overrides['record_replay_output_topic'] == '/follower/joint_commands_replay'
-        assert overrides['record_replay_estop_status_topic'] == '/follower/emergency_stop_active'
-
-
 # ── launch argument surface ───────────────────────────────────────────────────
 
 
@@ -171,9 +154,64 @@ class TestTeleopLaunchArgs:
         assert 'so100' in output
         assert 'so101' in output
 
+    def test_no_leader_args(self):
+        # Teleop is separate from the leader arm on purpose: the leader belongs to
+        # follower.launch.py.
+        output = _show_arguments('so_arm_bringup', 'teleop.launch.py')
+        assert "'leader'" not in output
+        assert "'leader_serial_port'" not in output
 
-class TestMoveitLaunchArgs:
+
+def _follower_leader_actions(leader, **arguments):
+    """
+    Return what follower.launch.py sets up for `leader`.
+
+    The dict has: nodes (executables), modes (the control launch's controller_mode) and
+    starts_leader.
+    """
+    path = Path(_PKG_SRC) / 'launch' / 'follower.launch.py'
+    spec = importlib.util.spec_from_file_location('follower_launch', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    context = LaunchContext()
+    for action in module.generate_launch_description().entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.visit(context)
+    context.launch_configurations['leader'] = leader
+    context.launch_configurations.update(arguments)
+    names = []
+    parameters = {}
+    real_node = module.Node
+
+    def capture(*args, **kwargs):
+        names.append(kwargs.get('executable'))
+        parameters[kwargs.get('executable')] = kwargs.get('parameters', [])
+        return real_node(*args, **kwargs)
+
+    def resolve(value):
+        return perform_substitutions(context, normalize_to_list_of_substitutions(value))
+
+    with patch.object(module, 'Node', capture):
+        actions = module.launch_setup(context)
+    modes = []
+    for action in actions:
+        if not isinstance(action, IncludeLaunchDescription):
+            continue
+        arguments = {resolve(key): value for key, value in action.launch_arguments}
+        if 'controller_mode' in arguments:  # only the control stack takes one
+            modes.append(resolve(arguments['controller_mode']))
+    return {
+        'nodes': names,
+        'modes': modes,
+        'parameters': parameters,
+        'starts_leader': any(isinstance(a, GroupAction) for a in actions),
+    }
+
+
+class TestFollowerLaunchArgs:
     EXPECTED_ARGS = [
+        'leader',
+        'leader_serial_port',
         'model',
         '6dof',
         'serial_port',
@@ -185,19 +223,63 @@ class TestMoveitLaunchArgs:
         'namespace',
         'wrist_camera',
         'wrist_camera_urdf',
-        'servo',
-        'rviz',
         'kinematics_solver',
+        'tracking',
+        'use_leader',
     ]
 
     def test_expected_args_declared(self):
-        output = _show_arguments('so_arm_bringup', 'moveit.launch.py')
+        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
         for arg in self.EXPECTED_ARGS:
-            assert arg in output, f"Expected argument '{arg}' not in moveit.launch.py"
+            assert arg in output, f"Expected argument '{arg}' not in follower.launch.py"
 
     def test_no_teleop_only_args(self):
-        # No teleop or record/replay in the MoveIt bringup, so nothing to configure for them.
-        assert 'replay_loops' not in _show_arguments('so_arm_bringup', 'moveit.launch.py')
+        # Joystick teleop and record/replay are the separate teleop.launch.py.
+        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
+        assert 'replay_loops' not in output
+        # MoveIt Servo is too slow for tracking; it is only a move_group.launch.py option now.
+        assert "'servo':" not in output
+        assert "'mode':" not in output
+
+    def test_leader_modes_start_in_moveit_mode_and_track_at_start(self):
+        for leader in ('local', 'remote'):
+            result = _follower_leader_actions(leader)
+            assert result['modes'] == ['moveit']  # tracking_manager_node swaps the controllers
+            assert 'joint_state_switch_node' in result['nodes']  # leader -> bridge
+            assert 'tracking_manager_node' in result['nodes']
+            assert 'bool_toggle_node' in result['nodes']  # emergency_stop_toggle + status
+            assert 'leader_watchdog_node' in result['nodes']  # back to rest if the leader stops
+
+    def test_local_starts_the_leader_and_remote_does_not(self):
+        assert _follower_leader_actions('local')['starts_leader']
+        assert not _follower_leader_actions('remote')['starts_leader']
+
+    def test_no_leader_still_offers_tracking_but_no_leader_nodes(self):
+        for leader in ('', 'false'):
+            result = _follower_leader_actions(leader)
+            assert result['modes'] == ['moveit']
+            assert not result['starts_leader']
+            assert 'joint_state_switch_node' in result['nodes']  # your own tracking input
+            assert 'tracking_manager_node' in result['nodes']
+            assert 'bool_toggle_node' in result['nodes']
+            assert 'leader_watchdog_node' not in result['nodes']
+
+    def test_the_follower_always_starts_at_rest(self):
+        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
+        assert 'leader_wait' not in output and 'initial_positions' not in output
+
+
+class TestLeaderLaunchArgs:
+    EXPECTED_ARGS = ['model', 'serial_port', 'use_sim_time']
+
+    def test_expected_args_declared(self):
+        output = _show_arguments('so_arm_bringup', 'leader.launch.py')
+        for arg in self.EXPECTED_ARGS:
+            assert arg in output, f"Expected argument '{arg}' not in leader.launch.py"
+
+    def test_leader_cannot_be_mocked(self):
+        # Only the follower can be mocked; the leader is always real hardware.
+        assert 'use_mock' not in _show_arguments('so_arm_bringup', 'leader.launch.py')
 
 
 class TestRecordReplayLaunchArgs:
@@ -224,7 +306,7 @@ class TestWristCameraLaunchArgs:
             assert arg in output, f"Expected argument '{arg}' not in wrist_camera.launch.py"
 
 
-@pytest.mark.parametrize('launch_file', ['teleop', 'moveit'])
+@pytest.mark.parametrize('launch_file', ['teleop', 'follower'])
 @pytest.mark.parametrize('mock_default', [False, True])
 @pytest.mark.parametrize(
     'mock,hardware,mount,enabled,expected',
@@ -274,8 +356,7 @@ def test_camera_only_starts_for_real_arm(
     [
         ('so_arm_control', 'control'),
         ('so_arm_bringup', 'teleop'),
-        ('so_arm_bringup', 'moveit'),
-        ('so_arm_bringup', 'leader_follower'),
+        ('so_arm_bringup', 'follower'),
     ],
 )
 @pytest.mark.parametrize('hardware', ['real', 'mujoco'])
@@ -294,3 +375,60 @@ def test_clock_default_follows_selected_hardware(package, filename, hardware):
     assert (context.launch_configurations['use_sim_time'].lower() == 'true') == (
         hardware == 'mujoco'
     )
+
+
+class TestTrackingConfig:
+    def test_defaults_exist_and_name_the_tracking_topic_and_cap(self):
+        config = yaml.safe_load((Path(_PKG_SRC) / 'config' / 'tracking.yaml').read_text())
+        switch = config['/**/joint_state_switch_node']['ros__parameters']
+        assert switch['ext.topic'] == 'joint_commands_ext'
+        assert switch['ext.max_velocity'] >= 0.0
+        assert '/**/tracking_manager_node' in config
+
+    def test_tracking_config_argument_exists(self):
+        assert 'tracking_config' in _show_arguments('so_arm_bringup', 'follower.launch.py')
+
+
+def _dict_parameters(result, executable):
+    merged = {}
+    for item in result['parameters'][executable]:
+        if isinstance(item, dict):
+            merged.update(item)
+    return merged
+
+
+class TestTrackingAndUseLeaderArguments:
+    def test_defaults_track_the_leader_from_start_up(self):
+        result = _follower_leader_actions('remote')
+        assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is True
+        assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == [
+            'leader'
+        ]
+
+    def test_tracking_false_starts_in_moveit_mode(self):
+        result = _follower_leader_actions('remote', tracking='false')
+        assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is False
+
+    def test_use_leader_false_starts_with_your_own_node(self):
+        result = _follower_leader_actions('remote', use_leader='false')
+        assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == ['']
+
+    def test_rviz_is_not_a_follower_argument(self):
+        assert "'rviz'" not in _show_arguments('so_arm_bringup', 'follower.launch.py')
+
+
+class TestVizLaunch:
+    def test_viz_starts_only_rviz(self):
+        path = Path(_PKG_SRC) / 'launch' / 'viz.launch.py'
+        spec = importlib.util.spec_from_file_location('viz_launch', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        include = next(
+            e
+            for e in module.generate_launch_description().entities
+            if isinstance(e, IncludeLaunchDescription)
+        )
+        arguments = {k: v for k, v in include.launch_arguments if isinstance(v, str)}
+        assert arguments == {'move_group': 'false'}
+        shown = _show_arguments('so_arm_bringup', 'viz.launch.py')
+        assert "'rviz'" in shown and "'foxglove'" in shown

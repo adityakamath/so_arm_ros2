@@ -1,0 +1,18 @@
+# Who commands the follower: MoveIt (default) or tracking, chosen with the `tracking` argument or service. While
+# tracking, the source is your own node's joint_commands_ext or, with a leader arm, the leader
+# (`use_leader` service). follower.launch.py loads this first, then the file passed as
+# `tracking_config:=<path>`, so a file of your own only needs the keys it changes.
+
+/**/joint_state_switch_node:
+  ros__parameters:
+    # Where your own node publishes joint positions: sensor_msgs/JointState with joint names and
+    # positions, any subset of the arm's joints (the rest hold their position).
+    ext.topic: joint_commands_ext
+    # rad/s cap per joint on your node's commands, on top of the joint limits. 0 = no cap. The
+    # leader is not capped.
+    ext.max_velocity: 1.5
+
+/**/tracking_manager_node:
+  ros__parameters:
+    # Seconds to wait for the controller manager when switching.
+    service_timeout: 5.0

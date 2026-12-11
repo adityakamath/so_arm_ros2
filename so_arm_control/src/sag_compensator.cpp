@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <string>
 
 #include "pinocchio/algorithm/rnea.hpp"
+#include "rcl_interfaces/msg/parameter_descriptor.hpp"
 #include "pinocchio/parsers/urdf.hpp"
 #include "pluginlib/class_list_macros.hpp"
 
@@ -18,6 +21,59 @@ using controller_interface::return_type;
 namespace
 {
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+}
+
+rcl_interfaces::msg::SetParametersResult SagCompensator::on_parameters_set(
+  const std::vector<rclcpp::Parameter> & parameters)
+{
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
+
+  std::map<std::string, std::vector<double>> tuned;
+  for (const auto & p : parameters) {
+    const std::string & name = p.get_name();
+    if (name == "enabled" && p.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
+      enabled_ = p.as_bool();
+      RCLCPP_INFO(get_node()->get_logger(), "sag compensator %s", enabled_ ? "enabled" : "disabled");
+    } else if (
+      (name == "k_eff" || name == "friction_offset" || name == "bias" || name == "command_min" ||
+      name == "command_max") && p.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY)
+    {
+      tuned[name] = p.as_double_array();
+    }
+  }
+  if (tuned.empty()) {return result;}
+
+  std::lock_guard<std::mutex> lock(tuning_mutex_);
+  if (compensated_.empty()) {return result;}  // not configured yet: on_configure reads the values
+
+  // Validate everything before applying anything, so a rejected request changes nothing.
+  const size_t count = compensated_.size();
+  for (const auto & [name, values] : tuned) {
+    if (values.size() != count) {
+      result.successful = false;
+      result.reason = name + " needs one value per compensated joint (" + std::to_string(count) + ")";
+      return result;
+    }
+    for (const double v : values) {
+      if (!std::isfinite(v) || (name == "k_eff" && v <= 0.0)) {
+        result.successful = false;
+        result.reason = name + (name == "k_eff" ? " must be finite and positive" : " must be finite");
+        return result;
+      }
+    }
+  }
+  for (size_t k = 0; k < count; ++k) {
+    Compensated & c = compensated_[k];
+    if (const auto it = tuned.find("k_eff"); it != tuned.end()) {c.k_eff = it->second[k];}
+    if (const auto it = tuned.find("friction_offset"); it != tuned.end()) {c.friction_offset = it->second[k];}
+    if (const auto it = tuned.find("bias"); it != tuned.end()) {c.bias = it->second[k];}
+    if (const auto it = tuned.find("command_min"); it != tuned.end()) {c.command_min = it->second[k];}
+    if (const auto it = tuned.find("command_max"); it != tuned.end()) {c.command_max = it->second[k];}
+  }
+  RCLCPP_INFO(
+    get_node()->get_logger(), "sag compensator retuned at runtime (%zu parameter array(s))", tuned.size());
+  return result;
 }
 
 CallbackReturn SagCompensator::on_init()
@@ -37,18 +93,15 @@ CallbackReturn SagCompensator::on_init()
     node->declare_parameter<double>("offset_slew_rate", 0.35);
     node->declare_parameter<double>("direction_velocity_threshold", 0.02);
     node->declare_parameter<bool>("enabled", false);
+    // Read-only marker: this controller accepts runtime changes of k_eff, friction_offset, bias,
+    // command_min and command_max (on_parameters_set). Tools that retune it check for the marker
+    // first, because on a build without it those parameters can be set but have no effect.
+    rcl_interfaces::msg::ParameterDescriptor marker;
+    marker.read_only = true;
+    marker.description = "true: k_eff, friction_offset, bias, command_min and command_max can be changed at runtime";
+    node->declare_parameter<bool>("live_reconfigure", true, marker);
     parameter_callback_ = node->add_on_set_parameters_callback(
-      [this](const std::vector<rclcpp::Parameter> & parameters) {
-        rcl_interfaces::msg::SetParametersResult result;
-        result.successful = true;
-        for (const auto & p : parameters) {
-          if (p.get_name() == "enabled" && p.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
-            enabled_ = p.as_bool();
-            RCLCPP_INFO(get_node()->get_logger(), "sag compensator %s", enabled_ ? "enabled" : "disabled");
-          }
-        }
-        return result;
-      });
+      [this](const std::vector<rclcpp::Parameter> & parameters) {return on_parameters_set(parameters);});
   } catch (const std::exception & e) {
     RCLCPP_ERROR(get_node()->get_logger(), "on_init failed: %s", e.what());
     return CallbackReturn::ERROR;
@@ -130,7 +183,9 @@ CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
     }
   }
 
-  compensated_.clear();
+  // Built aside and swapped in, so a configure that fails halfway leaves the previous state alone
+  // (Compensated holds atomics, so it is neither copied nor moved: construct in place).
+  std::vector<Compensated> compensated(names.size());
   for (size_t k = 0; k < names.size(); ++k) {
     const auto at = std::find(joints_.begin(), joints_.end(), names[k]);
     if (at == joints_.end() || !model_.existJointName(names[k])) {
@@ -142,7 +197,7 @@ CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
       return CallbackReturn::ERROR;
     }
     const auto id = model_.getJointId(names[k]);
-    Compensated c;
+    Compensated & c = compensated[k];
     c.joint_index = static_cast<size_t>(at - joints_.begin());
     c.idx_v = model_.joints[id].idx_v();
     c.k_eff = k_eff[k];
@@ -153,7 +208,10 @@ CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
     c.last_reference = kNaN;
     c.direction = 0.0;
     c.offset = 0.0;
-    compensated_.push_back(c);
+  }
+  {
+    std::lock_guard<std::mutex> lock(tuning_mutex_);
+    compensated_.swap(compensated);
   }
 
   reference_values_.assign(joints_.size() * interfaces_.size(), kNaN);
@@ -232,10 +290,16 @@ return_type SagCompensator::update_and_write_commands(
 
     double target = 0.0;
     if (enabled && have_pose) {
-      target = data_->g[c.idx_v] / c.k_eff + c.direction * c.friction_offset - c.bias;
+      // One read of each tuning value per cycle: they can be retuned at runtime from another thread.
+      const double k_eff = c.k_eff;
+      const double friction_offset = c.friction_offset;
+      const double bias = c.bias;
+      const double command_min = c.command_min;
+      const double command_max = c.command_max;
+      target = data_->g[c.idx_v] / k_eff + c.direction * friction_offset - bias;
       // Stay inside the command range (a reference already outside it gets no offset), then the cap.
-      const double lo = std::min(c.command_min - ref, 0.0);
-      const double hi = std::max(c.command_max - ref, 0.0);
+      const double lo = std::min(command_min - ref, 0.0);
+      const double hi = std::max(command_max - ref, 0.0);
       target = std::clamp(target, std::max(lo, -max_offset_), std::min(hi, max_offset_));
     }
     const double step = offset_slew_rate_ * dt;

@@ -26,7 +26,7 @@ def launch_setup(context):
     pkg_ctrl = FindPackageShare('so_arm_control').perform(context)
     config = f'{pkg_ctrl}/config/teleop.yaml'
 
-    # Under leader_follower.launch.py, robot_state_publisher publishes TF frames under this
+    # Under a namespace, robot_state_publisher publishes TF frames under this
     # same prefix (see control.launch.py) - these nodes' frame params must match, or TF
     # lookups/broadcasts against the robot's actual tree silently fail to resolve.
     joy_frame_overrides = {}

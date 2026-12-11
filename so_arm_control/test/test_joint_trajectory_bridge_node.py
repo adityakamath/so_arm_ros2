@@ -119,10 +119,16 @@ class TestOnJointState:
         self._publish(bridge, names, positions)
         assert bridge._published == []
 
-    def test_missing_joint_does_not_publish(self, bridge):
+    def test_missing_joint_without_a_measured_position_does_not_publish(self, bridge):
         bridge._joint_names = ['j1', 'j2']
-        self._publish(bridge, ['j1'], [0.5])  # j2 missing
+        self._publish(bridge, ['j1'], [0.5])  # j2 missing, never measured
         assert bridge._published == []
+
+    def test_missing_joint_holds_its_measured_position(self, bridge):
+        bridge._joint_names = ['j1', 'j2']
+        bridge._current_position = {'j2': 0.7}
+        self._publish(bridge, ['j1'], [0.5])
+        assert list(bridge._published[-1].points[0].positions) == [0.5, 0.7]
 
     def test_joint_limit_clamps_published_position(self, bridge):
         bridge._joint_names = ['j1']

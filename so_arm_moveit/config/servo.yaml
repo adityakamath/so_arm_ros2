@@ -28,6 +28,10 @@ lower_singularity_threshold: 100.0
 hard_stop_singularity_threshold: 300.0
 leaving_singularity_threshold_multiplier: 2.0
 joint_limit_margins: [0.1]
+# Halt only the joints at their limit, not the whole arm. The rest pose (shoulder_lift 1.72 against
+# a 1.745 limit) is inside the margin above, so with Servo's default of halting every joint, a
+# leader pose beyond that limit would freeze the arm at rest for good.
+halt_all_joints_in_joint_mode: false
 # Relative names, so they resolve under the namespace.
 cartesian_command_in_topic: ~/delta_twist_cmds
 joint_command_in_topic: ~/delta_joint_cmds

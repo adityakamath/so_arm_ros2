@@ -109,10 +109,16 @@ def generate_test_description(scenario):
             pytest.skip('Native CameraPlugin unavailable in this environment')
     if mode != 'teleop':
         get_package_prefix('moveit_ros_move_group')
-    share = launch_ros.substitutions.FindPackageShare('so_arm_bringup')
-    path = launch.substitutions.PathJoinSubstitution(
-        [share, 'launch', 'teleop.launch.py' if mode == 'teleop' else 'moveit.launch.py']
-    )
+    def include(package, launch_file, **extra):
+        return launch.actions.IncludeLaunchDescription(
+            launch.launch_description_sources.PythonLaunchDescriptionSource(
+                launch.substitutions.PathJoinSubstitution(
+                    [launch_ros.substitutions.FindPackageShare(package), 'launch', launch_file]
+                )
+            ),
+            launch_arguments={**arguments, **extra}.items(),
+        )
+
     arguments = {
         'model': case['model'],
         '6dof': str(case['six_dof']).lower(),
@@ -124,16 +130,26 @@ def generate_test_description(scenario):
         'ros2_control_hardware_type': 'mujoco' if hardware == 'mujoco' else 'real',
         'mujoco_headless': 'true',
     }
-    if mode != 'teleop':
-        arguments.update(
-            rviz='false',
-            servo='true' if mode == 'servo' else 'false',
-            kinematics_solver=case['solver'],
+    if mode == 'teleop':
+        stack = include('so_arm_bringup', 'teleop.launch.py')
+    elif mode == 'moveit':
+        stack = include(
+            'so_arm_bringup', 'follower.launch.py', kinematics_solver=case['solver']
         )
-    stack = launch.actions.IncludeLaunchDescription(
-        launch.launch_description_sources.PythonLaunchDescriptionSource(path),
-        launch_arguments=arguments.items(),
-    )
+    else:
+        # follower.launch.py has no Servo option (too slow for tracking); Servo is still a
+        # move_group.launch.py option, so start the stack the way that launch would.
+        stack = launch.actions.GroupAction(
+            [
+                include('so_arm_control', 'control.launch.py', controller_mode='servo'),
+                include(
+                    'so_arm_moveit',
+                    'move_group.launch.py',
+                    servo='true',
+                    kinematics_solver=case['solver'],
+                ),
+            ]
+        )
     group = launch.actions.GroupAction(
         [launch_ros.actions.PushRosNamespace(case['parent']), stack]
     )

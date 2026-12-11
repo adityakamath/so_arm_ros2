@@ -4,13 +4,12 @@ Launch MoveIt planning and RViz against the arm's control stack.
 
 MoveIt move_group + RViz for so100/so101. Plans against whatever is publishing joint_states and
 executes through so_arm_control's controllers. Run it next to a control stack that was started
-in the
-matching controller mode (`controller_mode:=moveit`, or `servo` with servo:=true) -
-so_arm_bringup's
-moveit.launch.py does both - or pass launch_control:=true to bring that stack up too. Nothing here
-changes the mode of a running stack.
+in the matching controller mode (`controller_mode:=moveit`, or `servo` with servo:=true) -
+so_arm_bringup's follower.launch.py does that for `moveit` - or pass launch_control:=true to bring
+that stack up too (the only way to get Servo with a control stack). Nothing here changes the mode
+of a running stack.
 
-namespace:=leader mirrors so_arm_bringup's leader_follower convention: every node is pushed into
+namespace:=leader mirrors so_arm_bringup's leader.launch.py convention: every node is pushed into
 /leader and tf frames carry the "leader/" prefix. MoveIt's model has no prefix option, so the
 prefix is baked into the URDF/SRDF link names here to match robot_state_publisher's frame_prefix.
 """
@@ -220,6 +219,7 @@ def launch_setup(context):
         package='moveit_ros_move_group',
         executable='move_group',
         output='screen',
+        condition=IfCondition(LaunchConfiguration('move_group')),
         parameters=[
             robot_description,
             robot_description_semantic,
@@ -283,9 +283,26 @@ def launch_setup(context):
         condition=IfCondition(LaunchConfiguration('servo')),
     )
 
+    nodes = [move_group, rviz, servo_node]
+    if LaunchConfiguration('leader_servo').perform(context).lower() in ('true', '1'):
+        if mode != 'servo':
+            raise ValueError('leader_servo:=true needs servo:=true')
+        # The arm tracks /leader/joint_states through Servo. It publishes into the void (and its
+        # gripper action isn't ready) until Servo and the controllers are up, which is harmless:
+        # Servo drops commands before it is initialised.
+        nodes.append(
+            Node(
+                package='so_arm_moveit',
+                executable='leader_servo_node',
+                name='leader_servo_node',
+                output='screen',
+                parameters=[{'use_sim_time': use_sim_time}],
+            )
+        )
+
     # control.launch.py pushes the namespace itself (it inherits our `namespace` config), so it
     # is deliberately outside the namespace group - wrapping it too would double it to /ns/ns.
-    return [control, GroupAction([PushRosNamespace(namespace), move_group, rviz, servo_node])]
+    return [control, GroupAction([PushRosNamespace(namespace), *nodes])]
 
 
 def generate_launch_description():
@@ -302,7 +319,13 @@ def generate_launch_description():
                 description='tf frame prefix; empty = "<namespace>/" or none',
             ),
             DeclareLaunchArgument('use_sim_time', default_value='false'),
-            DeclareLaunchArgument('rviz', default_value='true'),
+            DeclareLaunchArgument('rviz', default_value='false'),
+            DeclareLaunchArgument(
+                'move_group',
+                default_value='true',
+                description='false: start only what was asked for (RViz), not move_group; '
+                'so_arm_bringup\'s viz.launch.py uses this',
+            ),
             DeclareLaunchArgument(
                 'launch_control',
                 default_value='false',
@@ -313,6 +336,12 @@ def generate_launch_description():
                 default_value='false',
                 description='Run MoveIt Servo (streams to forward_position_controller) '
                 'instead of planned execution',
+            ),
+            DeclareLaunchArgument(
+                'leader_servo',
+                default_value='false',
+                description='Also start leader_servo_node: the arm tracks /leader/joint_states '
+                'through Servo (needs servo:=true)',
             ),
             DeclareLaunchArgument('wrist_camera_urdf', default_value='true'),
             DeclareLaunchArgument(
