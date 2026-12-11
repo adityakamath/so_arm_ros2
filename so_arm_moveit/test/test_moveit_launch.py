@@ -43,8 +43,9 @@ def generate_test_description():
 
 class TestMoveItStack(MoveItBasics, unittest.TestCase):
     NODE_NAME = 'test_moveit'
+    START_STATE = 'rest'
     REQUIRED_STATES = {'zero', 'rest', 'ready', 'open', 'closed'}
-    # Leave the zero start pose, visit rest, then unfold and exercise the gripper.
+    # Leave the rest start pose, visit ready, then unfold and exercise the gripper.
     VISIT = ('ready', 'rest', 'zero', 'rest', 'ready', 'rest', 'closed', 'open')
 
     def test_plan_only_and_invalid_goals_do_not_move_the_arm(self):
