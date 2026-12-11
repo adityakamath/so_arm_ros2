@@ -267,6 +267,18 @@ class TestDroopCompensatorIntegration(unittest.TestCase):
                 JointState(name=_JOINT_NAMES, position=[positions[n] for n in _JOINT_NAMES])
             )
 
+        # The arm starts at the rest pose, away from TARGET, and the bridge drops commands until
+        # its self-collision checker is ready: keep commanding until the arm has got there, so
+        # the samples below are of a settled arm and not of one still on its way.
+        deadline = time.monotonic() + 40.0
+        while time.monotonic() < deadline:
+            latest = _collect_messages(
+                self._node, '/joint_states', JointState, duration=1.0, after_subscribed=publish
+            )
+            if latest:
+                last = dict(zip(latest[-1].name, latest[-1].position))
+                if all(abs(last[joint] - value) < 0.2 for joint, value in self.TARGET.items()):
+                    break
         for _ in range(4):  # the bridge rate-limits, so keep commanding while it settles
             for msg in _collect_messages(
                 self._node, '/joint_states', JointState, duration=2.0, after_subscribed=publish
