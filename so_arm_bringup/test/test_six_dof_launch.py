@@ -1,5 +1,5 @@
 """
-Exercise normal/6DOF teleop, MoveIt and Servo with mock or MuJoCo hardware.
+Exercise normal/6DOF teleop and MoveIt with mock or MuJoCo hardware.
 
 Set SO_ARM_TEST_MUJOCO=1 to include the native headless simulator. No serial ports, physical
 cameras or RViz are used.
@@ -47,7 +47,7 @@ HARDWARE = ['mock', 'mujoco'] if os.environ.get('SO_ARM_TEST_MUJOCO') == '1' els
 CONFIGS = {}
 for hardware in HARDWARE:
     for dof in (5, 6):
-        for mode in ('teleop', 'moveit', 'servo'):
+        for mode in ('teleop', 'moveit'):
             CONFIGS[f'{hardware}_{dof}_{mode}'] = {
                 'hardware': hardware,
                 'six_dof': dof == 6,
@@ -65,7 +65,7 @@ if os.environ.get('SO_ARM_TEST_MATRIX') == 'full':
         for hardware in HARDWARE:
             for camera in [False, True] if model == 'so101' else [False]:
                 for arena in [False, True] if hardware == 'mujoco' else [False]:
-                    for mode in ('teleop', 'moveit', 'servo'):
+                    for mode in ('teleop', 'moveit'):
                         for solver in ['pick_ik', 'kdl'] if mode == 'moveit' else ['pick_ik']:
                             key = (
                                 f'{model}_{6 if six_dof else 5}_{hardware}_{mode}_{solver}'
@@ -127,7 +127,6 @@ def generate_test_description(scenario):
     if mode != 'teleop':
         arguments.update(
             rviz='false',
-            servo='true' if mode == 'servo' else 'false',
             kinematics_solver=case['solver'],
         )
     stack = launch.actions.IncludeLaunchDescription(
@@ -180,7 +179,6 @@ class TestSixDofStack(unittest.TestCase):
         active = {
             'teleop': 'so_arm_controller',
             'moveit': 'arm_trajectory_controller',
-            'servo': 'forward_position_controller',
         }[self.mode]
         want = {'sag_compensator': 'active', active: 'active', 'joint_state_broadcaster': 'active'}
         # Wait for the complete spawner sequence, including inactive controllers.
@@ -190,7 +188,7 @@ class TestSixDofStack(unittest.TestCase):
                 'state_interfaces_broadcaster': 'active',
                 'so_arm_controller': 'active' if self.mode == 'teleop' else 'inactive',
                 'arm_trajectory_controller': 'active' if self.mode == 'moveit' else 'inactive',
-                'forward_position_controller': 'active' if self.mode == 'servo' else 'inactive',
+                'forward_position_controller': 'inactive',
                 'gripper_controller': 'inactive' if self.mode == 'teleop' else 'active',
             }
         )
@@ -207,8 +205,6 @@ class TestSixDofStack(unittest.TestCase):
             ]
         else:
             clock_nodes += ['move_group']
-            if self.mode == 'servo':
-                clock_nodes += ['servo_node']
         for node in clock_nodes:
             self.assertEqual(
                 self.parameters(node, ['use_sim_time'])[0].bool_value,
@@ -364,112 +360,6 @@ class TestSixDofStack(unittest.TestCase):
         finally:
             client.destroy()
 
-    def test_20_servo_joint_jog_moves_yaw(self):
-        if self.mode != 'servo':
-            return
-        from control_msgs.msg import JointJog
-        from moveit_msgs.msg import ServoStatus
-        from moveit_msgs.srv import ServoCommandType
-
-        switch = self.node.create_client(
-            ServoCommandType, f'{self.prefix}/servo_node/switch_command_type'
-        )
-        self.assertTrue(switch.wait_for_service(timeout_sec=40))
-        future = switch.call_async(
-            ServoCommandType.Request(command_type=ServoCommandType.Request.JOINT_JOG)
-        )
-        rclpy.spin_until_future_complete(self.node, future, timeout_sec=10)
-        self.assertTrue(future.result().success)
-        self.node.destroy_client(switch)
-        pub = self.node.create_publisher(
-            JointJog, f'{self.prefix}/servo_node/delta_joint_cmds', 10
-        )
-        measured = {}
-        statuses = []
-        status_sub = self.node.create_subscription(
-            ServoStatus, f'{self.prefix}/servo_node/status', statuses.append, 10
-        )
-        sub = self.node.create_subscription(
-            JointState,
-            f'{self.prefix}/joint_states',
-            lambda msg: measured.update(zip(msg.name, msg.position)),
-            10,
-        )
-        if self.hardware == 'mock':
-            # Zero is close to contact on SO100 and the replacement SO101 wrist.
-            # Seed the audited ready pose before testing free jog motion. This direct
-            # controller command is fixture setup for mock/simulation only.
-            srdf = ET.fromstring(
-                self.parameters('move_group', ['robot_description_semantic'])[0].string_value
-            )
-            ready = {
-                joint.get('name'): float(joint.get('value'))
-                for joint in srdf.find("group_state[@name='ready'][@group='manipulator']").findall(
-                    'joint'
-                )
-            }
-            seed = self.node.create_publisher(
-                Float64MultiArray, f'{self.prefix}/forward_position_controller/commands', 10
-            )
-            try:
-                end = time.monotonic() + 20
-                while time.monotonic() < end:
-                    seed.publish(Float64MultiArray(data=[ready[name] for name in self.arm]))
-                    rclpy.spin_once(self.node, timeout_sec=0.05)
-                    if all(
-                        abs(measured.get(name, float('inf')) - ready[name]) < 0.04
-                        for name in self.arm
-                    ):
-                        break
-                self.assertTrue(
-                    all(
-                        abs(measured.get(name, float('inf')) - ready[name]) < 0.04
-                        for name in self.arm
-                    ),
-                    f'ready pose not reached: {measured}',
-                )
-            finally:
-                self.node.destroy_publisher(seed)
-        try:
-            end = time.monotonic() + 10
-            while not measured and time.monotonic() < end:
-                rclpy.spin_once(self.node, timeout_sec=0.1)
-            before = measured[self.test_joint]
-            end = time.monotonic() + 10
-            while time.monotonic() < end and measured[self.test_joint] - before < 0.06:
-                msg = JointJog(joint_names=[self.test_joint], velocities=[0.2])
-                msg.header.stamp = self.node.get_clock().now().to_msg()
-                pub.publish(msg)
-                rclpy.spin_once(self.node, timeout_sec=0.02)
-            movement = measured[self.test_joint] - before
-            diagnostics = f'positions={measured}; status={statuses[-1:]}'
-            if movement <= 0.05:
-                # The added wrist sits inside the 10 mm proximity threshold near
-                # zero (forearm/bracket ~9.3 mm, jaw/bracket ~9.7 mm). Slow motion
-                # is expected there; accept it only with explicit collision-slowdown
-                # feedback, never by disabling the monitored pairs or threshold.
-                self.assertTrue(self.six_dof and self.hardware == 'mujoco', diagnostics)
-                self.assertTrue(statuses, diagnostics)
-                self.assertEqual(
-                    statuses[-1].code, ServoStatus.DECELERATE_FOR_COLLISION, diagnostics
-                )
-                self.assertGreater(movement, 0.02, diagnostics)
-            else:
-                self.assertGreater(movement, 0.05, diagnostics)
-            # Stop publishing and allow Servo's stale-command timeout to halt motion.
-            end = time.monotonic() + 1.0
-            while time.monotonic() < end:
-                rclpy.spin_once(self.node, timeout_sec=0.05)
-            stopped = measured[self.test_joint]
-            end = time.monotonic() + 0.5
-            while time.monotonic() < end:
-                rclpy.spin_once(self.node, timeout_sec=0.05)
-            self.assertAlmostEqual(measured[self.test_joint], stopped, delta=0.03)
-        finally:
-            self.node.destroy_subscription(sub)
-            self.node.destroy_subscription(status_sub)
-            self.node.destroy_publisher(pub)
-
     def test_25_twist_and_gripper_drive_the_teleop_ik_path(self):
         if self.mode != 'teleop':
             return
@@ -574,9 +464,6 @@ class TestProcessExit(unittest.TestCase):
             ):
                 known_teardown_crashes.append(info.process_name)
                 continue
-            if info.process_name.startswith('servo_node-') and info.returncode == -6:
-                known_teardown_crashes.append(info.process_name)
-                continue
             # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
             # after rclpy's own handler did; see test_teleop_launch.py in so_arm_control.
             allowable = [0, -2, 1] if info.process_name.startswith('joy_teleop-') else [0, -2]
@@ -585,7 +472,6 @@ class TestProcessExit(unittest.TestCase):
             )
         if known_teardown_crashes:
             self.skipTest(
-                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor, '
-                'servo_node: abort while shutting down): '
+                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor): '
                 + ', '.join(known_teardown_crashes)
             )

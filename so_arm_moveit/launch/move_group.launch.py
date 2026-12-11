@@ -10,8 +10,8 @@ so_arm_bringup's
 moveit.launch.py does both - or pass launch_control:=true to bring that stack up too. Nothing here
 changes the mode of a running stack.
 
-namespace:=leader mirrors so_arm_bringup's leader_follower convention: every node is pushed into
-/leader and tf frames carry the "leader/" prefix. MoveIt's model has no prefix option, so the
+With a namespace (e.g. namespace:=leader), every node is pushed into it and tf frames carry the
+"leader/" prefix. MoveIt's model has no prefix option, so the
 prefix is baked into the URDF/SRDF link names here to match robot_state_publisher's frame_prefix.
 """
 

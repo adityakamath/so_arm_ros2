@@ -70,7 +70,7 @@ ros2 launch so_arm_control control.launch.py namespace:=arm1   # nodes under /ar
 ros2 launch so_arm_control teleop.launch.py namespace:=arm1
 ```
 
-Every launch file in `so_arm_ros2` takes the same `namespace` option. `so_arm_bringup`'s `leader_follower.launch.py` pushes its own `/leader` and `/follower` namespaces and leaves `namespace` empty, so nothing is pushed twice.
+Every launch file in `so_arm_ros2` takes the same `namespace` option.
 
 ### Optional SO101 six-DOF wrist
 
@@ -106,7 +106,7 @@ Two `ros2_control` controllers can't command the same joint at once, so `control
 | `moveit` | `arm_trajectory_controller` (arm only) + `gripper_controller` (`gripper_cmd` action) | MoveIt planned execution |
 | `servo` | `forward_position_controller` (arm only) + `gripper_controller` | MoveIt Servo |
 
-Each launch path starts the stack in its own mode and nothing switches it while it runs: `so_arm_bringup`'s `teleop.launch.py`, `moveit.launch.py` and `moveit.launch.py servo:=true` pass the matching `controller_mode`, and a standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
+Each launch path starts the stack in its own mode and nothing switches it while it runs: `so_arm_bringup`'s `teleop.launch.py` and `moveit.launch.py` pass the matching `controller_mode`, `so_arm_moveit`'s `move_group.launch.py launch_control:=true` does the same (`servo` with `servo:=true`), and a standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
 
 ## Configuration
 
