@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Tests of sag_calibration.launch.py - no stack, no hardware: it passes only arguments
-follower.launch.py declares, exposes the calibration settings and starts the node."""
+"""
+Test sag_calibration.launch.py.
+
+No stack and no hardware: it passes only arguments follower.launch.py declares, exposes the
+calibration settings and starts the node.
+"""
 
 import importlib.util
 from pathlib import Path

@@ -83,8 +83,8 @@ class TestMoveitBringup(unittest.TestCase):
         cls._node.destroy_node()
 
     def test_control_stack_starts_in_the_matching_mode(self):
-        states = controller_states(self._node, WANT, timeout=90.0)
-        for name, state in WANT.items():
+        states = controller_states(self._node, self._want, timeout=90.0)
+        for name, state in self._want.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
 
     def test_move_group_serves_move_action(self):
@@ -95,6 +95,7 @@ class TestMoveitBringup(unittest.TestCase):
     def test_no_teleop_nodes(self):
         names = {n for n, _ in self._node.get_node_names_and_namespaces()}
         self.assertFalse(
-            names & {'teleop_ik_node', 'record_replay_node', 'joint_state_switch_node'},
+            # joint_state_switch_node is not teleop here: the follower runs it for tracking.
+            names & {'teleop_ik_node', 'record_replay_node'},
             f'teleop nodes are running in the MoveIt bringup: {names}',
         )

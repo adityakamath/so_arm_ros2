@@ -69,7 +69,7 @@ class LeaderWatchdog:
 
 
 def rest_positions(urdf_config: dict) -> dict:
-    """The arm joints' rest pose: urdf_config.yaml's start pose, or zero where it has none."""
+    """Return the arm joints' rest pose: urdf_config.yaml's start pose, else zero."""
     return {
         joint: float(urdf_config.get(f'{joint.removesuffix("_joint")}_initial_position', 0.0))
         for joint in ARM_JOINTS
@@ -139,8 +139,8 @@ class LeaderWatchdogNode(Node):
         self._selected = msg.data
 
     def _on_timer(self) -> None:
-        # The silence check always runs, so a leader that went quiet while MoveIt was in control is already
-        # known to be lost the moment tracking starts.
+        # The silence check always runs, so a leader that went quiet while MoveIt was in control
+        # is already known to be lost the moment tracking starts.
         lost = self._watchdog.tick(time.monotonic()) and self._tracking and self._selected
         if lost != self._lost_published:
             self._lost_published = lost

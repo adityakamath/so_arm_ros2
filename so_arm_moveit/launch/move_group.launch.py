@@ -324,7 +324,7 @@ def generate_launch_description():
                 'move_group',
                 default_value='true',
                 description='false: start only what was asked for (RViz), not move_group; '
-                'so_arm_bringup\'s viz.launch.py uses this',
+                "so_arm_bringup's viz.launch.py uses this",
             ),
             DeclareLaunchArgument(
                 'launch_control',

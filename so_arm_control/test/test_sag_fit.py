@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests of the sag calibration's numeric half (utilities/sag_fit.py) - no ROS node and
-no hardware: the sweep schedule, the least-squares fit (recovering known parameters from
-synthetic measurements), its sanity checks, the compensator on/off comparison, and the
-sag_compensator.yaml editor."""
+"""
+Test the sag calibration's numeric half (utilities/sag_fit.py).
+
+No ROS node and no hardware: the sweep schedule, the least-squares fit (recovering known
+parameters from synthetic measurements), its sanity checks, the compensator on/off comparison,
+and the sag_compensator.yaml editor.
+"""
 
 import math
 from pathlib import Path
@@ -140,7 +143,8 @@ def test_comparison_passes_when_the_error_falls_enough():
 def test_comparison_fails_when_the_error_does_not_fall_enough():
     off = [0.03] * 8
     on = [0.02] * 8
-    assert not sag_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)['j']['passed']
+    result = sag_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)
+    assert not result['j']['passed']
 
 
 def test_comparison_passes_below_the_resolution_floor_even_without_improvement():
@@ -186,11 +190,13 @@ so100:
     bias: [0.0, 0.0, 0.0]
 """
 
-NEW = dict(
-    k_eff=[37.3, 11.99, 10.44], friction_offset=[0.01244, 0.02699, 0.01591],
-    bias=[-0.0003, 0.01013, 0.00419], command_min=[0.5, -1.55, -0.99],
-    command_max=[1.72, 0.5, 0.5],
-)
+NEW = {
+    'k_eff': [37.3, 11.99, 10.44],
+    'friction_offset': [0.01244, 0.02699, 0.01591],
+    'bias': [-0.0003, 0.01013, 0.00419],
+    'command_min': [0.5, -1.55, -0.99],
+    'command_max': [1.72, 0.5, 0.5],
+}
 
 
 def _update(text, **overrides):
@@ -199,7 +205,7 @@ def _update(text, **overrides):
 
 
 def _block(text, header):
-    """The lines of one `header:` block, for comparing blocks that must not change."""
+    """Return the lines of one `header:` block, for comparing blocks that must not change."""
     lines = text.splitlines()
     start = lines.index(header)
     indent = len(header) - len(header.lstrip())
@@ -219,8 +225,12 @@ def test_update_writes_the_values_and_leaves_other_blocks_and_comments_alone():
     assert '    command_max: [1.7200, 0.5000, 0.5000]\n' in updated
     for untouched in ('  mujoco:', '  mock:', 'so100:'):
         assert _block(updated, untouched) == _block(SAMPLE, untouched)
-    for comment in ('# Header comment that must survive.', '# Hand-written provenance that must survive.',
-                    '# The range it was validated in.', '# Comment about the SO-100 between the models.'):
+    for comment in (
+        '# Header comment that must survive.',
+        '# Hand-written provenance that must survive.',
+        '# The range it was validated in.',
+        '# Comment about the SO-100 between the models.',
+    ):
         assert comment in updated
     assert '# overwritten by control.launch.py' in updated
 
@@ -249,23 +259,43 @@ def test_update_is_idempotent():
 
 def test_update_enables_a_disabled_block_and_can_disable():
     assert '    enabled: true\n' in sag_fit.update_sag_config(
-        SAMPLE, 'so100', 'real', k_eff=[20.0] * 3, friction_offset=[0.0] * 3, bias=[0.0] * 3,
-        command_min=[0.0] * 3, command_max=[1.0] * 3, note='n')
+        SAMPLE,
+        'so100',
+        'real',
+        k_eff=[20.0] * 3,
+        friction_offset=[0.0] * 3,
+        bias=[0.0] * 3,
+        command_min=[0.0] * 3,
+        command_max=[1.0] * 3,
+        note='n',
+    )
     assert '    enabled: false\n' in _update(SAMPLE, enabled=False)
 
 
 def test_update_adds_command_range_lines_a_block_does_not_have_yet():
     updated = sag_fit.update_sag_config(
-        SAMPLE, 'so100', 'real', k_eff=[20.0] * 3, friction_offset=[0.0] * 3, bias=[0.0] * 3,
-        command_min=[0.0, -1.0, -1.0], command_max=[1.0, 1.0, 1.0], note='n')
+        SAMPLE,
+        'so100',
+        'real',
+        k_eff=[20.0] * 3,
+        friction_offset=[0.0] * 3,
+        bias=[0.0] * 3,
+        command_min=[0.0, -1.0, -1.0],
+        command_max=[1.0, 1.0, 1.0],
+        note='n',
+    )
     block = _block(updated, 'so100:')
     assert '    command_min: [0.0000, -1.0000, -1.0000]' in block
-    assert block.index('    command_min: [0.0000, -1.0000, -1.0000]') > block.index('    bias: [0.00000, 0.00000, 0.00000]')
+    assert block.index('    command_min: [0.0000, -1.0000, -1.0000]') > block.index(
+        '    bias: [0.00000, 0.00000, 0.00000]'
+    )
     assert _block(updated, '  real:')  # still parses as a block
 
 
 def test_update_keeps_a_trailing_comment_on_a_replaced_line():
-    text = SAMPLE.replace('    command_max: [1.72, 0.5, 0.5]', '    command_max: [1.72, 0.5, 0.5]  # keep me')
+    text = SAMPLE.replace(
+        '    command_max: [1.72, 0.5, 0.5]', '    command_max: [1.72, 0.5, 0.5]  # keep me'
+    )
     assert '    command_max: [1.7200, 0.5000, 0.5000]  # keep me\n' in _update(text)
 
 
@@ -279,23 +309,43 @@ def test_update_preserves_windows_line_endings():
 def test_update_raises_for_a_missing_block(model, profile):
     with pytest.raises(ValueError):
         sag_fit.update_sag_config(
-            SAMPLE, model, profile, k_eff=[1.0] * 3, friction_offset=[0.0] * 3, bias=[0.0] * 3,
-            command_min=[0.0] * 3, command_max=[1.0] * 3, note='n')
+            SAMPLE,
+            model,
+            profile,
+            k_eff=[1.0] * 3,
+            friction_offset=[0.0] * 3,
+            bias=[0.0] * 3,
+            command_min=[0.0] * 3,
+            command_max=[1.0] * 3,
+            note='n',
+        )
 
 
 def test_update_raises_when_the_block_has_no_k_eff():
     with pytest.raises(ValueError):
-        _update(SAMPLE.replace('so101:\n  real:\n    enabled: true\n', 'so101:\n  real:\n    enabled: true\n    x: 1\n')
-                .replace('    k_eff: [25.74, 7.73, 9.64]\n    friction_offset: [0.01291, 0.02485, 0.01324]\n'
-                         '    bias: [-0.00516, 0.01885, 0.00294]\n', '', 1))
+        _update(
+            SAMPLE.replace(
+                'so101:\n  real:\n    enabled: true\n',
+                'so101:\n  real:\n    enabled: true\n    x: 1\n',
+            ).replace(
+                '    k_eff: [25.74, 7.73, 9.64]\n'
+                '    friction_offset: [0.01291, 0.02485, 0.01324]\n'
+                '    bias: [-0.00516, 0.01885, 0.00294]\n',
+                '',
+                1,
+            )
+        )
 
 
 _SHIPPED = Path(__file__).resolve().parents[1] / 'config' / 'sag_compensator.yaml'
 
 
-@pytest.mark.skipif(not _SHIPPED.is_file(), reason='so_arm_control sources not next to this package')
+@pytest.mark.skipif(
+    not _SHIPPED.is_file(), reason='so_arm_control sources not next to this package'
+)
 def test_update_handles_the_shipped_config():
     import yaml
+
     text = _SHIPPED.read_text()
     updated = _update(text)
     parsed = yaml.safe_load(updated)
@@ -310,17 +360,23 @@ def test_update_handles_the_shipped_config():
 
 
 def test_locate_source_config_finds_the_workspace_copy(tmp_path):
-    source = tmp_path / 'src' / 'so_arm_ros2' / 'so_arm_control' / 'config' / 'sag_compensator.yaml'
+    source = (
+        tmp_path / 'src' / 'so_arm_ros2' / 'so_arm_control' / 'config' / 'sag_compensator.yaml'
+    )
     source.parent.mkdir(parents=True)
     source.write_text('so101: {}\n')
-    installed = tmp_path / 'install' / 'share' / 'so_arm_control' / 'config' / 'sag_compensator.yaml'
+    installed = (
+        tmp_path / 'install' / 'share' / 'so_arm_control' / 'config' / 'sag_compensator.yaml'
+    )
     installed.parent.mkdir(parents=True)
     installed.write_text('so101: {}\n')
     assert Path(sag_fit.locate_source_config(installed)) == source.resolve()
 
 
 def test_locate_source_config_gives_up_when_it_is_not_unique_or_not_found(tmp_path):
-    installed = tmp_path / 'install' / 'share' / 'so_arm_control' / 'config' / 'sag_compensator.yaml'
+    installed = (
+        tmp_path / 'install' / 'share' / 'so_arm_control' / 'config' / 'sag_compensator.yaml'
+    )
     installed.parent.mkdir(parents=True)
     installed.write_text('x')
     assert sag_fit.locate_source_config(installed) is None  # no src/

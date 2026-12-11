@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Automated sag-compensator calibration (so_arm_control's README, "Fitting your arm").
+"""
+Automated sag-compensator calibration (so_arm_control's README, "Fitting your arm").
 
 Runs against a stack that sag_calibration.launch.py (or follower.launch.py) has up, in one go:
 
@@ -43,6 +44,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
+from so_arm_control.utilities import sag_fit
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectoryPoint
 
@@ -50,8 +52,6 @@ try:
     from moveit_msgs.srv import GetStateValidity
 except ImportError as exc:  # so_arm_control deliberately does not depend on MoveIt
     raise SystemExit(f'sag calibration needs MoveIt installed ({exc})')
-
-from so_arm_control.utilities import sag_fit
 
 ARM = ['shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint', 'wrist_flex_joint',
        'wrist_roll_joint']
@@ -110,7 +110,9 @@ class SagCalibration(Node):
         self.set_params = self.create_client(
             SetParametersAtomically, '/sag_compensator/set_parameters_atomically')
         self.get_params = self.create_client(GetParameters, '/sag_compensator/get_parameters')
-        self.controllers = self.create_client(ListControllers, '/controller_manager/list_controllers')
+        self.controllers = self.create_client(
+            ListControllers, '/controller_manager/list_controllers'
+        )
 
     # ---- ROS plumbing ---------------------------------------------------------------------
 
@@ -149,7 +151,8 @@ class SagCalibration(Node):
         if len(msgs) < MIN_SAMPLES:
             raise CalibrationError(
                 f'only {len(msgs)} /joint_states messages in {seconds} s: the stream stalled '
-                '(is the hardware still connected?)')
+                '(is the hardware still connected?)'
+            )
         mean = dict(zip(msgs[0].name, np.mean([m.position for m in msgs], axis=0)))
         return mean, len(msgs)
 
@@ -163,10 +166,15 @@ class SagCalibration(Node):
         self.log('waiting for the stack: joint_states, robot_description, controller, MoveIt ...')
         end = time.time() + timeout
         while time.time() < end:
-            if (self.current() is not None and self.urdf is not None
-                    and self.traj.server_is_ready() and self.validity.service_is_ready()
-                    and self.set_params.service_is_ready() and self.get_params.service_is_ready()
-                    and self.controllers.service_is_ready()):
+            if (
+                self.current() is not None
+                and self.urdf is not None
+                and self.traj.server_is_ready()
+                and self.validity.service_is_ready()
+                and self.set_params.service_is_ready()
+                and self.get_params.service_is_ready()
+                and self.controllers.service_is_ready()
+            ):
                 break
             time.sleep(0.25)
         else:
@@ -176,46 +184,73 @@ class SagCalibration(Node):
                 f'arm_trajectory_controller={self.traj.server_is_ready()} '
                 f'move_group={self.validity.service_is_ready()} '
                 f'sag_compensator={self.get_params.service_is_ready()} '
-                f'controller_manager={self.controllers.service_is_ready()}')
+                f'controller_manager={self.controllers.service_is_ready()}'
+            )
 
-        states = {c.name: c.state for c in self.wait(
-            self.controllers.call_async(ListControllers.Request()), 15.0, 'list_controllers').controller}
+        states = {
+            c.name: c.state
+            for c in self.wait(
+                self.controllers.call_async(ListControllers.Request()), 15.0, 'list_controllers'
+            ).controller
+        }
         inactive = [n for n in REQUIRED_CONTROLLERS if states.get(n) != 'active']
         if inactive:
             raise CalibrationError(
                 f'controllers not active: {inactive} (states: {states}). Check the launch output '
-                'for hardware errors (serial port, servo power) first.')
+                'for hardware errors (serial port, servo power) first.'
+            )
 
         marker = self.get_values(['live_reconfigure'])[0]
         if marker.type != ParameterType.PARAMETER_BOOL or not marker.bool_value:
             raise CalibrationError(
                 'this sag_compensator cannot be retuned at runtime (no `live_reconfigure` '
                 'parameter). Rebuild so_arm_control: colcon build --merge-install '
-                '--packages-select so_arm_control')
+                '--packages-select so_arm_control'
+            )
 
     # ---- controller parameters ------------------------------------------------------------
 
     def get_values(self, names):
-        res = self.wait(self.get_params.call_async(GetParameters.Request(names=list(names))),
-                        10.0, 'sag_compensator get_parameters')
+        res = self.wait(
+            self.get_params.call_async(GetParameters.Request(names=list(names))),
+            10.0,
+            'sag_compensator get_parameters',
+        )
         return res.values
 
     def read_controller(self):
         values = self.get_values(['enabled', *TUNING])
-        return {'enabled': values[0].bool_value,
-                **{name: list(v.double_array_value) for name, v in zip(TUNING, values[1:])}}
+        return {
+            'enabled': values[0].bool_value,
+            **{name: list(v.double_array_value) for name, v in zip(TUNING, values[1:])},
+        }
 
     def set_controller(self, enabled=None, **tuning):
         params = []
         if enabled is not None:
-            params.append(Parameter(name='enabled', value=ParameterValue(
-                type=ParameterType.PARAMETER_BOOL, bool_value=bool(enabled))))
+            params.append(
+                Parameter(
+                    name='enabled',
+                    value=ParameterValue(
+                        type=ParameterType.PARAMETER_BOOL, bool_value=bool(enabled)
+                    ),
+                )
+            )
         for name, values in tuning.items():
-            params.append(Parameter(name=name, value=ParameterValue(
-                type=ParameterType.PARAMETER_DOUBLE_ARRAY,
-                double_array_value=[float(v) for v in values])))
-        res = self.wait(self.set_params.call_async(SetParametersAtomically.Request(parameters=params)),
-                        10.0, 'sag_compensator set_parameters').result
+            params.append(
+                Parameter(
+                    name=name,
+                    value=ParameterValue(
+                        type=ParameterType.PARAMETER_DOUBLE_ARRAY,
+                        double_array_value=[float(v) for v in values],
+                    ),
+                )
+            )
+        res = self.wait(
+            self.set_params.call_async(SetParametersAtomically.Request(parameters=params)),
+            10.0,
+            'sag_compensator set_parameters',
+        ).result
         if not res.successful:
             raise CalibrationError(f'sag_compensator rejected the parameters: {res.reason}')
         got = self.read_controller()
@@ -223,7 +258,9 @@ class SagCalibration(Node):
             raise CalibrationError('sag_compensator `enabled` did not change')
         for name, values in tuning.items():
             if not np.allclose(got[name], values, atol=1e-12):
-                raise CalibrationError(f'sag_compensator {name} reads back {got[name]}, not {values}')
+                raise CalibrationError(
+                    f'sag_compensator {name} reads back {got[name]}, not {values}'
+                )
 
     # ---- poses and motion -----------------------------------------------------------------
 
@@ -238,7 +275,8 @@ class SagCalibration(Node):
             if abs(rest[column] - ready[column]) > 1e-9:
                 raise CalibrationError(
                     f'{ARM[column]} differs between rest and ready: the fit only sweeps '
-                    f'{FIT}, so the other joints must stay put')
+                    f'{FIT}, so the other joints must stay put'
+                )
         if np.allclose(rest, ready):
             raise CalibrationError('rest and ready are the same pose')
         return np.array(rest, dtype=float), np.array(ready, dtype=float)
@@ -249,12 +287,18 @@ class SagCalibration(Node):
             return None
         values = [float(v) for v in text.split(',')]
         if len(values) != len(ARM):
-            raise CalibrationError(f'`{name}` needs {len(ARM)} values for {ARM}, got {len(values)}')
+            raise CalibrationError(
+                f'`{name}` needs {len(ARM)} values for {ARM}, got {len(values)}'
+            )
         return values
 
     @staticmethod
     def _srdf_poses(model):
-        path = Path(get_package_share_directory('so_arm_moveit')) / 'config' / f'{model}_srdf_extras.xml'
+        path = (
+            Path(get_package_share_directory('so_arm_moveit'))
+            / 'config'
+            / f'{model}_srdf_extras.xml'
+        )
         if not path.is_file():
             raise CalibrationError(f'{path} not found: give `rest` and `ready` explicitly')
         # the extras file is a list of elements without a root
@@ -267,7 +311,8 @@ class SagCalibration(Node):
         missing = {'rest', 'ready'} - set(poses)
         if missing:
             raise CalibrationError(
-                f'{path.name} has no {sorted(missing)} state: give `rest` and `ready` explicitly')
+                f'{path.name} has no {sorted(missing)} state: give `rest` and `ready` explicitly'
+            )
         return poses
 
     def check_path(self, start, goal):
@@ -281,14 +326,16 @@ class SagCalibration(Node):
             if not res.valid:
                 contacts = [f'{c.contact_body_1}-{c.contact_body_2}' for c in res.contacts]
                 raise CalibrationError(
-                    f'the path to {np.round(goal, 3)} is in collision at {s:.0%} ({contacts})')
+                    f'the path to {np.round(goal, 3)} is in collision at {s:.0%} ({contacts})'
+                )
 
     def move(self, goal):
         start = self.arm_vector(self.current())
         self.check_path(start, goal)
         speed = self.get_parameter('max_joint_speed').value
-        duration = max(self.get_parameter('min_move_time').value,
-                       float(np.max(np.abs(goal - start))) / speed)
+        duration = max(
+            self.get_parameter('min_move_time').value, float(np.max(np.abs(goal - start))) / speed
+        )
         msg = FollowJointTrajectory.Goal()
         msg.trajectory.joint_names = list(ARM)
         point = JointTrajectoryPoint()
@@ -303,28 +350,34 @@ class SagCalibration(Node):
         result = self.wait(handle.get_result_async(), duration + 20.0, 'the move to finish').result
         if result.error_code not in ACCEPTED_ERROR_CODES:
             raise CalibrationError(
-                f'trajectory failed: error_code {result.error_code} {result.error_string}')
+                f'trajectory failed: error_code {result.error_code} {result.error_string}'
+            )
         return result.error_code
 
     # ---- the sweep ------------------------------------------------------------------------
 
     def sweep(self, label, rounds, rest, ready, fractions, csv_path):
-        """`rounds` passes rest -> ready -> rest; returns the measurements as arrays."""
+        """Run `rounds` passes rest -> ready -> rest and return the measurements as arrays."""
         settle = self.get_parameter('settle_time').value
         averaging = self.get_parameter('average_time').value
         chain = sag_fit.sweep_fractions(fractions)
         self.log(f'{label}: moving to rest')
         self.move(rest)
         time.sleep(settle)
-        rows = {k: [] for k in ('round', 'frac', 'code', 'target', 'direction', 'achieved', 'gripper')}
+        rows = {
+            k: [] for k in ('round', 'frac', 'code', 'target', 'direction', 'achieved', 'gripper')
+        }
         previous = rest
         total = rounds * len(chain)
         with open(csv_path, 'w', newline='') as f:
             writer = csv.writer(f)
             writer.writerow(
                 ['round', 'step', 'frac', 'error_code']
-                + [f'target_{j}' for j in ARM] + [f'dir_{j}' for j in ARM]
-                + [f'achieved_{j}' for j in ARM] + ['achieved_gripper_joint'])
+                + [f'target_{j}' for j in ARM]
+                + [f'dir_{j}' for j in ARM]
+                + [f'achieved_{j}' for j in ARM]
+                + ['achieved_gripper_joint']
+            )
             for r in range(rounds):
                 for step, frac in enumerate(chain):
                     target = rest + frac * (ready - rest)
@@ -336,12 +389,16 @@ class SagCalibration(Node):
                     gripper = joints.get('gripper_joint', 0.0)
                     writer.writerow([r, step, frac, code, *target, *direction, *achieved, gripper])
                     f.flush()
-                    for key, value in zip(rows, (r, frac, code, target, direction, achieved, gripper)):
+                    for key, value in zip(
+                        rows, (r, frac, code, target, direction, achieved, gripper)
+                    ):
                         rows[key].append(value)
                     error = achieved - target
                     done = r * len(chain) + step + 1
-                    self.log(f'{label} {done}/{total}  frac {frac:.2f}  error '
-                             f'(lift, elbow, wrist) = {np.round(error[FIT_COLUMNS], 4).tolist()}')
+                    self.log(
+                        f'{label} {done}/{total}  frac {frac:.2f}  error '
+                        f'(lift, elbow, wrist) = {np.round(error[FIT_COLUMNS], 4).tolist()}'
+                    )
                     previous = target
         return {key: np.array(value) for key, value in rows.items()}
 
@@ -353,10 +410,14 @@ class SagCalibration(Node):
 
     def gravity(self, data):
         import pinocchio as pin
+
         model = pin.buildModelFromXML(self.urdf)
         pdata = model.createData()
-        ids = {j: model.joints[model.getJointId(j)] for j in ARM + ['gripper_joint']
-               if model.existJointName(j)}
+        ids = {
+            j: model.joints[model.getJointId(j)]
+            for j in ARM + ['gripper_joint']
+            if model.existJointName(j)
+        }
         tau = {j: [] for j in FIT}
         for achieved, gripper in zip(data['achieved'], data['gripper']):
             q = pin.neutral(model)
@@ -372,18 +433,24 @@ class SagCalibration(Node):
     def fit(self, data):
         tau = self.gravity(data)
         errors = self.errors(data)
-        fits = [sag_fit.fit_joint(j, tau[j], data['direction'][:, c], errors[j], data['target'][:, c])
-                for j, c in zip(FIT, FIT_COLUMNS)]
+        fits = [
+            sag_fit.fit_joint(j, tau[j], data['direction'][:, c], errors[j], data['target'][:, c])
+            for j, c in zip(FIT, FIT_COLUMNS)
+        ]
         for f in fits:
-            self.log(f'fit {f.joint}: k_eff {f.k_eff:.2f}  friction {f.friction_offset:+.5f}  bias '
-                     f'{f.bias:+.5f}  | rms {f.rms_before:.4f} -> {f.rms_after:.4f} rad  '
-                     f'(condition {f.condition:.0f}, gravity torque span {f.tau_span:.3f} N*m)')
+            self.log(
+                f'fit {f.joint}: k_eff {f.k_eff:.2f}  friction {f.friction_offset:+.5f}  bias '
+                f'{f.bias:+.5f}  | rms {f.rms_before:.4f} -> {f.rms_after:.4f} rad  '
+                f'(condition {f.condition:.0f}, gravity torque span {f.tau_span:.3f} N*m)'
+            )
         return fits
 
     # ---- configuration files --------------------------------------------------------------
 
     def config_paths(self):
-        installed = Path(get_package_share_directory('so_arm_control')) / 'config' / 'sag_compensator.yaml'
+        installed = (
+            Path(get_package_share_directory('so_arm_control')) / 'config' / 'sag_compensator.yaml'
+        )
         if not installed.is_file():
             raise CalibrationError(f'{installed} not found')
         explicit = self.get_parameter('config_source').value
@@ -393,8 +460,10 @@ class SagCalibration(Node):
             paths['source'] = Path(source)
         else:
             self.get_logger().warning(
-                'the workspace source of sag_compensator.yaml was not found, so only the installed '
-                'copy is updated: the next colcon build would revert it. Pass config_source:=<path>.')
+                'the workspace source of sag_compensator.yaml was not found, so only the '
+                'installed copy is updated: the next colcon build would revert it. '
+                'Pass config_source:=<path>.'
+            )
         return paths
 
     def write_config(self, paths, backup_dir, values, note):
@@ -407,8 +476,11 @@ class SagCalibration(Node):
                 backup = backup_dir / f'sag_compensator.{which}.yaml'
                 backup.write_text(original)
                 backups[which] = backup
-                path.write_text(sag_fit.update_sag_config(
-                    original, model, profile, note=note, enabled=True, **values))
+                path.write_text(
+                    sag_fit.update_sag_config(
+                        original, model, profile, note=note, enabled=True, **values
+                    )
+                )
                 self.log(f'updated {path}')
         except Exception:
             self.restore_config(paths, backups)
@@ -424,17 +496,23 @@ class SagCalibration(Node):
 
     def run(self):
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-        out = Path(self.get_parameter('output_dir').value or Path.cwd() / 'sag_calibration' / stamp)
+        out = Path(
+            self.get_parameter('output_dir').value or Path.cwd() / 'sag_calibration' / stamp
+        )
         out.mkdir(parents=True, exist_ok=True)
         (out / 'backup').mkdir(exist_ok=True)
         self.log(f'results go to {out}')
 
         apply = self.get_parameter('apply').value
-        if (apply and str(self.get_parameter('use_mock').value).lower() == 'true'
-                and not self.get_parameter('allow_mock').value):
+        if (
+            apply
+            and str(self.get_parameter('use_mock').value).lower() == 'true'
+            and not self.get_parameter('allow_mock').value
+        ):
             raise CalibrationError(
                 'mock hardware does not sag: a fit on it would be noise. Use apply:=false to try '
-                'the procedure, or the real arm to calibrate.')
+                'the procedure, or the real arm to calibrate.'
+            )
         rounds = int(self.get_parameter('rounds').value)
         verify_rounds = int(self.get_parameter('verify_rounds').value)
         if rounds < 1 or (apply and verify_rounds < 1):
@@ -451,8 +529,14 @@ class SagCalibration(Node):
         self.log(f'rest  {np.round(rest, 3).tolist()}\n  ready {np.round(ready, 3).tolist()}')
 
         original = self.read_controller()
-        report = {'stamp': stamp, 'apply': apply, 'rest': rest.tolist(), 'ready': ready.tolist(),
-                  'original_controller': original, 'status': 'failed'}
+        report = {
+            'stamp': stamp,
+            'apply': apply,
+            'rest': rest.tolist(),
+            'ready': ready.tolist(),
+            'original_controller': original,
+            'status': 'failed',
+        }
         paths, backups = None, {}
         keep_new_settings = False
         try:
@@ -470,10 +554,15 @@ class SagCalibration(Node):
                 raise CalibrationError('the fit is not trustworthy, nothing was changed')
 
             k_eff, friction, bias = sag_fit.rounded(
-                [f.k_eff for f in fits], [f.friction_offset for f in fits], [f.bias for f in fits])
-            values = {'k_eff': k_eff, 'friction_offset': friction, 'bias': bias,
-                      'command_min': [round(float(v), 4) for v in lo],
-                      'command_max': [round(float(v), 4) for v in hi]}
+                [f.k_eff for f in fits], [f.friction_offset for f in fits], [f.bias for f in fits]
+            )
+            values = {
+                'k_eff': k_eff,
+                'friction_offset': friction,
+                'bias': bias,
+                'command_min': [round(float(v), 4) for v in lo],
+                'command_max': [round(float(v), 4) for v in hi],
+            }
             report['values'] = values
             if not apply:
                 self.log('apply:=false - fit only; the compensator and the config are unchanged')
@@ -481,32 +570,47 @@ class SagCalibration(Node):
                 return report
 
             paths = self.config_paths()
-            note = (f'fitted {datetime.now():%Y-%m-%d} by sag_calibration: {rounds} rounds '
-                    f'rest<->ready in {len(sag_fit.sweep_fractions(fractions))} poses each;\n'
-                    + 'rms error before -> after (rad, in-sample): '
-                    + ', '.join(f'{f.joint.replace("_joint", "")} {f.rms_before:.4f} -> {f.rms_after:.4f}'
-                                for f in fits))
+            note = (
+                f'fitted {datetime.now():%Y-%m-%d} by sag_calibration: {rounds} rounds '
+                f'rest<->ready in {len(sag_fit.sweep_fractions(fractions))} poses each;\n'
+                + 'rms error before -> after (rad, in-sample): '
+                + ', '.join(
+                    f'{f.joint.replace("_joint", "")} {f.rms_before:.4f} -> {f.rms_after:.4f}'
+                    for f in fits
+                )
+            )
             backups = self.write_config(paths, out / 'backup', values, note)
             report['files'] = {k: str(v) for k, v in paths.items()}
             self.log('retuning the running compensator (no restart) and switching it on')
             self.set_controller(enabled=True, **values)
 
-            verify = self.sweep('verify', verify_rounds, rest, ready, fractions, out / 'verify.csv')
+            verify = self.sweep(
+                'verify', verify_rounds, rest, ready, fractions, out / 'verify.csv'
+            )
             comparison = sag_fit.compare_runs(
-                self.errors(baseline), baseline['frac'], self.errors(verify), verify['frac'],
+                self.errors(baseline),
+                baseline['frac'],
+                self.errors(verify),
+                verify['frac'],
                 self.get_parameter('min_improvement').value,
-                self.get_parameter('improvement_floor').value)
+                self.get_parameter('improvement_floor').value,
+            )
             report['verification'] = comparison
             for joint, c in comparison.items():
-                self.log(f'verify {joint}: interior rms {c["rms_off"]:.4f} -> {c["rms_on"]:.4f} rad '
-                         f'({c["improvement"]:.1f}x)  {"PASS" if c["passed"] else "FAIL"}')
+                self.log(
+                    f'verify {joint}: interior rms {c["rms_off"]:.4f} -> {c["rms_on"]:.4f} rad '
+                    f'({c["improvement"]:.1f}x)  {"PASS" if c["passed"] else "FAIL"}'
+                )
             if not all(c['passed'] for c in comparison.values()):
                 raise CalibrationError(
                     'verification failed: the error did not fall by '
-                    f'{self.get_parameter("min_improvement").value}x on every joint')
+                    f'{self.get_parameter("min_improvement").value}x on every joint'
+                )
             keep_new_settings = True
             report['status'] = 'passed'
-            self.log('PASSED: the new values are in the config and active in the running controller')
+            self.log(
+                'PASSED: the new values are in the config and active in the running controller'
+            )
             return report
         except CalibrationError as exc:
             report['error'] = str(exc)
@@ -515,15 +619,18 @@ class SagCalibration(Node):
             self.finish(report, keep_new_settings, original, paths, backups, rest, out)
 
     def finish(self, report, keep_new_settings, original, paths, backups, rest, out):
-        """Always: put things back unless the new settings were verified, go to rest, write the report."""
+        """Restore unless the new settings were verified, go to rest, write the report."""
         rollback = self.get_parameter('rollback_on_failure').value
         try:
             if not keep_new_settings and (rollback or not backups):
                 if backups:
                     self.restore_config(paths, backups)
                 self.set_controller(
-                    enabled=original['enabled'], **{k: original[k] for k in TUNING if original[k]})
-                self.log(f'compensator back to its previous settings (enabled={original["enabled"]})')
+                    enabled=original['enabled'], **{k: original[k] for k in TUNING if original[k]}
+                )
+                self.log(
+                    f'compensator back to its previous settings (enabled={original["enabled"]})'
+                )
                 report['rolled_back'] = bool(backups)
         except Exception as exc:  # noqa: BLE001 - restoring must not hide the original error
             self.get_logger().error(f'could not restore the previous settings: {exc}')

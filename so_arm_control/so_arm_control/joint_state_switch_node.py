@@ -20,8 +20,8 @@ from sensor_msgs.msg import JointState
 from so_arm_control.utilities import joint_positions, parse_joint_velocity_and_limits
 from so_arm_control.utilities.ros import (
     LATCHED_BOOL_QOS,
-    require_parameter,
     REALTIME_QOS,
+    require_parameter,
     ROBOT_DESCRIPTION_QOS,
     spin_and_shutdown,
 )
@@ -114,7 +114,8 @@ class JointStateSwitchNode(Node):
                 JointState, joint_states_topic, self._on_measured, REALTIME_QOS
             )
 
-        # A latched Bool that turns the whole node on and off (follower.launch.py: `tracking_active`).
+        # A latched Bool that turns the whole node on and off (follower.launch.py:
+        # `tracking_active`).
         # While it is false nothing is published; when it turns true the ramp starts from the
         # arm's measured pose. '' = always on.
         self.declare_parameter('enabled_topic', '')

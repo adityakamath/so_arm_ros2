@@ -1,11 +1,10 @@
 """The leader watchdog: when the follower is sent back to rest, and when it follows again."""
 
-import re
 from pathlib import Path
-
-import yaml
+import re
 
 from so_arm_bringup.leader_watchdog_node import LeaderWatchdog, rest_positions
+import yaml
 
 TIMEOUT, RESUME = 1.0, 2.0
 

@@ -116,7 +116,8 @@ class TrackingManagerNode(Node):
         self._state.moveit_busy = any(s.status in EXECUTING for s in msg.status_list)
 
     def _controllers_ready(self, tracking: bool | None = None) -> bool:
-        """True once every motion controller is loaded and the active set is running.
+        """
+        Say whether every motion controller is loaded and the active set is running.
 
         `tracking` says which set should be active; None = the current state.
 

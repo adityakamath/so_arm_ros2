@@ -109,6 +109,7 @@ def generate_test_description(scenario):
             pytest.skip('Native CameraPlugin unavailable in this environment')
     if mode != 'teleop':
         get_package_prefix('moveit_ros_move_group')
+
     def include(package, launch_file, **extra):
         return launch.actions.IncludeLaunchDescription(
             launch.launch_description_sources.PythonLaunchDescriptionSource(

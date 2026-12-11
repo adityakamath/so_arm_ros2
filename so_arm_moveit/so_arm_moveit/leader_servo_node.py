@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Make the follower track a leader arm through MoveIt Servo (move_group.launch.py leader_servo).
+"""
+Make the follower track a leader arm through MoveIt Servo (move_group.launch.py leader_servo).
 
 Optional: follower.launch.py tracks a leader through so_arm_controller instead, which is faster.
 

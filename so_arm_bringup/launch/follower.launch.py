@@ -32,7 +32,8 @@ RViz with the MotionPlanning panel is the separate viz.launch.py; it works whoev
 The follower always starts at the rest pose. While the leader is tracked and stops publishing for
 `timeout` seconds (config/leader_watchdog.yaml, default 1), leader_watchdog_node sends the
 follower back to the rest pose (the gripper stays where it was); it follows the leader again once
-that has published steadily for `resume_after` seconds (default 2). Set `tracking` to false to use MoveIt again.
+that has published steadily for `resume_after` seconds (default 2). Set `tracking` to false to
+use MoveIt again.
 `tracking_config:=<yaml>` overrides the defaults in config/tracking.yaml and leader_watchdog.yaml.
 
 Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it, so
@@ -85,7 +86,7 @@ def launch_setup(context):
     use_leader = cfg('use_leader') == 'true'
 
     def control() -> IncludeLaunchDescription:
-        """The control stack, started at urdf_config's rest pose."""
+        """Start the control stack at urdf_config's rest pose."""
         return include(
             share('so_arm_control', 'launch', 'control.launch.py'),
             model=cfg('model'),
@@ -304,8 +305,9 @@ def generate_launch_description():
                 default_value='',
                 description=(
                     'Path of a parameters YAML for the tracking stack (the external input, the '
-                    'tracking manager, the leader watchdog); loaded after config/tracking.yaml and '
-                    'config/leader_watchdog.yaml, so it only needs the keys it changes.'
+                    'tracking manager, the leader watchdog); loaded after '
+                    'config/tracking.yaml and config/leader_watchdog.yaml, so it only needs '
+                    'the keys it changes.'
                 ),
             ),
             DeclareLaunchArgument(

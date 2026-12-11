@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Tests of sag_calibration_node's input handling - no stack, no hardware: the SRDF rest/ready
-lookup, pose validation and the refusal to fit mock hardware."""
+"""
+Test sag_calibration_node's input handling.
 
-from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
+No stack and no hardware: the SRDF rest/ready lookup, pose validation and the refusal to fit mock
+hardware.
+"""
+
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 import pytest
 from rclpy.parameter import Parameter
 from so_arm_control.sag_calibration_node import CalibrationError, SagCalibration
+
 
 @pytest.fixture
 def node():
@@ -89,7 +94,7 @@ def test_unusable_fractions_are_reported_as_a_calibration_error(node, tmp_path, 
         node.run()
 
 
-@pytest.mark.parametrize('values', [dict(rounds=0), dict(verify_rounds=0)])
+@pytest.mark.parametrize('values', [{'rounds': 0}, {'verify_rounds': 0}])
 def test_zero_rounds_are_rejected(node, tmp_path, values):
     _set(node, output_dir=str(tmp_path), **values)
     with pytest.raises(CalibrationError, match='at least 1'):
