@@ -17,7 +17,7 @@ import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
-from launch_test_support import assert_clean_exits, make_node
+from launch_test_support import assert_clean_exits, controller_states, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -91,6 +91,19 @@ class TestRecordingIntegration(unittest.TestCase):
         cls._node = make_node('test_bringup_teleop')
         cls._client = cls._node.create_client(SetBool, '/record')
         assert cls._client.wait_for_service(timeout_sec=30.0), '/record never available'
+        # Wait for the whole spawner sequence, inactive controllers included: ending the test
+        # while a spawner still runs gets it killed (-9) at shutdown.
+        cls._controllers = {
+            'joint_state_broadcaster': 'active',
+            'state_interfaces_broadcaster': 'active',
+            'so_arm_controller': 'active',
+            'droop_compensator': 'active',
+            'arm_trajectory_controller': 'inactive',
+            'forward_position_controller': 'inactive',
+            'gripper_controller': 'inactive',
+        }
+        states = controller_states(cls._node, cls._controllers, timeout=90.0)
+        assert all(states.get(k) == v for k, v in cls._controllers.items()), states
 
     @classmethod
     def tearDownClass(cls):
