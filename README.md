@@ -303,7 +303,7 @@ flowchart LR
     CTL --> HW["sts_hardware_interface<br/>servos"]
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:lyrical` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
+CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:lyrical` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `follower.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
 
 ## License
 
