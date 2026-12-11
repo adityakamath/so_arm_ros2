@@ -130,6 +130,18 @@ Mesh, frame and inertia provenance is recorded in
 [`meshes/so101/6dof/README.md`](meshes/so101/6dof/README.md) and the main `so101.urdf.xacro`.
 
 
+### SO101 mounting plate
+
+The base sits on `meshes/so101/seeedstudio_mounting_plate_so101.stl`, the plate for the Seeed Studio
+bus servo driver board. It is `STL/SO101/Individual/Seeedstudio_Mounting_Plate_SO101.stl` from
+[TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100) (commit
+`141aea7bcac2744d92998e30268c413202a56f96`, Apache-2.0), scaled by 0.001 (millimetres to metres)
+and otherwise unmodified. It replaces the Waveshare plate (`WaveShare_Mounting_Plate_SO101.stl`),
+and both come out of the same CAD frame: they have the same 51 x 42 x 7.6 mm footprint, bottom face
+and top face, and a rigid fit of one onto the other gives a translation of at most 0.014 mm and a
+rotation of 0.034 degrees. So the pose in `so101.urdf.xacro` and in the MuJoCo model is unchanged.
+The plate is visual and collision geometry of `base_link` only.
+
 ## Regenerating the pre-built URDFs
 
 The checked-in `.urdf` files are the xacro's output with default arguments, with the `package://so_arm_description/` mesh URIs rewritten to paths relative to the file (`../../meshes/...`) so they open without a ROS install. After any xacro change, regenerate and commit them:

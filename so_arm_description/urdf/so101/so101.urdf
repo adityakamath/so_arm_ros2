@@ -70,14 +70,14 @@
     <visual>
       <origin rpy="1.5708 -1.35493e-14 1.5708" xyz="-0.0309827 -0.000199441 0.0474"/>
       <geometry>
-        <mesh filename="../../meshes/so101/waveshare_mounting_plate_so101_v2.stl"/>
+        <mesh filename="../../meshes/so101/seeedstudio_mounting_plate_so101.stl"/>
       </geometry>
       <material name="light_grey"/>
     </visual>
     <collision>
       <origin rpy="1.5708 -1.35493e-14 1.5708" xyz="-0.0309827 -0.000199441 0.0474"/>
       <geometry>
-        <mesh filename="../../meshes/so101/waveshare_mounting_plate_so101_v2.stl"/>
+        <mesh filename="../../meshes/so101/seeedstudio_mounting_plate_so101.stl"/>
       </geometry>
     </collision>
   </link>

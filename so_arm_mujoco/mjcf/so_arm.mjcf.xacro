@@ -192,7 +192,7 @@
       <mesh name="base_motor_holder_so101_v1" file="$(find so_arm_description)/meshes/so101/base_motor_holder_so101_v1.stl"/>
       <mesh name="base_so101_v2" file="$(find so_arm_description)/meshes/so101/base_so101_v2.stl"/>
       <mesh name="sts3215_03a_v1" file="$(find so_arm_description)/meshes/so101/sts3215_03a_v1.stl"/>
-      <mesh name="waveshare_mounting_plate_so101_v2" file="$(find so_arm_description)/meshes/so101/waveshare_mounting_plate_so101_v2.stl"/>
+      <mesh name="seeedstudio_mounting_plate_so101" file="$(find so_arm_description)/meshes/so101/seeedstudio_mounting_plate_so101.stl"/>
       <mesh name="motor_holder_so101_base_v1" file="$(find so_arm_description)/meshes/so101/motor_holder_so101_base_v1.stl"/>
       <mesh name="rotation_pitch_so101_v1" file="$(find so_arm_description)/meshes/so101/rotation_pitch_so101_v1.stl"/>
       <mesh name="upper_arm_so101_v1" file="$(find so_arm_description)/meshes/so101/upper_arm_so101_v1.stl"/>
@@ -323,7 +323,7 @@
         <geom class="visual" pos="0.0263353 -8.97657e-09 0.0437" quat="1 0 0 0"
               mesh="sts3215_03a_v1" material="charcoal"/>
         <geom class="visual" pos="-0.0309827 -0.000199441 0.0474" quat="0.5 0.5 0.5 0.5"
-              mesh="waveshare_mounting_plate_so101_v2" material="light_grey"/>
+              mesh="seeedstudio_mounting_plate_so101" material="light_grey"/>
 
         <body name="shoulder_link" pos="0.0388353 -8.97657e-09 0.0624" quat="0 0 -1 0">
           <joint axis="0 0 -1" name="shoulder_pan_joint" range="-1.91986 1.91986" class="sts3215"/>
