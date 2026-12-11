@@ -225,12 +225,13 @@ def _urdf_optical_in_world(urdf, data):
     world_gripper = np.eye(4)
     world_gripper[:3, :3] = gripper.xmat.reshape(3, 3)
     world_gripper[:3, 3] = gripper.xpos
-    joints = {j.get('name'): j for j in urdf.findall('./joint')}
-    return (
-        world_gripper
-        @ _origin(joints['wrist_camera_frame_joint'])
-        @ _origin(joints['wrist_camera_optical_joint'])
-    )
+    by_child = {j.find('child').get('link'): j for j in urdf.findall('./joint')}
+    chain = np.eye(4)
+    link = 'wrist_camera_optical_frame'
+    while link != 'gripper_link':  # the frame hangs off gripper_link or off the camera body
+        chain = _origin(by_child[link]) @ chain
+        link = by_child[link].find('parent').get('link')
+    return world_gripper @ chain
 
 
 def _pgripper_urdf():

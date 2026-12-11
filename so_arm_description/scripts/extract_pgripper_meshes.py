@@ -110,11 +110,7 @@ P['volumes_m3'] = {
         ('jaw_b', W['Gripper_Jaw:2']),
     )
 }
-# Camera: the ElRobot's own model, in the gripper_link frame, with the cable (above the board,
-# z > 5.7 mm) cut off.
-camera = to_gl(W['UVC_Camera:1'])
-keep = (camera.vertices[camera.faces][:, :, 2] <= 0.0057).all(axis=1)
-export('pgripper_camera', camera.submesh([np.where(keep)[0]], append=True))
+# The camera body is the stock SO-101 camera mesh, placed by hand (see the mesh README).
 json.dump(P, open(f'{OUT}/pgripper_params.json', 'w'), indent=1)
 print(
     json.dumps(

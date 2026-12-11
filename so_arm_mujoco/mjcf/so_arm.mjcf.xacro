@@ -13,14 +13,9 @@
   <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
   <xacro:property name="pg_mount_pos" value="${'0 0 0' if pg else '-0.0150 0.0240 -0.0315'}"/>
   <xacro:property name="pg_mount_quat" value="${'1 0 0 0' if pg else '0.499798 -0.5002 0.499802 -0.5002'}"/>
-  <xacro:property name="pg_body_mesh" value="${'pgripper_camera' if pg else 'wrist_camera_so101_v1'}"/>
   <xacro:property name="pg_mount_mesh" value="${'pgripper_camera_mount' if pg else 'wrist_camera_mount_so101_v1'}"/>
-  <xacro:property name="pg_camera_pos" value="${'0 0 0' if pg else '-0.04941 -0.03813 0.0175'}"/>
-  <xacro:property name="pg_camera_quat" value="${'1 0 0 0' if pg else '0.379787 -0.596458 -0.379788 -0.596456'}"/>
-  <!-- The camera inside its body, from the URDF chain as for the stock mount (see the comment on the camera below):
-       on the pgripper mount the body is in the gripper_link frame, so this is the URDF's optical frame turned half a turn about X. -->
-  <xacro:property name="pg_cam_pos" value="${'0 0.06168 -0.01218' if pg else '0 -0.0000395 0.0141025'}"/>
-  <xacro:property name="pg_cam_quat" value="${'0.707107 0 0 0.707107' if pg else '0.00155434 -0.99999879 0 0.00000597'}"/>
+  <xacro:property name="pg_camera_pos" value="${'0 0.064 -0.0009' if pg else '-0.04941 -0.03813 0.0175'}"/>
+  <xacro:property name="pg_camera_quat" value="${'0 1 0 0' if pg else '0.379787 -0.596458 -0.379788 -0.596456'}"/>
   <xacro:include filename="$(find so_arm_description)/urdf/so101/so101.common.xacro"/>
   <xacro:arg name="so_arm_config" default="so101"/>
   <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
@@ -228,7 +223,6 @@
         <mesh name="pgripper_gear" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_gear.stl"/>
         <mesh name="pgripper_jaw_a" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_jaw_a.stl"/>
         <mesh name="pgripper_jaw_b" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_jaw_b.stl"/>
-        <mesh name="pgripper_camera" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_camera.stl"/>
         <mesh name="pgripper_camera_mount" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_camera_mount.stl"/>
       </xacro:if>
     </asset>
@@ -287,9 +281,9 @@
             <body name="wrist_camera_body_link" pos="${pg_camera_pos}" quat="${pg_camera_quat}">
               <inertial pos="0 0 0" mass="0.015" diaginertia="1e-5 1e-5 1e-5"/>
               <geom class="visual" pos="0 0 0" quat="1 0 0 0"
-                mesh="${pg_body_mesh}" material="charcoal"/>
+                mesh="wrist_camera_so101_v1" material="charcoal"/>
               <geom class="collision" pos="0 0 0" quat="1 0 0 0"
-                mesh="${pg_body_mesh}" material="charcoal"/>
+                mesh="wrist_camera_so101_v1" material="charcoal"/>
 
               <!-- Derived from the URDF's wrist_camera_optical_frame, not guessed.
                    The URDF hangs wrist_camera_frame directly off gripper_link, while
@@ -312,8 +306,8 @@
                    real 1280x960 capture - full-res offscreen rendering every sim step
                    isn't worth the cost for a placeholder FOV/calibration. -->
               <camera name="wrist_cam" fovy="86.67" resolution="640 480"
-                      pos="${pg_cam_pos}"
-                      quat="${pg_cam_quat}"/>
+                      pos="0 -0.0000395 0.0141025"
+                      quat="0.00155434 -0.99999879 0 0.00000597"/>
             </body>
           </body>
         </xacro:if>

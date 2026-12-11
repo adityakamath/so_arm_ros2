@@ -466,16 +466,20 @@ def test_so101_pgripper_camera_sits_on_the_mount_and_looks_along_the_tool():
     root = _process_urdf('so101', pgripper='true')
     mount = root.find("joint[@name='wrist_camera_mount_joint']")
     assert mount.find('parent').get('link') == 'gripper_link'
-    frame = root.find("joint[@name='wrist_camera_frame_joint']")
-    rpy = [float(v) for v in frame.find('origin').get('rpy').split()]
-    optical = root.find("joint[@name='wrist_camera_optical_joint']")
-    optical_rpy = [float(v) for v in optical.find('origin').get('rpy').split()]
-    axis = (
-        Rotation.from_euler('xyz', rpy) * Rotation.from_euler('xyz', optical_rpy)
-    ).apply([0, 0, 1])
+    # The frame hangs off the camera body, which hangs off the mount: compose the chain.
+    by_child = {j.find('child').get('link'): j for j in root.findall('joint')}
+    rotation = Rotation.identity()
+    link = 'wrist_camera_optical_frame'
+    while link != 'gripper_link':
+        origin = by_child[link].find('origin')
+        rpy = [float(v) for v in origin.get('rpy').split()]
+        rotation = Rotation.from_euler('xyz', rpy) * rotation
+        link = by_child[link].find('parent').get('link')
+    axis = rotation.apply([0, 0, 1])
     # The tool points along -Z of gripper_link; the camera is on the +Y side, as on the stock one.
-    assert axis == pytest.approx([0, 0, -1], abs=1e-3)
-    assert _xyz(frame.find('origin'))[1] > 0.05
+    # The stock camera relation keeps its 0.18 degree tilt, so calibration stays comparable.
+    assert axis == pytest.approx([0, 0, -1], abs=5e-3)
+    assert _xyz(root.find("joint[@name='wrist_camera_body_joint']/origin"))[1] > 0.05
 
 
 def test_so101_pgripper_meshes_carry_their_licence_and_provenance():
