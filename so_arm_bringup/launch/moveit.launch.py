@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Launch one arm with MoveIt planning or Servo and an optional wrist camera.
+Launch one arm with MoveIt planning and an optional wrist camera.
 
 Single-arm SO-ARM MoveIt bringup: so_arm_control's control.launch.py started in the `moveit`
-(or, with servo:=true, `servo`) controller mode, plus so_arm_moveit's move_group.launch.py and,
-as in teleop.launch.py, the wrist camera.
+controller mode, plus so_arm_moveit's move_group.launch.py and, as in teleop.launch.py, the wrist
+camera. MoveIt Servo is not started here; move_group.launch.py has its own servo:=true option.
 
 MoveIt and teleop can't run together: MoveIt executes through arm_trajectory_controller and
 teleop, record/replay and the bridge through so_arm_controller, and two controllers can't command
@@ -44,7 +44,6 @@ def generate_launch_description():
     frame_prefix = LaunchConfiguration('frame_prefix')
     wrist_camera = LaunchConfiguration('wrist_camera')
     wrist_camera_urdf = LaunchConfiguration('wrist_camera_urdf')
-    servo = LaunchConfiguration('servo')
     kinematics_solver = LaunchConfiguration('kinematics_solver')
     rviz = LaunchConfiguration('rviz')
 
@@ -130,14 +129,6 @@ def generate_launch_description():
             ),
         ),
         DeclareLaunchArgument(
-            'servo',
-            default_value='false',
-            description=(
-                'Run MoveIt Servo (joint jog, streaming to forward_position_controller) instead '
-                'of planned execution; starts the stack in the servo controller mode.'
-            ),
-        ),
-        DeclareLaunchArgument(
             'kinematics_solver',
             default_value='pick_ik',
             choices=['pick_ik', 'kdl'],
@@ -149,11 +140,6 @@ def generate_launch_description():
             description='Start RViz with the MotionPlanning panel.',
         ),
     ]
-
-    # control.launch.py spawns every motion controller but activates only this mode's.
-    controller_mode = PythonExpression(
-        ["'servo' if '", servo, "'.lower() in ('true', '1') else 'moveit'"]
-    )
 
     control = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(control_launch),
@@ -169,7 +155,7 @@ def generate_launch_description():
             'frame_prefix': frame_prefix,
             'namespace': namespace,
             'wrist_camera_urdf': wrist_camera_urdf,
-            'controller_mode': controller_mode,
+            'controller_mode': 'moveit',
         }.items(),
     )
     move_group = IncludeLaunchDescription(
@@ -181,7 +167,6 @@ def generate_launch_description():
             'frame_prefix': frame_prefix,
             'use_sim_time': use_sim_time,
             'wrist_camera_urdf': wrist_camera_urdf,
-            'servo': servo,
             'kinematics_solver': kinematics_solver,
             'rviz': rviz,
         }.items(),

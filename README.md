@@ -4,7 +4,7 @@
 [![CI](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick/GUI teleoperation with self-collision checking, gripper control, teach-and-repeat record/replay, an optional wrist camera (SO101), a dual-arm leader-follower mode, and a MuJoCo simulation.
+ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick/GUI teleoperation with self-collision checking, gripper control, teach-and-repeat record/replay, an optional wrist camera (SO101), and a MuJoCo simulation.
 
 ## ⚠️ Safety
 
@@ -95,8 +95,6 @@ ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco #
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + graspable cubes/tray
 ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1                    # everything under /arm1, tf frames "arm1/..."
 ros2 launch so_arm_bringup moveit.launch.py                                    # MoveIt (RViz + move_group) instead of teleop
-ros2 launch so_arm_bringup moveit.launch.py servo:=true use_mock:=true         # MoveIt Servo (joint jog), no hardware
-ros2 launch so_arm_bringup leader_follower.launch.py                           # dual-arm leader-follower
 ```
 
 `so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch:
@@ -106,7 +104,6 @@ flowchart LR
     subgraph bringup["so_arm_bringup"]
         TELEOP["teleop.launch.py"]
         MOVEIT["moveit.launch.py"]
-        LF["leader_follower.launch.py"]
     end
     CTRL["so_arm_control<br/>control.launch.py"]
     TELE["so_arm_control<br/>teleop.launch.py"]
@@ -121,9 +118,6 @@ flowchart LR
     MOVEIT -->|"MoveIt controller mode"| CTRL
     MOVEIT --> MG
     MOVEIT --> CAM
-    LF -->|"leader and follower"| CTRL
-    LF -->|"leader only"| TELE
-    LF -->|"leader only"| RR
 ```
 
 To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
@@ -153,7 +147,7 @@ The most common arguments for `so_arm_bringup teleop.launch.py` (`--show-argumen
 | `wrist_camera_urdf` | `true` | SO101 only: `false` omits the wrist camera mount/links/joints from `robot_description` |
 | `replay_loops` | `""` | Override teach-and-repeat's `replay_loops` (`0` = loop forever, `N>0` = exactly `N` passes); empty uses the yaml default |
 
-`so_arm_bringup leader_follower.launch.py` has its own `leader_*`/`follower_*`-prefixed argument set; see `--show-arguments`. The full set for each package is in its own README ([`so_arm_control`](so_arm_control/README.md#launch-arguments), [`so_arm_bringup`](so_arm_bringup/README.md#launch-arguments)).
+The full set for each package is in its own README ([`so_arm_control`](so_arm_control/README.md#launch-arguments), [`so_arm_bringup`](so_arm_bringup/README.md#launch-arguments)).
 
 ### Joystick
 
@@ -196,11 +190,10 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 
 ## MoveIt
 
-[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model, with MoveIt Servo as an option. MoveIt is packaged for kilted, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode:
+[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model, with MoveIt Servo as an option of `move_group.launch.py`. MoveIt is packaged for kilted, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode:
 
 ```bash
 ros2 launch so_arm_bringup moveit.launch.py use_mock:=true             # control + move_group + RViz
-ros2 launch so_arm_bringup moveit.launch.py servo:=true use_mock:=true # MoveIt Servo (joint jog) instead
 ```
 
 Or run MoveIt next to a control stack you started yourself:
@@ -208,6 +201,13 @@ Or run MoveIt next to a control stack you started yourself:
 ```bash
 ros2 launch so_arm_control control.launch.py use_mock:=true
 ros2 launch so_arm_moveit move_group.launch.py
+```
+
+MoveIt Servo (joint jog) is an option of `move_group.launch.py` only. Start the control stack in the `servo` mode, then add `servo:=true`:
+
+```bash
+ros2 launch so_arm_control control.launch.py use_mock:=true controller_mode:=servo
+ros2 launch so_arm_moveit move_group.launch.py servo:=true
 ```
 
 Pose goals are solved by `pick_ik` by default; add `kinematics_solver:=kdl` to either command to fall back to KDL.
@@ -223,14 +223,10 @@ flowchart LR
     end
     T["teleop.launch.py"] -->|"starts in"| TM
     M["moveit.launch.py"] -->|"starts in"| MM
-    S["moveit.launch.py servo:=true"] -->|"starts in"| SM
+    S["control.launch.py controller_mode:=servo"] -->|"starts in"| SM
 ```
 
-Each path starts the control stack in its own mode and nothing switches it afterwards: `teleop.launch.py` in `teleop`, `moveit.launch.py` in `moveit`, `moveit.launch.py servo:=true` in `servo`. `moveit.launch.py` has no teleop or record/replay (use `teleop.launch.py` for those). To run `move_group` on its own next to a control stack you start yourself, start that stack in the matching mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
-
-## Leader-follower (dual arm)
-
-`so_arm_bringup leader_follower.launch.py` runs two arms: the leader under `/leader` with full control and teleop, the follower under `/follower` tracking the leader's realized joint states live. Teach-and-repeat records from the leader; replaying it drives the follower (not the leader) instead, so a recorded demonstration can be played back on a second arm. See [`so_arm_bringup`'s README](so_arm_bringup/README.md#design) for how the namespacing and topic redirection work.
+Each path starts the control stack in its own mode and nothing switches it afterwards: `teleop.launch.py` in `teleop`, `moveit.launch.py` in `moveit`, `control.launch.py controller_mode:=servo` in `servo`. `moveit.launch.py` has no teleop or record/replay (use `teleop.launch.py` for those). To run `move_group` on its own next to a control stack you start yourself, start that stack in the matching mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
 
 ## Tests
 

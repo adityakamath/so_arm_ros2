@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """
-Test composed MoveIt bringup with mock hardware in planning and Servo modes.
+Test composed MoveIt bringup with mock hardware in planning mode.
 
-launch_testing integration test for moveit.launch.py, the single-command MoveIt bringup, with and
-without `servo:=true`: the control stack comes up directly in the matching controller mode
-(`moveit`
-or `servo`, with no teleop controller active), no teleop or record/replay nodes run, and move_group
-serves /move_action. Uses use_mock:=true, so it needs sts_hardware_interface built, and is skipped
-without MoveIt installed. The planning, namespacing and Servo behaviour themselves are covered by
-so_arm_moveit's own launch tests.
+launch_testing integration test for moveit.launch.py, the single-command MoveIt bringup: the
+control stack comes up directly in the `moveit` controller mode (no teleop controller active), no
+teleop or record/replay nodes run, and move_group serves /move_action. Uses use_mock:=true, so it
+needs sts_hardware_interface built, and is skipped without MoveIt installed. The planning and
+namespacing behaviour themselves are covered by so_arm_moveit's own launch tests.
 """
 
 import unittest
@@ -26,7 +24,6 @@ from rclpy.action import ActionClient
 
 for _package in (
     'moveit_ros_move_group',
-    'moveit_servo',
     'moveit_kinematics',
     'moveit_planners_ompl',
     'moveit_simple_controller_manager',
@@ -40,27 +37,17 @@ for _package in (
 
 from moveit_msgs.action import MoveGroup  # noqa: E402, I100 - optional dependency checked above
 
-MODES = {
-    'false': {
-        'joint_state_broadcaster': 'active',
-        'arm_trajectory_controller': 'active',
-        'gripper_controller': 'active',
-        'so_arm_controller': 'inactive',
-        'forward_position_controller': 'inactive',
-    },
-    'true': {
-        'joint_state_broadcaster': 'active',
-        'forward_position_controller': 'active',
-        'gripper_controller': 'active',
-        'so_arm_controller': 'inactive',
-        'arm_trajectory_controller': 'inactive',
-    },
+WANT = {
+    'joint_state_broadcaster': 'active',
+    'arm_trajectory_controller': 'active',
+    'gripper_controller': 'active',
+    'so_arm_controller': 'inactive',
+    'forward_position_controller': 'inactive',
 }
 
 
 @pytest.mark.launch_test
-@launch_testing.parametrize('servo', list(MODES))
-def generate_test_description(servo):
+def generate_test_description():
     bringup = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(
             launch.substitutions.PathJoinSubstitution(
@@ -77,7 +64,6 @@ def generate_test_description(servo):
             'use_mock': 'true',
             'wrist_camera': 'false',
             'rviz': 'false',
-            'servo': servo,
         }.items(),
     )
     return launch.LaunchDescription([bringup, launch_testing.actions.ReadyToTest()]), {}
@@ -86,17 +72,16 @@ def generate_test_description(servo):
 class TestMoveitBringup(unittest.TestCase):
 
     @classmethod
-    def setUpClass(cls, servo):
+    def setUpClass(cls):
         cls._node = make_node('test_bringup_moveit')
-        cls._want = MODES[servo]
 
     @classmethod
     def tearDownClass(cls):
         cls._node.destroy_node()
 
     def test_control_stack_starts_in_the_matching_mode(self):
-        states = controller_states(self._node, self._want, timeout=90.0)
-        for name, state in self._want.items():
+        states = controller_states(self._node, WANT, timeout=90.0)
+        for name, state in WANT.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
 
     def test_move_group_serves_move_action(self):
