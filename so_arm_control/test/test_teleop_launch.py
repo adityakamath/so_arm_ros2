@@ -106,7 +106,7 @@ class TestTeleopTopicsAcceptInput(unittest.TestCase):
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
 
-    def test_exit_codes(self, proc_info):
+    def test_exit_codes(self, proc_info, proc_output):
         # -2 (SIGINT): the test framework's own shutdown signal - so_arm_control's Python
         # nodes catch it and exit 0, but joy_teleop (not this package's code) exits with the
         # raw signal code, which is still a clean shutdown, not a crash.
@@ -115,4 +115,4 @@ class TestProcessExit(unittest.TestCase):
         # rclpy.shutdown() after rclpy's own signal handler already did, raising RCLError
         # mid-shutdown. The same upstream package is clean on kilted, so this is a
         # jazzy-specific quirk in code we don't own, not a regression in ours.
-        assert_clean_exits(self, proc_info, {'joy_teleop': [1]})
+        assert_clean_exits(self, proc_info, proc_output, {'joy_teleop': [1]})

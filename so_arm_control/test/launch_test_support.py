@@ -79,27 +79,46 @@ _PYTHON_NODES = (
 )
 
 
-def lyrical_shutdown_segfault(info):
-    """Say whether `info` is a Python node that segfaulted at shutdown on Lyrical."""
-    return (
+def process_output(proc_output, info):
+    """Return the text a process printed, from launch_testing's `proc_output`."""
+    events = proc_output[info.process_name]
+    return b''.join(event.text for event in events).decode(errors='replace')
+
+
+def known_shutdown_crash(info, output):
+    """
+    Return why `info` is a known crash at shutdown, or None if it is not one.
+
+    All of these are intermittent and happen while SIGINT shuts the process down; none is a
+    fault in a test's own behaviour, and the caller reports them as a skip, never as a pass.
+    """
+    name = info.process_name.rsplit('-', 1)[0]
+    if name == 'move_group' and info.returncode == -11 and 'Deleting MoveItCpp' in output:
+        return 'MoveItCpp destructor'
+    if name == 'ros2_control_node' and info.returncode == -6 and 'pal_statistics' in output:
+        return 'ros2_control pal_statistics thread aborts while the context shuts down'
+    if (
         os.environ.get('ROS_DISTRO') == 'lyrical'
         and info.returncode == -11
-        and info.process_name.rsplit('-', 1)[0] in _PYTHON_NODES
-    )
+        and name in _PYTHON_NODES
+    ):
+        return 'rclpy shutdown segfault of a Python node on Lyrical'
+    return None
 
 
-def assert_clean_exits(test, proc_info, extra_allowed=None):
+def assert_clean_exits(test, proc_info, proc_output, extra_allowed=None):
     """
     Check that every process exited 0 or -2 (SIGINT), plus `extra_allowed`.
 
-    `extra_allowed` maps a process-name fragment to more allowed codes. A Lyrical shutdown
-    segfault of a Python node (see lyrical_shutdown_segfault) is reported as a skip, so it is
-    never counted as a pass.
+    `extra_allowed` maps a process-name fragment to more allowed codes. A crash that
+    known_shutdown_crash recognises is reported as a skip at the end, so it is never counted as
+    a pass; every other exit code fails the test.
     """
     crashed = []
     for info in proc_info:
-        if lyrical_shutdown_segfault(info):
-            crashed.append(info.process_name)
+        reason = known_shutdown_crash(info, process_output(proc_output, info))
+        if reason:
+            crashed.append(f'{info.process_name} ({reason})')
             continue
         allowable = [0, -2]
         for fragment, codes in (extra_allowed or {}).items():
@@ -111,4 +130,4 @@ def assert_clean_exits(test, proc_info, extra_allowed=None):
             f'Proc {info.process_name} exited with code {info.returncode}',
         )
     if crashed:
-        test.skipTest('Known Lyrical shutdown segfault of a Python node: ' + ', '.join(crashed))
+        test.skipTest('Known crash while shutting down after SIGINT: ' + ', '.join(crashed))

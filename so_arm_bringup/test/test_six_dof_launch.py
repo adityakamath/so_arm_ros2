@@ -18,7 +18,7 @@ import launch.actions
 import launch.launch_description_sources
 import launch_ros.actions
 import launch_ros.substitutions
-from launch_test_support import controller_states, lyrical_shutdown_segfault, make_node
+from launch_test_support import controller_states, known_shutdown_crash, make_node, process_output
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -417,6 +417,21 @@ class TestSixDofStack(unittest.TestCase):
                 rclpy.spin_once(self.node, timeout_sec=0.05)
             self.assertTrue(measured)
             initial = dict(measured)
+            # The gripper first, before any twist: until a twist asks for motion the node
+            # publishes its latched arm pose with the gripper. Once a twist's integrated target
+            # is out of reach, IK stops converging and the node publishes nothing at all, the
+            # gripper included, so the gripper must not depend on the twist phase below.
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                grip_pub.publish(Float64(data=0.2))
+                rclpy.spin_once(self.node, timeout_sec=0.02)
+                if abs(measured['gripper_joint'] - initial['gripper_joint']) > 0.02:
+                    break
+            self.assertGreater(
+                abs(measured['gripper_joint'] - initial['gripper_joint']),
+                0.02,
+                f"gripper {initial['gripper_joint']} -> {measured['gripper_joint']}",
+            )
             started = time.monotonic()
             deadline = started + 10
             while time.monotonic() < deadline:
@@ -431,18 +446,12 @@ class TestSixDofStack(unittest.TestCase):
                 moved = max(
                     abs(measured.get(name, initial[name]) - initial[name]) for name in self.arm
                 )
-                if (
-                    time.monotonic() - started > 2
-                    and solutions
-                    and moved > 0.01
-                    and abs(measured['gripper_joint'] - initial['gripper_joint']) > 0.02
-                ):
+                if time.monotonic() - started > 2 and solutions and moved > 0.01:
                     break
             self.assertTrue(solutions, 'IK produced no output after Cartesian input')
             self.assertEqual(set(solutions[-1].name), set(self.arm + ['gripper_joint']))
             self.assertTrue(all(math.isfinite(value) for value in solutions[-1].position))
             self.assertGreater(moved, 0.01, f'Cartesian teleop did not move the arm: {measured}')
-            self.assertGreater(abs(measured['gripper_joint'] - initial['gripper_joint']), 0.02)
         finally:
             self.node.destroy_subscription(state_sub)
             self.node.destroy_subscription(ik_sub)
@@ -479,18 +488,9 @@ class TestProcessExit(unittest.TestCase):
     def test_exit_codes(self, proc_info, proc_output):
         known_teardown_crashes = []
         for info in proc_info:
-            output = b''.join(event.text for event in proc_output[info.process_name]).decode(
-                errors='replace'
-            )
-            if (
-                info.process_name.startswith('move_group-')
-                and info.returncode == -11
-                and 'Deleting MoveItCpp' in output
-            ):
-                known_teardown_crashes.append(info.process_name)
-                continue
-            if lyrical_shutdown_segfault(info):
-                known_teardown_crashes.append(info.process_name)
+            reason = known_shutdown_crash(info, process_output(proc_output, info))
+            if reason:
+                known_teardown_crashes.append(f'{info.process_name} ({reason})')
                 continue
             # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
             # after rclpy's own handler did; see test_teleop_launch.py in so_arm_control.
@@ -500,7 +500,6 @@ class TestProcessExit(unittest.TestCase):
             )
         if known_teardown_crashes:
             self.skipTest(
-                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor; Lyrical '
-                'Python nodes: rclpy shutdown segfault): '
+                'Known crash while shutting down after SIGINT: '
                 + ', '.join(known_teardown_crashes)
             )
