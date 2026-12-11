@@ -127,8 +127,7 @@ class TestLeaderOverrideYamls:
     """
     Validate leader launch-argument overrides rather than ROS parameter files.
 
-    These are launch-argument overrides (see leader_follower.launch.py's
-    _load_launch_arg_overrides), not ROS params files - no '/**/' prefix to strip.
+    These are launch-argument overrides, not ROS params files - no '/**/' prefix to strip.
     """
 
     def test_leader_teleop_yaml_only_has_frame_prefix(self):
@@ -186,7 +185,6 @@ class TestMoveitLaunchArgs:
         'namespace',
         'wrist_camera',
         'wrist_camera_urdf',
-        'servo',
         'rviz',
         'kinematics_solver',
     ]
@@ -276,7 +274,6 @@ def test_camera_only_starts_for_real_arm(
         ('so_arm_control', 'control'),
         ('so_arm_bringup', 'teleop'),
         ('so_arm_bringup', 'moveit'),
-        ('so_arm_bringup', 'leader_follower'),
     ],
 )
 @pytest.mark.parametrize('hardware', ['real', 'mujoco'])

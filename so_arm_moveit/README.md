@@ -29,7 +29,6 @@ For SO100, use `model:=so100`. For SO101 without the wrist camera mount, add `wr
 
 ```bash
 ros2 launch so_arm_bringup moveit.launch.py 6dof:=true use_mock:=true wrist_camera:=false
-# Add servo:=true for Servo; yaw accepts joint jogs like the other arm joints.
 ```
 
 The `manipulator` chain includes wrist yaw before wrist roll. The controller mappings,
@@ -59,9 +58,11 @@ The configured MoveIt velocity and acceleration limits are model-derived. The de
 ## MoveIt Servo
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py model:=so101 use_mock:=true \
-  wrist_camera:=false servo:=true
+ros2 launch so_arm_moveit move_group.launch.py model:=so101 use_mock:=true \
+  launch_control:=true servo:=true rviz:=false
 ```
+
+Servo is an option of `move_group.launch.py` only; `so_arm_bringup`'s `moveit.launch.py` always plans. `launch_control:=true` starts the control stack in the `servo` mode. To use a control stack you started yourself, start it with `controller_mode:=servo`.
 
 Publish `control_msgs/msg/JointJog` messages to `/servo_node/delta_joint_cmds`. Servo uses `forward_position_controller`; planned trajectory execution is inactive in this mode. Servo checks the planning scene for collisions. For a namespaced arm, prefix the topic with its namespace.
 
