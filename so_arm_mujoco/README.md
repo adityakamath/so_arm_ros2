@@ -25,7 +25,7 @@ MuJoCo models of the SO-ARM100 family (SO100, SO101), generated from `so_arm_des
 ## Requirements
 
 - Python packages, installed into the interpreter that ROS and colcon use: `./scripts/bootstrap_external_deps.sh` (`mujoco`, `glfw`; add `--gym` for the Gymnasium extra).
-- For the ROS simulation only: [`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control) and `mujoco_ros2_control_plugins` (`sudo apt install ros-kilted-mujoco-ros2-control ros-kilted-mujoco-ros2-control-plugins`), plus [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins) for the simulated `/emergency_stop` (not vendored — see the [repository README](../README.md#simulation-optional)). This package's own `config/` files are consumed by `so_arm_control`'s launch file, not by anything here — the standalone tools above never touch ROS or these plugins.
+- For the ROS simulation only: [`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control) and `mujoco_ros2_control_plugins` (`sudo apt install ros-lyrical-mujoco-ros2-control ros-lyrical-mujoco-ros2-control-plugins`), plus [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins) for the simulated `/emergency_stop` (not vendored — see the [repository README](../README.md#simulation-optional)). This package's own `config/` files are consumed by `so_arm_control`'s launch file, not by anything here — the standalone tools above never touch ROS or these plugins.
 
 ## Running
 

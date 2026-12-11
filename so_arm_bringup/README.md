@@ -20,7 +20,7 @@ Top-level orchestration for the SO-ARM100 family. One launch file starts control
 
 ## Requirements
 
-The other SO-ARM packages (`colcon build --packages-up-to so_arm_bringup` brings in `so_arm_control`, `so_arm_description` and `sts_hardware_interface`), plus `rosbag2` with the mcap storage plugin (`ros-kilted-rosbag2-storage-mcap`) for record/replay, and `cv_bridge` + `python3-opencv` for the wrist camera. See `so_arm_control`'s [Requirements](../so_arm_control/README.md#requirements) for the IK/collision-checking dependencies.
+The other SO-ARM packages (`colcon build --packages-up-to so_arm_bringup` brings in `so_arm_control`, `so_arm_description` and `sts_hardware_interface`), plus `rosbag2` with the mcap storage plugin (`ros-lyrical-rosbag2-storage-mcap`) for record/replay, and `cv_bridge` + `python3-opencv` for the wrist camera. See `so_arm_control`'s [Requirements](../so_arm_control/README.md#requirements) for the IK/collision-checking dependencies.
 
 ## Running
 
