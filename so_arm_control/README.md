@@ -40,7 +40,7 @@ a stage fails. Spawners use explicit namespaces so parent launch groups work too
 
 - ROS 2 Jazzy with `ros2_control`, `ros2_controllers` (`joint_state_broadcaster`, `joint_trajectory_controller`), `joy` and `joy_teleop`.
 - [`sts_hardware_interface`](https://github.com/adityakamath/sts_hardware_interface), built separately anywhere in this workspace's `src/`.
-- [Pinocchio](https://github.com/stack-of-tasks/pinocchio) (`sudo apt install ros-lyrical-pinocchio`) for the IK solver and the droop compensator. The package is built with `ament_cmake` (it compiles the compensator), so it needs a C++ compiler and Pinocchio's headers.
+- [Pinocchio](https://github.com/stack-of-tasks/pinocchio) (`sudo apt install ros-jazzy-pinocchio`) for the IK solver and the droop compensator. The package is built with `ament_cmake` (it compiles the compensator), so it needs a C++ compiler and Pinocchio's headers.
 - `python-fcl` and `numpy-stl` (pip) for self-collision checking — install with `./scripts/bootstrap_external_deps.sh`. If missing, `joint_trajectory_bridge` logs an error and disables the check instead of crashing.
 - `so_arm_description` for the robot model.
 - For `ros2_control_hardware_type:=mujoco`: `so_arm_mujoco`, [`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control) and `mujoco_ros2_control_plugins` (`sudo apt install ros-jazzy-mujoco-ros2-control ros-jazzy-mujoco-ros2-control-plugins`), and [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins) for the simulated `/emergency_stop` (not vendored — see the [repository README](../README.md#simulation-optional)).
