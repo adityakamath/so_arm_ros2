@@ -201,7 +201,11 @@ class TestSixDofStack(unittest.TestCase):
             'teleop': 'so_arm_controller',
             'moveit': 'arm_trajectory_controller',
         }[self.mode]
-        want = {'sag_compensator': 'active', active: 'active', 'joint_state_broadcaster': 'active'}
+        want = {
+            'droop_compensator': 'active',
+            active: 'active',
+            'joint_state_broadcaster': 'active',
+        }
         # Wait for the complete spawner sequence, including inactive controllers.
         # Ending the test earlier can shut ROS down while the final spawner runs.
         want.update(

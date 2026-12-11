@@ -12,9 +12,9 @@
       type: joint_trajectory_controller/JointTrajectoryController
 
     # Sits between the motion controllers below and the hardware (chained mode) and adds the arm's
-    # gravity sag to the arm joints' position commands. Always active; see sag_compensator.yaml.
-    sag_compensator:
-      type: so_arm_control/SagCompensator
+    # gravity droop to the arm joints' position commands. Always active; see droop_compensator.yaml.
+    droop_compensator:
+      type: so_arm_control/DroopCompensator
 
     # Motor health + effort for record_replay_node; the interface list comes from control.launch.py (--param-file)
     state_interfaces_broadcaster:
@@ -57,13 +57,13 @@
     state_interfaces:
       - position
       - velocity
-    # Chained: the arm joints are commanded through sag_compensator, the gripper goes straight to the hardware.
+    # Chained: the arm joints are commanded through droop_compensator, the gripper goes straight to the hardware.
     command_joints:
-      - sag_compensator/shoulder_pan_joint
-      - sag_compensator/shoulder_lift_joint
-      - sag_compensator/elbow_flex_joint
-      - sag_compensator/wrist_flex_joint
-      - sag_compensator/wrist_roll_joint
+      - droop_compensator/shoulder_pan_joint
+      - droop_compensator/shoulder_lift_joint
+      - droop_compensator/elbow_flex_joint
+      - droop_compensator/wrist_flex_joint
+      - droop_compensator/wrist_roll_joint
       - gripper_joint
     interpolate_from_desired_state: false  # start each trajectory from actual measured position
     allow_partial_joints_goal: true
@@ -86,12 +86,12 @@
     state_interfaces:
       - position
       - velocity
-    command_joints:  # chained through sag_compensator
-      - sag_compensator/shoulder_pan_joint
-      - sag_compensator/shoulder_lift_joint
-      - sag_compensator/elbow_flex_joint
-      - sag_compensator/wrist_flex_joint
-      - sag_compensator/wrist_roll_joint
+    command_joints:  # chained through droop_compensator
+      - droop_compensator/shoulder_pan_joint
+      - droop_compensator/shoulder_lift_joint
+      - droop_compensator/elbow_flex_joint
+      - droop_compensator/wrist_flex_joint
+      - droop_compensator/wrist_roll_joint
     interpolate_from_desired_state: false
     allow_partial_joints_goal: true
     allow_nonzero_velocity_at_trajectory_end: true
@@ -109,19 +109,19 @@
 # velocity shaping or self-collision check - that is what the bridge adds on the teleop path.
 /**/forward_position_controller:
   ros__parameters:
-    joints:  # chained through sag_compensator
-      - sag_compensator/shoulder_pan_joint
-      - sag_compensator/shoulder_lift_joint
-      - sag_compensator/elbow_flex_joint
-      - sag_compensator/wrist_flex_joint
-      - sag_compensator/wrist_roll_joint
+    joints:  # chained through droop_compensator
+      - droop_compensator/shoulder_pan_joint
+      - droop_compensator/shoulder_lift_joint
+      - droop_compensator/elbow_flex_joint
+      - droop_compensator/wrist_flex_joint
+      - droop_compensator/wrist_roll_joint
     interface_name: position
 
-# Adds the gravity sag to the arm joints' position commands (gripper not included: gripper_controller
+# Adds the gravity droop to the arm joints' position commands (gripper not included: gripper_controller
 # commands it directly). The hardware-specific part (enabled, k_eff, friction_offset, bias) comes from
-# sag_compensator.yaml, merged in by control.launch.py. Turn it off at run time with
-#   ros2 param set /sag_compensator enabled false
-/**/sag_compensator:
+# droop_compensator.yaml, merged in by control.launch.py. Turn it off at run time with
+#   ros2 param set /droop_compensator enabled false
+/**/droop_compensator:
   ros__parameters:
     joints:
       - shoulder_pan_joint

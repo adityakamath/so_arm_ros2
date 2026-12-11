@@ -65,16 +65,16 @@ def test_joint_lists_match_the_selected_urdf(model, enabled):
     }
     for controller in ('so_arm_controller', 'joint_state_broadcaster'):
         assert set(params[controller]['joints']) == movable
-    assert set(params['sag_compensator']['joints']) == arm
+    assert set(params['droop_compensator']['joints']) == arm
     assert set(params['arm_trajectory_controller']['joints']) == arm
     assert set(params['forward_position_controller']['joints']) == {
-        f'sag_compensator/{name}' for name in arm
+        f'droop_compensator/{name}' for name in arm
     }
     assert set(params['so_arm_controller']['command_joints']) == {
-        *(f'sag_compensator/{name}' for name in arm),
+        *(f'droop_compensator/{name}' for name in arm),
         'gripper_joint',
     }
-    assert params['sag_compensator']['compensated_joints'] == [
+    assert params['droop_compensator']['compensated_joints'] == [
         'shoulder_lift_joint',
         'elbow_flex_joint',
         'wrist_flex_joint',
@@ -82,7 +82,7 @@ def test_joint_lists_match_the_selected_urdf(model, enabled):
     bridge = next(node for node in nodes if node.get('executable') == 'joint_trajectory_bridge')
     assert set(bridge['parameters'][0]['joint_names']) == movable
     original = yaml.safe_load((ROOT / 'so_arm_control/config/control.yaml').read_text())
-    assert 'wrist_yaw_joint' not in original['/**/sag_compensator']['ros__parameters']['joints']
+    assert 'wrist_yaw_joint' not in original['/**/droop_compensator']['ros__parameters']['joints']
     if enabled:
         assert params['arm_trajectory_controller']['constraints']['wrist_yaw_joint']['goal'] > 0
 
@@ -186,7 +186,7 @@ def test_mujoco_launch_matches_urdf_joints_limits_and_camera(enabled, parent, na
         assert ids['wrist_yaw_joint'] == 5
     assert len(set(ids.values())) == len(ids)
     config = yaml.safe_load(Path(simulator['parameters'][1]).read_text())
-    assert config['/**/sag_compensator']['ros__parameters']['interfaces'] == ['position']
+    assert config['/**/droop_compensator']['ros__parameters']['interfaces'] == ['position']
     for controller in ('so_arm_controller', 'arm_trajectory_controller'):
         assert config[f'/**/{controller}']['ros__parameters']['command_interfaces'] == ['position']
     full_namespace = '/'.join(part.strip('/') for part in (parent, namespace) if part)
@@ -253,7 +253,7 @@ def test_failed_spawner_stops_startup_instead_of_activating_more_controllers():
 
 
 @pytest.mark.parametrize('override, mock', [('', True), ('false', False)])
-def test_sag_profile_respects_mock_setting_from_yaml_and_launch_override(override, mock):
+def test_droop_profile_respects_mock_setting_from_yaml_and_launch_override(override, mock):
     real_load = yaml.safe_load
 
     def load(stream):
@@ -276,4 +276,4 @@ def test_sag_profile_respects_mock_setting_from_yaml_and_launch_override(overrid
         == str(mock).lower()
     )
     resolved = yaml.safe_load(Path(manager['parameters'][1]).read_text())
-    assert resolved['/**/sag_compensator']['ros__parameters']['enabled'] is (not mock)
+    assert resolved['/**/droop_compensator']['ros__parameters']['enabled'] is (not mock)

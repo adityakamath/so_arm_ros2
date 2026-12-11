@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-The numeric half of the sag calibration (sag_calibration_node).
+The numeric half of the droop calibration (droop_calibration_node).
 
 No ROS dependency, so it is unit-tested on its own: the pose sweep schedule, the per-joint
 least-squares fit and its sanity checks, the compensator-on/off comparison, and the editor that
-writes a fit into so_arm_control's sag_compensator.yaml without touching its comments or other
+writes a fit into so_arm_control's droop_compensator.yaml without touching its comments or other
 blocks.
 
-The model is the one sag_compensator applies to every position command:
+The model is the one droop_compensator applies to every position command:
 
     offset = tau(q) / k_eff + dir * friction_offset - bias
 
@@ -26,15 +26,15 @@ import re
 
 import numpy as np
 
-# The joints sag_compensator compensates, in the order of sag_compensator.yaml's lists.
+# The joints droop_compensator compensates, in the order of droop_compensator.yaml's lists.
 FIT_JOINTS = ('shoulder_lift_joint', 'elbow_flex_joint', 'wrist_flex_joint')
 
 # Sanity bounds on a fit. Outside them the fit describes a measurement problem (no power, a loose
 # joint, too little data), not the arm, and is never written to the config.
 K_EFF_RANGE = (1.0, 1000.0)  # N*m/rad. The shipped SO-101 values are 8-26.
-OFFSET_LIMIT = 0.08          # rad, for friction_offset and bias: below sag_compensator's 0.1 cap
+OFFSET_LIMIT = 0.08          # rad, for friction_offset and bias: below droop_compensator's 0.1 cap
 MAX_CONDITION = 1000.0       # of the design matrix: above it the three terms cannot be separated
-MIN_SAG = 1e-3               # rad rms: less error than this means there is no sag to fit
+MIN_DROOP = 1e-3               # rad rms: less error than this means there is no droop to fit
 MIN_POSES = 6  # distinct pose + approach direction combinations (the README's minimum)
 
 
@@ -128,9 +128,9 @@ def check_fit(fit):
         problems.append(
             f'the data cannot separate gravity, friction and bias (condition {fit.condition:.0f})'
         )
-    if fit.rms_before < MIN_SAG:
+    if fit.rms_before < MIN_DROOP:
         problems.append(
-            f'the measured error is only {fit.rms_before:.5f} rad rms: there is no sag to fit '
+            f'the measured error is only {fit.rms_before:.5f} rad rms: there is no droop to fit '
             '(mock hardware, or the compensator was not off)'
         )
     if fit.poses < MIN_POSES:
@@ -178,9 +178,9 @@ def compare_runs(error_off, fractions_off, error_on, fractions_on, min_improveme
     return result
 
 
-# ---- sag_compensator.yaml editing -------------------------------------------------------------
+# ---- droop_compensator.yaml editing -------------------------------------------------------------
 
-NOTE_MARK = '# [sag_calibration]'
+NOTE_MARK = '# [droop_calibration]'
 
 
 def _format_list(values, digits):
@@ -208,7 +208,7 @@ def _block_end(lines, start, indent):
     return len(lines)
 
 
-def update_sag_config(
+def update_droop_config(
     text,
     model,
     profile,
@@ -221,11 +221,11 @@ def update_sag_config(
     enabled=True,
 ):
     """
-    `text` of sag_compensator.yaml with the `<model>: <profile>:` block updated.
+    `text` of droop_compensator.yaml with the `<model>: <profile>:` block updated.
 
     Only the lines of that block's `enabled`, `k_eff`, `friction_offset`, `bias`, `command_min`
     and `command_max` change; everything else, comments included, is preserved byte for byte.
-    A `[sag_calibration]` note above the block's `k_eff` records how the values came about and is
+    A `[droop_calibration]` note above the block's `k_eff` records how the values came about and is
     replaced by the next run (other comments are never touched). The lists are written as given,
     so round them first (rounded()). Raises ValueError if the block or its `k_eff` is missing.
     """
@@ -274,16 +274,16 @@ def update_sag_config(
 
 def locate_source_config(installed_path):
     """
-    Find the workspace-source copy of an installed sag_compensator.yaml, or None.
+    Find the workspace-source copy of an installed droop_compensator.yaml, or None.
 
     colcon installs the config by copying it, so editing the installed file alone would be lost on
     the next build. Walks up from `<ws>/install/...` to `<ws>/src` and looks for the one
-    so_arm_control/config/sag_compensator.yaml there.
+    so_arm_control/config/droop_compensator.yaml there.
     """
     for parent in Path(installed_path).resolve().parents:
         if parent.name == 'install' or parent.name.startswith('install_'):
             src = parent.parent / 'src'
             if src.is_dir():
-                matches = sorted(src.glob('**/so_arm_control/config/sag_compensator.yaml'))
+                matches = sorted(src.glob('**/so_arm_control/config/droop_compensator.yaml'))
                 return str(matches[0]) if len(matches) == 1 else None
     return None

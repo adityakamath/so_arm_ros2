@@ -153,11 +153,11 @@ No reward, task or termination logic is defined here on purpose — this provide
 
 Timestep, integrator and the STS3215 servo's actuator gain, damping and friction (identified via [Rhoban's BAM project](https://github.com/Rhoban/bam)) are set in `mjcf/so_arm.mjcf.xacro` and `sts3215.mjcf.xacro`.
 
-**Per-arm stiffness (SO101, ROS simulation).** The shoulder, elbow and wrist servos' stiffness follows the `k_eff` values in `so_arm_control`'s [`config/sag_compensator.yaml`](../so_arm_control/README.md#sag-compensator) `so101.real` block, so the simulated arm sags like yours. `control.launch.py` passes them to the model's xacro as `k_eff_shoulder_lift`, `k_eff_elbow_flex` and `k_eff_wrist_flex` and compiles the model at launch; there is nothing to enter here and nothing to regenerate when you refit. The standalone tools and the committed `mjcf/so101.xml` use the defaults (25.74, 7.73, 9.64).
+**Per-arm stiffness (SO101, ROS simulation).** The shoulder, elbow and wrist servos' stiffness follows the `k_eff` values in `so_arm_control`'s [`config/droop_compensator.yaml`](../so_arm_control/README.md#droop-compensator) `so101.real` block, so the simulated arm droops like yours. `control.launch.py` passes them to the model's xacro as `k_eff_shoulder_lift`, `k_eff_elbow_flex` and `k_eff_wrist_flex` and compiles the model at launch; there is nothing to enter here and nothing to regenerate when you refit. The standalone tools and the committed `mjcf/so101.xml` use the defaults (25.74, 7.73, 9.64).
 
 ## Limitations
 
-Contact, friction, servo dynamics and inertias are uncalibrated approximations beyond the identified servo gains, with no torque-speed curves, backlash or sensor noise. A simulated servo is never softer than 30% of the identified STS3215 stiffness, because a softer one is slower than the real servo, so a very soft elbow or wrist sags less in simulation than on the real arm.
+Contact, friction, servo dynamics and inertias are uncalibrated approximations beyond the identified servo gains, with no torque-speed curves, backlash or sensor noise. A simulated servo is never softer than 30% of the identified STS3215 stiffness, because a softer one is slower than the real servo, so a very soft elbow or wrist droops less in simulation than on the real arm.
 
 ## Tests
 

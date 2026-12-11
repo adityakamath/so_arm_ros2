@@ -1,4 +1,4 @@
-# Parameters of sag_compensator that belong to one particular arm. This is the only file to edit to
+# Parameters of droop_compensator that belong to one particular arm. This is the only file to edit to
 # fit the compensator to your own SO-101 or SO-100 (procedure: so_arm_control's README,
 # "Fitting your arm"). control.launch.py merges the block for the running model and hardware type into
 # the controller's parameters; everything else is in control.yaml.
@@ -16,15 +16,15 @@
 # mujoco: the simulated servos' own stiffness, no friction or bias. For the SO-101, control.launch.py derives
 #         the simulated stiffness from the `real` k_eff above (so_arm_mujoco's xacro applies a floor and scaling)
 #         and sets this block's k_eff to the result, so there is nothing to fit or enter for the simulation.
-# mock:   the mock hardware does not sag, so the controller only passes commands through
+# mock:   the mock hardware does not droop, so the controller only passes commands through
 so101:
   real:
     enabled: true
-    # Fitted by sag_calibration.launch.py (below). Keep launching with the wrist camera in the URDF
+    # Fitted by droop_calibration.launch.py (below). Keep launching with the wrist camera in the URDF
     # (wrist_camera_urdf:=true, the default): wrist_camera_urdf:=false changes the gravity torque tau(q)
     # and these values would be off.
-    # [sag_calibration] fitted 2026-12-11 by sag_calibration: 3 rounds rest<->ready in 8 poses each;
-    # [sag_calibration] rms error before -> after (rad, in-sample): shoulder_lift 0.0122 -> 0.0020, elbow_flex 0.0321 -> 0.0030, wrist_flex 0.0171 -> 0.0027
+    # [droop_calibration] fitted 2026-12-11 by droop_calibration: 3 rounds rest<->ready in 8 poses each;
+    # [droop_calibration] rms error before -> after (rad, in-sample): shoulder_lift 0.0122 -> 0.0020, elbow_flex 0.0321 -> 0.0030, wrist_flex 0.0171 -> 0.0027
     k_eff: [37.36, 12.47, 11.15]
     friction_offset: [0.01191, 0.02435, 0.01652]
     bias: [-0.00070, 0.01075, 0.00431]

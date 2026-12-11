@@ -1,4 +1,4 @@
-// Chainable ros2_control controller that adds the arm's gravity sag to position commands.
+// Chainable ros2_control controller that adds the arm's gravity droop to position commands.
 //
 // It sits between the motion controllers (arm_trajectory_controller, so_arm_controller,
 // forward_position_controller) and the hardware: they write to this controller's reference
@@ -9,8 +9,8 @@
 //
 // tau(q) is the gravity torque of the URDF (pinocchio) at the commanded pose, dir the sign of the
 // last commanded motion. All other interfaces (velocity, uncompensated joints) pass through.
-#ifndef SO_ARM_CONTROL__SAG_COMPENSATOR_HPP_
-#define SO_ARM_CONTROL__SAG_COMPENSATOR_HPP_
+#ifndef SO_ARM_CONTROL__DROOP_COMPENSATOR_HPP_
+#define SO_ARM_CONTROL__DROOP_COMPENSATOR_HPP_
 
 #include <atomic>
 #include <memory>
@@ -65,7 +65,7 @@ void push_value(const std::shared_ptr<Handle> & handle, double value)
   }
 }
 
-class SagCompensator : public controller_interface::ChainableControllerInterface
+class DroopCompensator : public controller_interface::ChainableControllerInterface
 {
 public:
   controller_interface::CallbackReturn on_init() override;
@@ -136,4 +136,4 @@ private:
 
 }  // namespace so_arm_control
 
-#endif  // SO_ARM_CONTROL__SAG_COMPENSATOR_HPP_
+#endif  // SO_ARM_CONTROL__DROOP_COMPENSATOR_HPP_

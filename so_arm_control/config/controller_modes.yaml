@@ -11,12 +11,12 @@
 # ros-controls/foreman scenario's profiles, should that replace this later.)
 default_mode: teleop
 
-# Active in every mode; not motion controllers. sag_compensator is chained in front of
+# Active in every mode; not motion controllers. droop_compensator is chained in front of
 # the arm joints' hardware interfaces: the motion controllers below write to it.
 always:
   - joint_state_broadcaster
   - state_interfaces_broadcaster
-  - sag_compensator
+  - droop_compensator
 
 modes:
   teleop:

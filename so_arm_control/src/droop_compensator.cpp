@@ -1,4 +1,4 @@
-#include "so_arm_control/sag_compensator.hpp"
+#include "so_arm_control/droop_compensator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +23,7 @@ namespace
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 }
 
-rcl_interfaces::msg::SetParametersResult SagCompensator::on_parameters_set(
+rcl_interfaces::msg::SetParametersResult DroopCompensator::on_parameters_set(
   const std::vector<rclcpp::Parameter> & parameters)
 {
   rcl_interfaces::msg::SetParametersResult result;
@@ -34,7 +34,7 @@ rcl_interfaces::msg::SetParametersResult SagCompensator::on_parameters_set(
     const std::string & name = p.get_name();
     if (name == "enabled" && p.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
       enabled_ = p.as_bool();
-      RCLCPP_INFO(get_node()->get_logger(), "sag compensator %s", enabled_ ? "enabled" : "disabled");
+      RCLCPP_INFO(get_node()->get_logger(), "droop compensator %s", enabled_ ? "enabled" : "disabled");
     } else if (
       (name == "k_eff" || name == "friction_offset" || name == "bias" || name == "command_min" ||
       name == "command_max") && p.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY)
@@ -72,11 +72,11 @@ rcl_interfaces::msg::SetParametersResult SagCompensator::on_parameters_set(
     if (const auto it = tuned.find("command_max"); it != tuned.end()) {c.command_max = it->second[k];}
   }
   RCLCPP_INFO(
-    get_node()->get_logger(), "sag compensator retuned at runtime (%zu parameter array(s))", tuned.size());
+    get_node()->get_logger(), "droop compensator retuned at runtime (%zu parameter array(s))", tuned.size());
   return result;
 }
 
-CallbackReturn SagCompensator::on_init()
+CallbackReturn DroopCompensator::on_init()
 {
   try {
     auto node = get_node();
@@ -109,7 +109,7 @@ CallbackReturn SagCompensator::on_init()
   return CallbackReturn::SUCCESS;
 }
 
-InterfaceConfiguration SagCompensator::command_interface_configuration() const
+InterfaceConfiguration DroopCompensator::command_interface_configuration() const
 {
   InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
@@ -121,12 +121,12 @@ InterfaceConfiguration SagCompensator::command_interface_configuration() const
   return config;
 }
 
-InterfaceConfiguration SagCompensator::state_interface_configuration() const
+InterfaceConfiguration DroopCompensator::state_interface_configuration() const
 {
   return {controller_interface::interface_configuration_type::NONE, {}};
 }
 
-CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
+CallbackReturn DroopCompensator::on_configure(const rclcpp_lifecycle::State &)
 {
   auto node = get_node();
   joints_ = node->get_parameter("joints").as_string_array();
@@ -218,7 +218,7 @@ CallbackReturn SagCompensator::on_configure(const rclcpp_lifecycle::State &)
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn SagCompensator::on_activate(const rclcpp_lifecycle::State &)
+CallbackReturn DroopCompensator::on_activate(const rclcpp_lifecycle::State &)
 {
   std::fill(reference_values_.begin(), reference_values_.end(), kNaN);
   for (const auto & handle : reference_handles_) {push_value(handle, kNaN);}
@@ -230,13 +230,13 @@ CallbackReturn SagCompensator::on_activate(const rclcpp_lifecycle::State &)
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn SagCompensator::on_deactivate(const rclcpp_lifecycle::State &)
+CallbackReturn DroopCompensator::on_deactivate(const rclcpp_lifecycle::State &)
 {
   return CallbackReturn::SUCCESS;
 }
 
 std::vector<hardware_interface::CommandInterface::SharedPtr>
-SagCompensator::on_export_reference_interfaces_list()
+DroopCompensator::on_export_reference_interfaces_list()
 {
   // On Jazzy/Kilted the exported interfaces point into reference_values_, so it must not be
   // resized afterwards. On Lyrical the handles own the values and update() copies them over.
@@ -254,15 +254,15 @@ SagCompensator::on_export_reference_interfaces_list()
   return reference_handles_;
 }
 
-bool SagCompensator::on_set_chained_mode(bool) {return true;}
+bool DroopCompensator::on_set_chained_mode(bool) {return true;}
 
-return_type SagCompensator::update_reference_from_subscribers(
+return_type DroopCompensator::update_reference_from_subscribers(
   const rclcpp::Time &, const rclcpp::Duration &)
 {
   return return_type::OK;  // references come from the controllers chained in front of this one
 }
 
-return_type SagCompensator::update_and_write_commands(
+return_type DroopCompensator::update_and_write_commands(
   const rclcpp::Time &, const rclcpp::Duration & period)
 {
   const double dt = period.seconds();
@@ -330,4 +330,4 @@ return_type SagCompensator::update_and_write_commands(
 
 }  // namespace so_arm_control
 
-PLUGINLIB_EXPORT_CLASS(so_arm_control::SagCompensator, controller_interface::ChainableControllerInterface)
+PLUGINLIB_EXPORT_CLASS(so_arm_control::DroopCompensator, controller_interface::ChainableControllerInterface)
