@@ -267,3 +267,56 @@ class TestStartupHold:
             node._ik.solve.assert_called_once()
         finally:
             node.destroy_node()
+
+
+class TestIkFailureKeepsTheGripperLive:
+
+    def _node(self, solution):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        node = _make_node()
+        arm = ['shoulder_pan_joint', 'wrist_roll_joint']
+        node._parent_frame = node._default_parent_frame = 'base_link'
+        node._target_frame = 'target'
+        node._default_orientation = [0.0, 0.0, 0.0]
+        node._tf_broadcaster = MagicMock()
+        node._seeded_from_fk = True
+        node._frame_warned = False
+        node._motion_requested = True
+        node._joint_names = arm
+        node._all_joint_names = [*arm, 'gripper_joint']
+        node._gripper_limit = (0.0, 1.0)
+        node._gripper_raw = 1.0
+        node._ik = MagicMock()
+        node._ik.solve.return_value = solution
+        node._joint_pub = MagicMock()
+        current = dict(zip(node._all_joint_names, (0.1, 0.2, 0.0)))
+        node._limiter = SimpleNamespace(
+            current_state=lambda: current,
+            solve_warm_start=lambda state: state,
+            kinematic_limit=lambda target, state: target,
+            prev_solution={'shoulder_pan_joint': 0.3, 'wrist_roll_joint': 0.4},
+        )
+        return node
+
+    def test_a_failed_solve_holds_the_arm_and_still_publishes_the_gripper(self):
+        node = self._node(solution=None)
+        try:
+            node._on_timer()
+            msg = node._joint_pub.publish.call_args.args[0]
+            command = dict(zip(msg.name, msg.position))
+            assert command['shoulder_pan_joint'] == 0.3
+            assert command['wrist_roll_joint'] == 0.4
+            assert command['gripper_joint'] == pytest.approx(1.0)
+        finally:
+            node.destroy_node()
+
+    def test_a_failed_solve_without_a_measured_state_publishes_nothing(self):
+        node = self._node(solution=None)
+        node._limiter.current_state = lambda: None
+        try:
+            node._on_timer()
+            node._joint_pub.publish.assert_not_called()
+        finally:
+            node.destroy_node()

@@ -396,10 +396,13 @@ class TeleopIkNode(Node):
             solution = self._ik.solve(tuple(self._position), warm_start, self._target_roll)
             if solution is None:
                 self.get_logger().warning(
-                    'No IK solution converged for current target',
+                    'No IK solution converged for current target - holding the arm',
                     throttle_duration_sec=2.0,
                 )
-                return
+                # Hold the last arm command, but keep the gripper live below.
+                if current is None:
+                    return
+                solution = dict(self._limiter.prev_solution or current)
 
         gripper_target = self._compute_gripper_target()
         if gripper_target is None:
