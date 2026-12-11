@@ -30,8 +30,8 @@ from launch_ros.utilities import make_namespace_absolute, prefix_namespace
 from so_arm_control.utilities import VALID_MODELS
 import yaml
 
-# Order of the stiffness coefficients in sag_compensator.yaml.
-SAG_JOINTS = ('shoulder_lift', 'elbow_flex', 'wrist_flex')
+# Order of the stiffness coefficients in droop_compensator.yaml.
+DROOP_JOINTS = ('shoulder_lift', 'elbow_flex', 'wrist_flex')
 
 
 def _continue_startup(event, context, *, next_spawner=None):
@@ -86,8 +86,8 @@ def launch_setup(context):
         urdf_args = yaml.safe_load(stream)
     with open(f'{pkg_ctrl}/config/control.yaml') as stream:
         controllers = yaml.safe_load(stream)
-    with open(f'{pkg_ctrl}/config/sag_compensator.yaml') as stream:
-        sag_profiles = yaml.safe_load(stream)[model]
+    with open(f'{pkg_ctrl}/config/droop_compensator.yaml') as stream:
+        droop_profiles = yaml.safe_load(stream)[model]
     with open(f'{pkg_ctrl}/config/controller_modes.yaml') as stream:
         modes = yaml.safe_load(stream)
     with open(f'{pkg_ctrl}/config/joint_trajectory_bridge.yaml') as stream:
@@ -102,7 +102,7 @@ def launch_setup(context):
         )
 
     # MuJoCo reads its model from disk. Forward the same wrist/camera choices and
-    # stiffness fit used by the URDF and sag controller.
+    # stiffness fit used by the URDF and droop controller.
     mujoco_model = ''
     mujoco_xml = ''
     plugin_params = []
@@ -119,7 +119,7 @@ def launch_setup(context):
             mujoco_args.update(
                 {
                     f'k_eff_{joint}': stiffness
-                    for joint, stiffness in zip(SAG_JOINTS, sag_profiles['real']['k_eff'])
+                    for joint, stiffness in zip(DROOP_JOINTS, droop_profiles['real']['k_eff'])
                 }
             )
         if six_dof:
@@ -202,7 +202,7 @@ def launch_setup(context):
             params = node.get('ros__parameters', {})
             for field in ('joints', 'command_joints'):
                 names = params.get(field, [])
-                for roll in ('wrist_roll_joint', 'sag_compensator/wrist_roll_joint'):
+                for roll in ('wrist_roll_joint', 'droop_compensator/wrist_roll_joint'):
                     yaw = roll.replace('wrist_roll_joint', 'wrist_yaw_joint')
                     if roll in names and yaw not in names:
                         names.insert(names.index(roll), yaw)
@@ -213,14 +213,14 @@ def launch_setup(context):
         names = bridge_params['joint_names']
         names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
 
-    sag_profile = 'mujoco' if hardware_type == 'mujoco' else 'mock' if mock_enabled else 'real'
-    sag_params = controllers['/**/sag_compensator']['ros__parameters']
-    sag_params.update(sag_profiles[sag_profile])
+    droop_profile = 'mujoco' if hardware_type == 'mujoco' else 'mock' if mock_enabled else 'real'
+    droop_params = controllers['/**/droop_compensator']['ros__parameters']
+    droop_params.update(droop_profiles[droop_profile])
 
     if hardware_type == 'mujoco':
         # MuJoCo position actuators accept one command mode at a time. Claiming
         # velocity too would switch the actuator away from position control.
-        sag_params['interfaces'] = ['position']
+        droop_params['interfaces'] = ['position']
         for name in ('so_arm_controller', 'arm_trajectory_controller'):
             controllers[f'/**/{name}']['ros__parameters']['command_interfaces'] = ['position']
 
@@ -228,8 +228,8 @@ def launch_setup(context):
             actuators = {
                 a.get('name'): a for a in ElementTree.fromstring(mujoco_xml).iter('position')
             }
-            sag_params['k_eff'] = [
-                float(actuators[f'{joint}_joint'].get('kp')) for joint in SAG_JOINTS
+            droop_params['k_eff'] = [
+                float(actuators[f'{joint}_joint'].get('kp')) for joint in DROOP_JOINTS
             ]
 
     # Every spawner reads the same resolved controller YAML, including on ROS
@@ -323,9 +323,9 @@ def launch_setup(context):
     active_names = modes['modes'][controller_mode]
     active_spawner = Node(
         **spawner_options,
-        # Activate sag_compensator with its consumers so ros2_control resolves
+        # Activate droop_compensator with its consumers so ros2_control resolves
         # the chain in dependency order, rather than racing separate spawners.
-        arguments=['sag_compensator', *active_names, *controller_args],
+        arguments=['droop_compensator', *active_names, *controller_args],
     )
     telemetry_spawner = Node(
         **spawner_options,

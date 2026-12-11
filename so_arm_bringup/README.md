@@ -8,12 +8,12 @@ flowchart TB
     F["follower.launch.py"]
     V["viz.launch.py"]
 
-    T --> T1["Control<br/>ros2_control, sag compensator"]
+    T --> T1["Control<br/>ros2_control, droop compensator"]
     T --> T2["Teleop IK<br/>joystick, GUI sliders"]
     T --> T3["Record / replay<br/>teach and repeat"]
     T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
 
-    F --> F1["Control<br/>ros2_control, sag compensator"]
+    F --> F1["Control<br/>ros2_control, droop compensator"]
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
     F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
     F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
@@ -33,7 +33,7 @@ flowchart TB
 | `launch/leader.launch.py` | A read-only leader arm under `/leader` (torque off, moved by hand); `follower.launch.py leader:=local` starts it for you |
 | `launch/record_replay.launch.py` | `record_replay_node` alone |
 | `launch/wrist_camera.launch.py` | The wrist camera driver alone |
-| `launch/sag_calibration.launch.py` | The MoveIt stack plus `so_arm_control`'s `sag_calibration_node`: fits, writes and verifies the sag compensator for your arm, then shuts down |
+| `launch/droop_calibration.launch.py` | The MoveIt stack plus `so_arm_control`'s `droop_calibration_node`: fits, writes and verifies the droop compensator for your arm, then shuts down |
 | `config/record_replay.yaml` | Recordings directory, topics, replay loop count |
 | `config/tracking.yaml` | The external input's topic and speed cap, and the tracking manager's service timeout |
 | `config/leader_watchdog.yaml` | When a silent leader counts as lost, and how long it must publish before the follower follows it again |
@@ -145,7 +145,7 @@ The rest of the system is configured in the packages that own it — see `so_arm
 
 ## Leader arm
 
-`follower.launch.py leader:=local` adds a second, read-only arm that drives the follower; `leader:=remote` expects `leader.launch.py` to run elsewhere. `leader.launch.py` builds the follower's URDF with every `<command_interface>` stripped, which `sts_hardware_interface` treats as read-only joints: torque stays off, the servos are only read, and you move the arm by hand. It runs `robot_state_publisher`, `controller_manager` and `joint_state_broadcaster` under `/leader` — no motion controllers, `sag_compensator` or `joint_trajectory_bridge`, since nothing is commanded.
+`follower.launch.py leader:=local` adds a second, read-only arm that drives the follower; `leader:=remote` expects `leader.launch.py` to run elsewhere. `leader.launch.py` builds the follower's URDF with every `<command_interface>` stripped, which `sts_hardware_interface` treats as read-only joints: torque stays off, the servos are only read, and you move the arm by hand. It runs `robot_state_publisher`, `controller_manager` and `joint_state_broadcaster` under `/leader` — no motion controllers, `droop_compensator` or `joint_trajectory_bridge`, since nothing is commanded.
 
 ## Who commands the follower (tracking)
 
@@ -208,13 +208,13 @@ Read the arm's state from `joint_states` and the URDF from `robot_description` (
 
 SO101 only, and only with `wrist_camera_urdf:=true` (the URDF mount must exist for the driver to have somewhere physical to point at). `opencv_camera_node` publishes `image_raw` (and a compressed stream) in the `wrist_camera_optical_frame` published by `robot_state_publisher`. `wrist_camera_calibration.yaml` is a placeholder derived from the camera's FOV, not a real calibration — replace it with `camera_info_url:=<path>` once you've calibrated your unit.
 
-## Sag compensator calibration
+## Droop compensator calibration
 
-`sag_calibration.launch.py` starts the MoveIt stack and `so_arm_control`'s `sag_calibration_node`, which fits the sag compensator to your arm, writes the result into its config and verifies it:
+`droop_calibration.launch.py` starts the MoveIt stack and `so_arm_control`'s `droop_calibration_node`, which fits the droop compensator to your arm, writes the result into its config and verifies it:
 
 ```bash
-ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4
-ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4 apply:=false   # measure and fit only
+ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=COM4
+ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=COM4 apply:=false   # measure and fit only
 ```
 
 It moves the arm. The procedure, every argument and the caveats are in [`so_arm_control`](../so_arm_control/README.md#automated-fitting).

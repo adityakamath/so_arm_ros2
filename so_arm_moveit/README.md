@@ -17,7 +17,7 @@ Build the workspace and source its `install/setup.bash` before running the comma
 flowchart LR
     RV["RViz or your own code<br/>MotionPlanning panel"] -->|"plan and execute"| MG["move_group"]
     MG -->|"FollowJointTrajectory"| AT["arm_trajectory_controller<br/>gripper_controller"]
-    AT --> HW["sag_compensator<br/>sts_hardware_interface"]
+    AT --> HW["droop_compensator<br/>sts_hardware_interface"]
     HW -.->|"joint_states"| MG
 ```
 
@@ -61,7 +61,7 @@ ros2 launch so_arm_bringup follower.launch.py model:=so101 serial_port:=/dev/tty
 
 Replace the serial port with the arm's device path. Add `wrist_camera:=false` to omit the camera node, and `wrist_camera_urdf:=false` if the camera mount is absent. The default control configuration commands the arm to zero at startup; see [`so_arm_control`](../so_arm_control/README.md) for the hardware configuration and optional SO101 initial position.
 
-On the SO101 the control stack's [sag compensator](../so_arm_control/README.md#sag-compensator) corrects every planned trajectory, so poses land closer to their goals. Its shipped values were fitted on one arm and only apply between the `rest` and `ready` poses; refit them for yours or set `enabled: false`.
+On the SO101 the control stack's [droop compensator](../so_arm_control/README.md#droop-compensator) corrects every planned trajectory, so poses land closer to their goals. Its shipped values were fitted on one arm and only apply between the `rest` and `ready` poses; refit them for yours or set `enabled: false`.
 
 The configured MoveIt velocity and acceleration limits are model-derived. The default planning scaling factors are 0.3; change them in RViz or in a planning request as appropriate for the move.
 

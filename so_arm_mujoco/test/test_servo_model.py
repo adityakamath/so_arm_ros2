@@ -16,7 +16,7 @@ xacro = pytest.importorskip('xacro')
 KP = 42.911886  # the identified STS3215 stiffness (sts3215.mjcf.xacro)
 FORCE = 8.537717
 FRICTION = 0.195871
-SAG = ('shoulder_lift', 'elbow_flex', 'wrist_flex')
+DROOP = ('shoulder_lift', 'elbow_flex', 'wrist_flex')
 
 
 def _compile(**k_eff):
@@ -53,8 +53,8 @@ def test_stiffness_follows_k_eff_above_the_floor():
 
 def test_stiffness_never_goes_below_30_percent_of_the_identified_value():
     floor = 0.3 * KP
-    for joint in SAG:
-        servo = _servo(_compile(**dict.fromkeys(SAG, 1.0)), joint)
+    for joint in DROOP:
+        servo = _servo(_compile(**dict.fromkeys(DROOP, 1.0)), joint)
         assert servo['kp'] == pytest.approx(floor, abs=1e-3), joint
 
 
@@ -68,14 +68,14 @@ def test_force_limit_and_damping_scale_with_stiffness():
 
 
 def test_passive_friction_never_goes_below_half_the_identified_value():
-    for joint in SAG:
-        servo = _servo(_compile(**dict.fromkeys(SAG, 1.0)), joint)
+    for joint in DROOP:
+        servo = _servo(_compile(**dict.fromkeys(DROOP, 1.0)), joint)
         assert servo['friction'] >= 0.5 * FRICTION - 1e-4, joint
 
 
 def test_defaults_give_the_shipped_so101_model():
     root = _compile()
-    kps = {joint: _servo(root, joint)['kp'] for joint in SAG}
+    kps = {joint: _servo(root, joint)['kp'] for joint in DROOP}
     assert kps['shoulder_lift'] == pytest.approx(25.74, abs=1e-3)
     assert kps['elbow_flex'] == pytest.approx(0.3 * KP, abs=1e-3)  # 7.73 is under the floor
     assert kps['wrist_flex'] == pytest.approx(0.3 * KP, abs=1e-3)  # 9.64 is under the floor

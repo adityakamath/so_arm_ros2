@@ -17,9 +17,9 @@
   <!-- so101 only; mirrors urdf's wrist_camera_urdf arg. False omits the camera bodies below. -->
   <xacro:arg name="wrist_camera_mjcf" default="true"/>
   <xacro:property name="so_arm_config" value="$(arg so_arm_config)"/>
-  <!-- so101: the three load-carrying joints sag under gravity like the real arm. Their stiffness (kp) is the
+  <!-- so101: the three load-carrying joints droop under gravity like the real arm. Their stiffness (kp) is the
        fitted k_eff of the real servo (the k_eff_* arguments; control.launch.py passes the ones from so_arm_control's
-       sag_compensator.yaml), but never below 30% of the default kp: a softer joint is slower than the real servo,
+       droop_compensator.yaml), but never below 30% of the default kp: a softer joint is slower than the real servo,
        because the link's inertia dominates. Damping, armature, frictionloss and forcerange follow kp by the same
        factor (kp / the default kp), which keeps each joint's step response close to the default's; `tune` holds
        per-joint multipliers fitted against that step response (link inertias are the same on every SO-101). -->
@@ -54,8 +54,8 @@
   <actuator>
     <position class="sts3215" name="shoulder_pan_joint" joint="shoulder_pan_joint" inheritrange="1"/>
     <xacro:if value="${so_arm_config == 'so101'}">
-      <!-- shoulder_lift, elbow_flex and wrist_flex use a lower kp so they sag under gravity like the real
-           arm (static sag = torque / kp; measured on the real SO-101 at about 3x what kp 42.9 gives).
+      <!-- shoulder_lift, elbow_flex and wrist_flex use a lower kp so they droop under gravity like the real
+           arm (static droop = torque / kp; measured on the real SO-101 at about 3x what kp 42.9 gives).
            Their damping, frictionloss, armature (on the joints below) and forcerange are scaled by the same
            factor as kp, which keeps each joint's step response the same as the sts3215 default. -->
       <position class="sts3215" name="shoulder_lift_joint" joint="shoulder_lift_joint" inheritrange="1"

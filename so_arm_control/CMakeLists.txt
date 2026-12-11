@@ -20,7 +20,7 @@ set(PYTHON_ENTRY_POINTS
   target_visualizer_node:target_visualizer_node
   joint_state_switch_node:joint_state_switch_node
   teleop_support_node:teleop_support_node
-  sag_calibration_node:sag_calibration_node
+  droop_calibration_node:droop_calibration_node
 )
 if(WIN32)
   # Windows cannot execute extension-less shebang scripts (launch/`ros2 run` look for <name>.exe etc.).
@@ -54,26 +54,26 @@ foreach(entry ${PYTHON_ENTRY_POINTS})
   endif()
 endforeach()
 
-# Chainable controller: adds the gravity sag to the position commands in front of the hardware.
-add_library(sag_compensator SHARED src/sag_compensator.cpp)
-target_compile_features(sag_compensator PUBLIC cxx_std_17)
+# Chainable controller: adds the gravity droop to the position commands in front of the hardware.
+add_library(droop_compensator SHARED src/droop_compensator.cpp)
+target_compile_features(droop_compensator PUBLIC cxx_std_17)
 if(WIN32)
   # Windows DLLs export nothing by default; without this the test (and any other consumer)
-  # cannot link against SagCompensator. No-op on Linux/macOS, which export by default.
-  set_target_properties(sag_compensator PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+  # cannot link against DroopCompensator. No-op on Linux/macOS, which export by default.
+  set_target_properties(droop_compensator PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 endif()
-target_include_directories(sag_compensator PUBLIC
+target_include_directories(droop_compensator PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-target_link_libraries(sag_compensator PUBLIC
+target_link_libraries(droop_compensator PUBLIC
   controller_interface::controller_interface
   hardware_interface::hardware_interface
   pluginlib::pluginlib
   rclcpp_lifecycle::rclcpp_lifecycle
   pinocchio::pinocchio)
-pluginlib_export_plugin_description_file(controller_interface sag_compensator_plugin.xml)
+pluginlib_export_plugin_description_file(controller_interface droop_compensator_plugin.xml)
 
-install(TARGETS sag_compensator
+install(TARGETS droop_compensator
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -83,8 +83,8 @@ install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_sag_compensator test/test_sag_compensator.cpp)
-  target_link_libraries(test_sag_compensator sag_compensator)
+  ament_add_gtest(test_droop_compensator test/test_droop_compensator.cpp)
+  target_link_libraries(test_droop_compensator droop_compensator)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)

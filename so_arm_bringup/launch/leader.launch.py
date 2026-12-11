@@ -10,7 +10,7 @@ different leader geometry doesn't matter.
 
 Everything runs under /leader with TF frames prefixed "leader/": /leader/joint_states,
 /leader/robot_description, and /tf. Starts robot_state_publisher, controller_manager and
-joint_state_broadcaster only - no motion controllers, sag_compensator or
+joint_state_broadcaster only - no motion controllers, droop_compensator or
 joint_trajectory_bridge, since nothing is commanded.
 """
 

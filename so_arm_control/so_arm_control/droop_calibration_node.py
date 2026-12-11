@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-Automated sag-compensator calibration (so_arm_control's README, "Fitting your arm").
+Automated droop-compensator calibration (so_arm_control's README, "Fitting your arm").
 
-Runs against a stack that sag_calibration.launch.py (or follower.launch.py) has up, in one go:
+Runs against a stack that droop_calibration.launch.py (or follower.launch.py) has up, in one go:
 
   1. switches the compensator off and moves to `rest`;
   2. sweeps rest -> ready -> rest in steps, `rounds` times, so every interior pose is reached from
      both directions, and records where the arm settles (the mean of /joint_states, 1 s, after a
      3 s wait) against where it was commanded;
   3. fits k_eff, friction_offset and bias per joint by least squares against the URDF's gravity
-     torque (so_arm_control.utilities.sag_fit) and checks the fit is plausible;
-  4. writes the fit into sag_compensator.yaml - the workspace source and the installed copy - and
+     torque (so_arm_control.utilities.droop_fit) and checks the fit is plausible;
+  4. writes the fit into droop_compensator.yaml - the workspace source and the installed copy - and
      retunes the running controller with it (no restart), switching it on;
   5. repeats the sweep `verify_rounds` times and compares it with step 2. If the error did not fall
      by `min_improvement`, the config and the controller are put back as they were.
@@ -44,23 +44,27 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
-from so_arm_control.utilities import sag_fit
+from so_arm_control.utilities import droop_fit
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 try:
     from moveit_msgs.srv import GetStateValidity
 except ImportError as exc:  # so_arm_control deliberately does not depend on MoveIt
-    raise SystemExit(f'sag calibration needs MoveIt installed ({exc})')
+    raise SystemExit(f'droop calibration needs MoveIt installed ({exc})')
 
 ARM = ['shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint', 'wrist_flex_joint',
        'wrist_roll_joint']
-FIT = list(sag_fit.FIT_JOINTS)
+FIT = list(droop_fit.FIT_JOINTS)
 FIT_COLUMNS = [ARM.index(j) for j in FIT]
-REQUIRED_CONTROLLERS = ('joint_state_broadcaster', 'arm_trajectory_controller', 'sag_compensator')
+REQUIRED_CONTROLLERS = (
+    'joint_state_broadcaster',
+    'arm_trajectory_controller',
+    'droop_compensator',
+)
 TUNING = ('k_eff', 'friction_offset', 'bias', 'command_min', 'command_max')
 # FollowJointTrajectory error codes that still mean the arm went there: a miss of the goal
-# tolerance is exactly the sag being measured.
+# tolerance is exactly the droop being measured.
 ACCEPTED_ERROR_CODES = (0, -5)
 CHECK_SAMPLES = 15
 MIN_SAMPLES = 10  # joint_states messages in the 1 s average; fewer means the stream stalled
@@ -70,10 +74,10 @@ class CalibrationError(Exception):
     """A reason to stop that the user can act on (not a bug)."""
 
 
-class SagCalibration(Node):
+class DroopCalibration(Node):
 
     def __init__(self):
-        super().__init__('sag_calibration')
+        super().__init__('droop_calibration')
         declare = self.declare_parameter
         declare('model', 'so101')
         declare('rounds', 3)
@@ -109,8 +113,8 @@ class SagCalibration(Node):
             self, FollowJointTrajectory, '/arm_trajectory_controller/follow_joint_trajectory')
         self.validity = self.create_client(GetStateValidity, '/check_state_validity')
         self.set_params = self.create_client(
-            SetParametersAtomically, '/sag_compensator/set_parameters_atomically')
-        self.get_params = self.create_client(GetParameters, '/sag_compensator/get_parameters')
+            SetParametersAtomically, '/droop_compensator/set_parameters_atomically')
+        self.get_params = self.create_client(GetParameters, '/droop_compensator/get_parameters')
         self.controllers = self.create_client(
             ListControllers, '/controller_manager/list_controllers'
         )
@@ -184,7 +188,7 @@ class SagCalibration(Node):
                 f'joint_states={self.current() is not None} urdf={self.urdf is not None} '
                 f'arm_trajectory_controller={self.traj.server_is_ready()} '
                 f'move_group={self.validity.service_is_ready()} '
-                f'sag_compensator={self.get_params.service_is_ready()} '
+                f'droop_compensator={self.get_params.service_is_ready()} '
                 f'controller_manager={self.controllers.service_is_ready()}'
             )
 
@@ -204,7 +208,7 @@ class SagCalibration(Node):
         marker = self.get_values(['live_reconfigure'])[0]
         if marker.type != ParameterType.PARAMETER_BOOL or not marker.bool_value:
             raise CalibrationError(
-                'this sag_compensator cannot be retuned at runtime (no `live_reconfigure` '
+                'this droop_compensator cannot be retuned at runtime (no `live_reconfigure` '
                 'parameter). Rebuild so_arm_control: colcon build --merge-install '
                 '--packages-select so_arm_control'
             )
@@ -215,7 +219,7 @@ class SagCalibration(Node):
         res = self.wait(
             self.get_params.call_async(GetParameters.Request(names=list(names))),
             10.0,
-            'sag_compensator get_parameters',
+            'droop_compensator get_parameters',
         )
         return res.values
 
@@ -250,17 +254,17 @@ class SagCalibration(Node):
         res = self.wait(
             self.set_params.call_async(SetParametersAtomically.Request(parameters=params)),
             10.0,
-            'sag_compensator set_parameters',
+            'droop_compensator set_parameters',
         ).result
         if not res.successful:
-            raise CalibrationError(f'sag_compensator rejected the parameters: {res.reason}')
+            raise CalibrationError(f'droop_compensator rejected the parameters: {res.reason}')
         got = self.read_controller()
         if enabled is not None and got['enabled'] != bool(enabled):
-            raise CalibrationError('sag_compensator `enabled` did not change')
+            raise CalibrationError('droop_compensator `enabled` did not change')
         for name, values in tuning.items():
             if not np.allclose(got[name], values, atol=1e-12):
                 raise CalibrationError(
-                    f'sag_compensator {name} reads back {got[name]}, not {values}'
+                    f'droop_compensator {name} reads back {got[name]}, not {values}'
                 )
 
     # ---- poses and motion -----------------------------------------------------------------
@@ -361,7 +365,7 @@ class SagCalibration(Node):
         """Run `rounds` passes rest -> ready -> rest and return the measurements as arrays."""
         settle = self.get_parameter('settle_time').value
         averaging = self.get_parameter('average_time').value
-        chain = sag_fit.sweep_fractions(fractions)
+        chain = droop_fit.sweep_fractions(fractions)
         self.log(f'{label}: moving to rest')
         self.move(rest)
         time.sleep(settle)
@@ -435,7 +439,9 @@ class SagCalibration(Node):
         tau = self.gravity(data)
         errors = self.errors(data)
         fits = [
-            sag_fit.fit_joint(j, tau[j], data['direction'][:, c], errors[j], data['target'][:, c])
+            droop_fit.fit_joint(
+                j, tau[j], data['direction'][:, c], errors[j], data['target'][:, c]
+            )
             for j, c in zip(FIT, FIT_COLUMNS)
         ]
         for f in fits:
@@ -450,18 +456,20 @@ class SagCalibration(Node):
 
     def config_paths(self):
         installed = (
-            Path(get_package_share_directory('so_arm_control')) / 'config' / 'sag_compensator.yaml'
+            Path(get_package_share_directory('so_arm_control'))
+            / 'config'
+            / 'droop_compensator.yaml'
         )
         if not installed.is_file():
             raise CalibrationError(f'{installed} not found')
         explicit = self.get_parameter('config_source').value
-        source = explicit or sag_fit.locate_source_config(installed)
+        source = explicit or droop_fit.locate_source_config(installed)
         paths = {'installed': installed}
         if source:
             paths['source'] = Path(source)
         else:
             self.get_logger().warning(
-                'the workspace source of sag_compensator.yaml was not found, so only the '
+                'the workspace source of droop_compensator.yaml was not found, so only the '
                 'installed copy is updated: the next colcon build would revert it. '
                 'Pass config_source:=<path>.'
             )
@@ -474,11 +482,11 @@ class SagCalibration(Node):
         try:
             for which, path in paths.items():
                 original = path.read_text()
-                backup = backup_dir / f'sag_compensator.{which}.yaml'
+                backup = backup_dir / f'droop_compensator.{which}.yaml'
                 backup.write_text(original)
                 backups[which] = backup
                 path.write_text(
-                    sag_fit.update_sag_config(
+                    droop_fit.update_droop_config(
                         original, model, profile, note=note, enabled=True, **values
                     )
                 )
@@ -498,7 +506,7 @@ class SagCalibration(Node):
     def run(self):
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
         out = Path(
-            self.get_parameter('output_dir').value or Path.cwd() / 'sag_calibration' / stamp
+            self.get_parameter('output_dir').value or Path.cwd() / 'droop_calibration' / stamp
         )
         out.mkdir(parents=True, exist_ok=True)
         (out / 'backup').mkdir(exist_ok=True)
@@ -511,8 +519,8 @@ class SagCalibration(Node):
             and not self.get_parameter('allow_mock').value
         ):
             raise CalibrationError(
-                'mock hardware does not sag: a fit on it would be noise. Use apply:=false to try '
-                'the procedure, or the real arm to calibrate.'
+                'mock hardware does not droop: a fit on it would be noise. Use apply:=false to '
+                'try the procedure, or the real arm to calibrate.'
             )
         rounds = int(self.get_parameter('rounds').value)
         verify_rounds = int(self.get_parameter('verify_rounds').value)
@@ -520,7 +528,7 @@ class SagCalibration(Node):
             raise CalibrationError('rounds (and verify_rounds when applying) must be at least 1')
         try:
             fractions = [float(v) for v in self.get_parameter('fractions').value.split(',')]
-            sag_fit.sweep_fractions(fractions)  # validates
+            droop_fit.sweep_fractions(fractions)  # validates
         except ValueError as exc:
             raise CalibrationError(f'bad `fractions`: {exc}')
 
@@ -546,7 +554,7 @@ class SagCalibration(Node):
             baseline = self.sweep('baseline', rounds, rest, ready, fractions, out / 'baseline.csv')
             fits = self.fit(baseline)
             report['fits'] = [vars(f) for f in fits]
-            problems = {f.joint: sag_fit.check_fit(f) for f in fits}
+            problems = {f.joint: droop_fit.check_fit(f) for f in fits}
             report['problems'] = problems
             if any(problems.values()):
                 for joint, issues in problems.items():
@@ -554,7 +562,7 @@ class SagCalibration(Node):
                         self.get_logger().error(f'{joint}: {issue}')
                 raise CalibrationError('the fit is not trustworthy, nothing was changed')
 
-            k_eff, friction, bias = sag_fit.rounded(
+            k_eff, friction, bias = droop_fit.rounded(
                 [f.k_eff for f in fits], [f.friction_offset for f in fits], [f.bias for f in fits]
             )
             values = {
@@ -572,8 +580,8 @@ class SagCalibration(Node):
 
             paths = self.config_paths()
             note = (
-                f'fitted {datetime.now():%Y-%m-%d} by sag_calibration: {rounds} rounds '
-                f'rest<->ready in {len(sag_fit.sweep_fractions(fractions))} poses each;\n'
+                f'fitted {datetime.now():%Y-%m-%d} by droop_calibration: {rounds} rounds '
+                f'rest<->ready in {len(droop_fit.sweep_fractions(fractions))} poses each;\n'
                 + 'rms error before -> after (rad, in-sample): '
                 + ', '.join(
                     f'{f.joint.replace("_joint", "")} {f.rms_before:.4f} -> {f.rms_after:.4f}'
@@ -588,7 +596,7 @@ class SagCalibration(Node):
             verify = self.sweep(
                 'verify', verify_rounds, rest, ready, fractions, out / 'verify.csv'
             )
-            comparison = sag_fit.compare_runs(
+            comparison = droop_fit.compare_runs(
                 self.errors(baseline),
                 baseline['frac'],
                 self.errors(verify),
@@ -646,7 +654,7 @@ class SagCalibration(Node):
 
 def main(args=None):
     rclpy.init(args=args)
-    node = SagCalibration()
+    node = DroopCalibration()
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     threading.Thread(target=executor.spin, daemon=True).start()
@@ -655,7 +663,7 @@ def main(args=None):
         report = node.run()
         code = 0 if report['status'] in ('passed', 'fit only') else 1
     except CalibrationError as exc:
-        node.get_logger().error(f'sag calibration stopped: {exc}')
+        node.get_logger().error(f'droop calibration stopped: {exc}')
     except KeyboardInterrupt:
         node.get_logger().warning('interrupted')
     finally:
