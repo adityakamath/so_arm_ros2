@@ -31,7 +31,6 @@ STACK_ARGUMENTS = {
     'wrist_camera_urdf': (
         'true', 'Keep the camera in the URDF. Leave it as it is on the arm: the gravity model '
                 'the fit uses must match what is mounted'),
-    'rviz': ('false', 'Start RViz with the MotionPlanning panel'),
 }
 
 NODE_ARGUMENTS = {
@@ -63,7 +62,11 @@ def generate_launch_description():
     stack = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(
             [FindPackageShare('so_arm_bringup'), 'launch', 'follower.launch.py'])),
-        launch_arguments={name: LaunchConfiguration(name) for name in STACK_ARGUMENTS}.items(),
+        # The sweep is planned and executed through MoveIt, so the follower must not start tracking.
+        launch_arguments={
+            **{name: LaunchConfiguration(name) for name in STACK_ARGUMENTS},
+            'tracking': 'false',
+        }.items(),
     )
 
     parameters = {name: ParameterValue(LaunchConfiguration(name), value_type=kind)

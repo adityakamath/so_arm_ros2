@@ -106,7 +106,7 @@ Two `ros2_control` controllers can't command the same joint at once, so `control
 | `moveit` | `arm_trajectory_controller` (arm only) + `gripper_controller` (`gripper_cmd` action) | MoveIt planned execution |
 | `servo` | `forward_position_controller` (arm only) + `gripper_controller` | MoveIt Servo (`move_group.launch.py servo:=true launch_control:=true`) |
 
-Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.launch.py` passes `teleop`, `follower.launch.py` passes `moveit`, and `move_group.launch.py servo:=true launch_control:=true` passes `servo`. Only `follower.launch.py` switches modes while it runs: its `engage_manager_node` swaps `moveit` and `teleop` controllers when the leader or an external client is engaged (see so_arm_bringup's README). A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
+Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.launch.py` passes `teleop`, `follower.launch.py` passes `moveit`, and `move_group.launch.py servo:=true launch_control:=true` passes `servo`. Only `follower.launch.py` switches modes while it runs: its `tracking_manager_node` swaps the `moveit` and `teleop` controllers when `tracking` changes (see so_arm_bringup's README). A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
 
 ## Configuration
 
@@ -174,7 +174,7 @@ It starts the MoveIt stack (`follower.launch.py`), then `sag_calibration_node`:
 
 | Argument | Default | Meaning |
 |----------|---------|---------|
-| `serial_port`, `model`, `use_mock`, `wrist_camera`, `wrist_camera_urdf`, `rviz` | as `follower.launch.py`, but `wrist_camera:=false` and `rviz:=false` | The stack. Keep `wrist_camera_urdf` as it is on the arm: the gravity model the fit uses must match what is mounted |
+| `serial_port`, `model`, `use_mock`, `wrist_camera`, `wrist_camera_urdf` | as `follower.launch.py`, but `wrist_camera:=false`; it always starts the follower with `tracking:=false` (the sweep runs through MoveIt) | The stack. Keep `wrist_camera_urdf` as it is on the arm: the gravity model the fit uses must match what is mounted |
 | `rounds`, `verify_rounds` | `3`, `1` | Sweeps to measure, and to verify |
 | `fractions` | `0.25,0.5,0.75,1.0` | Poses on the way out, as fractions of `rest → ready`: strictly increasing, ending at `1.0`. The way back retraces them |
 | `rest`, `ready` | `""` | Five comma-separated joint values; empty uses MoveIt's `rest` and `ready` named states |
@@ -238,7 +238,7 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 | Node | What it does |
 |------|--------------|
 | `bool_toggle_node` | Turns a joystick button press into a toggle: `/emergency_stop` and `/joint_state_switch` flip on each press, and stay in sync when the services are called from elsewhere |
-| `joint_state_switch_node` | Selects between input sources by priority and republishes the winner. `so_arm_bringup`'s `follower.launch.py` uses it with `rest`, `tracking` and `idle` inputs; `tracking` is active while `engage_manager_node`'s `engaged` topic is true |
+| `joint_state_switch_node` | Selects between input sources by priority and republishes the winner. `so_arm_bringup`'s `follower.launch.py` uses it with `rest`, `leader` (the `use_leader` service) and `ext` (your node) inputs, and it only outputs while `tracking_manager_node`'s `tracking_active` topic is true |
 | `target_visualizer_node` | Publishes an RViz marker for the IK target, colour-coded by active mode (record, e-stop, replay, GUI, IK teleop) |
 
 While e-stopped, `teleop_ik_node` tracks the arm's live pose as its target, so releasing e-stop holds the arm where it was left by hand instead of snapping back. In `mujoco` mode, `mujoco_ros2_control`'s own control node runs the simulation instead of `ros2_control_node`, and loads `so_arm_mujoco`'s `config/mujoco_ros2_control_plugins*.yaml` for the simulated `/emergency_stop` and wrist camera.

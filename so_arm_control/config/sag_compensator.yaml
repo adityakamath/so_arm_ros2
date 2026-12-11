@@ -20,19 +20,17 @@
 so101:
   real:
     enabled: true
-    # Fitted 2026-12-08 on this SO-101: wrist camera mounted (driver off, wrist_camera:=false),
-    # deadband 4, 3 rounds rest<->ready in 25% steps (24 poses), gravity torque from the URDF
-    # with the camera (the default wrist_camera_urdf:=true). Keep launching with the camera in
-    # the URDF; wrist_camera_urdf:=false would change tau(q) and these values would be off.
-    # Fit residual rms (rad), before -> after: lift 0.0126 -> 0.0021, elbow 0.0354 -> 0.0034,
-    # wrist 0.0169 -> 0.0032. shoulder_lift's k_eff is weakly determined (its gravity torque spans
-    # only 0.09 N*m here, so tau/k_eff is under 3 mrad either way).
-    k_eff: [37.30, 11.99, 10.44]
-    friction_offset: [0.01244, 0.02699, 0.01591]
-    bias: [-0.00030, 0.01013, 0.00419]
+    # Fitted by sag_calibration.launch.py (below). Keep launching with the wrist camera in the URDF
+    # (wrist_camera_urdf:=true, the default): wrist_camera_urdf:=false changes the gravity torque tau(q)
+    # and these values would be off.
+    # [sag_calibration] fitted 2026-12-11 by sag_calibration: 3 rounds rest<->ready in 8 poses each;
+    # [sag_calibration] rms error before -> after (rad, in-sample): shoulder_lift 0.0122 -> 0.0020, elbow_flex 0.0321 -> 0.0030, wrist_flex 0.0171 -> 0.0027
+    k_eff: [37.36, 12.47, 11.15]
+    friction_offset: [0.01191, 0.02435, 0.01652]
+    bias: [-0.00070, 0.01075, 0.00431]
     # The range it was validated in (between the `rest` and `ready` named states).
-    command_min: [0.5, -1.55, -0.99]
-    command_max: [1.72, 0.5, 0.5]
+    command_min: [0.5000, -1.5500, -0.9900]
+    command_max: [1.7200, 0.5000, 0.5000]
   mujoco:
     enabled: true
     k_eff: [25.74, 12.87, 12.87]  # overwritten by control.launch.py with the stiffness of the simulated servos

@@ -59,7 +59,7 @@ The configured MoveIt velocity and acceleration limits are model-derived. The de
 
 ## MoveIt with a leader arm or your own node
 
-`follower.launch.py` runs MoveIt while the `engage` service is `false` (the default). Engaging (the leader arm with `leader:=local|remote`, or your own node's commands) stops MoveIt's controllers, so plans cannot execute until you disengage (`{data: false}`); `move_group` and RViz keep running and plan from the arm's measured pose. Engaging is refused while MoveIt is executing a trajectory. See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-follower-engage).
+`follower.launch.py` runs MoveIt while the `tracking` service is `false` (start with `tracking:=false`). Tracking (the leader arm with `leader:=local|remote`, or your own node's commands; the default) stops MoveIt's controllers, so plans cannot execute until you set `tracking` to false (`{data: false}`); `move_group` and RViz keep running and plan from the arm's measured pose. Starting to track is refused while MoveIt is executing a trajectory. Open RViz with `ros2 launch so_arm_bringup viz.launch.py`. See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
 
 ## MoveIt Servo
 
@@ -99,7 +99,7 @@ The launch file configures its RViz MotionPlanning display for the namespace. If
 
 ## Launch options
 
-These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined `so_arm_bringup` `follower.launch.py` also accepts the model, namespace, frame, camera and RViz options.
+These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined `so_arm_bringup` `follower.launch.py` also accepts the model, namespace, frame and camera options; RViz is `so_arm_bringup`'s `viz.launch.py`.
 
 | Argument | Default | Use |
 |----------|---------|-----|
@@ -108,7 +108,8 @@ These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined
 | `namespace` | empty | ROS namespace for the arm and MoveIt |
 | `frame_prefix` | empty | TF frame prefix; defaults to `<namespace>/` when namespaced |
 | `wrist_camera_urdf` | `true` | Include SO101 camera-mount geometry; match the control stack |
-| `rviz` | `true` | Start RViz |
+| `rviz` | `false` | Start RViz |
+| `move_group` | `true` | `false` starts only the other parts (RViz); `viz.launch.py` uses this |
 | `servo` | `false` | Start Servo instead of planned execution |
 | `leader_servo` | `false` | Also start `leader_servo_node`: the arm tracks `/leader/joint_states` through Servo; needs `servo:=true` |
 | `kinematics_solver` | `pick_ik` | IK solver for pose goals: `pick_ik`, or `kdl` as the fallback |
