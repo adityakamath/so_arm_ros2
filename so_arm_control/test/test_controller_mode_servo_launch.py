@@ -66,5 +66,5 @@ class TestServoMode(unittest.TestCase):
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
 
-    def test_exit_codes(self, proc_info):
-        assert_clean_exits(self, proc_info)
+    def test_exit_codes(self, proc_info, proc_output):
+        assert_clean_exits(self, proc_info, proc_output)

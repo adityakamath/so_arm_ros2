@@ -146,7 +146,7 @@ class TestRecordingIntegration(unittest.TestCase):
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
 
-    def test_exit_codes(self, proc_info):
+    def test_exit_codes(self, proc_info, proc_output):
         # -2 (SIGINT): this stack's own nodes catch it and exit 0 via spin_and_shutdown, but
         # joy_teleop exits with the raw signal - see test_teleop_launch.py for the same quirk.
-        assert_clean_exits(self, proc_info, {'joy_teleop': [1]})
+        assert_clean_exits(self, proc_info, proc_output, {'joy_teleop': [1]})

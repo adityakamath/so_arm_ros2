@@ -306,8 +306,8 @@ class TestDroopCompensatorIntegration(unittest.TestCase):
 @launch_testing.post_shutdown_test()
 class TestProcessExit(unittest.TestCase):
 
-    def test_exit_codes(self, proc_info):
+    def test_exit_codes(self, proc_info, proc_output):
         # control.launch.py is control-only now (no teleop.launch.py, no joy_teleop) - see
         # so_arm_bringup's test_bringup_teleop_launch.py for the composed-stack exit-code test that
         # tolerates joy_teleop's own quirks.
-        assert_clean_exits(self, proc_info)
+        assert_clean_exits(self, proc_info, proc_output)

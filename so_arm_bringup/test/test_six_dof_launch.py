@@ -18,7 +18,7 @@ import launch.actions
 import launch.launch_description_sources
 import launch_ros.actions
 import launch_ros.substitutions
-from launch_test_support import controller_states, lyrical_shutdown_segfault, make_node
+from launch_test_support import controller_states, known_shutdown_crash, make_node, process_output
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -479,18 +479,9 @@ class TestProcessExit(unittest.TestCase):
     def test_exit_codes(self, proc_info, proc_output):
         known_teardown_crashes = []
         for info in proc_info:
-            output = b''.join(event.text for event in proc_output[info.process_name]).decode(
-                errors='replace'
-            )
-            if (
-                info.process_name.startswith('move_group-')
-                and info.returncode == -11
-                and 'Deleting MoveItCpp' in output
-            ):
-                known_teardown_crashes.append(info.process_name)
-                continue
-            if lyrical_shutdown_segfault(info):
-                known_teardown_crashes.append(info.process_name)
+            reason = known_shutdown_crash(info, process_output(proc_output, info))
+            if reason:
+                known_teardown_crashes.append(f'{info.process_name} ({reason})')
                 continue
             # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
             # after rclpy's own handler did; see test_teleop_launch.py in so_arm_control.
@@ -500,7 +491,6 @@ class TestProcessExit(unittest.TestCase):
             )
         if known_teardown_crashes:
             self.skipTest(
-                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor; Lyrical '
-                'Python nodes: rclpy shutdown segfault): '
+                'Known crash while shutting down after SIGINT: '
                 + ', '.join(known_teardown_crashes)
             )
