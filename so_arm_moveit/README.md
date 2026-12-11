@@ -13,10 +13,18 @@ Install ROS 2 with the dependencies for `so_arm_control` and these MoveIt packag
 
 Build the workspace and source its `install/setup.bash` before running the commands below. The package is configuration and launch files; the control package builds the controller used by the arm.
 
+```mermaid
+flowchart LR
+    RV["RViz or your own code<br/>MotionPlanning panel"] -->|"plan and execute"| MG["move_group"]
+    MG -->|"FollowJointTrajectory"| AT["arm_trajectory_controller<br/>gripper_controller"]
+    AT --> HW["sag_compensator<br/>sts_hardware_interface"]
+    HW -.->|"joint_states"| MG
+```
+
 ## Run with mock hardware
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py model:=so101 use_mock:=true wrist_camera:=false
+ros2 launch so_arm_bringup follower.launch.py model:=so101 use_mock:=true wrist_camera:=false
 ```
 
 In RViz's MotionPlanning panel, select the `manipulator` group and a goal state, such as `ready`, then click **Plan & Execute**. SO101 arm states are `zero`, `ready` and `rest`; SO100 has `zero` and `ready`. Select the `gripper` group for `open` and `closed`.
@@ -28,7 +36,9 @@ For SO100, use `model:=so100`. For SO101 without the wrist camera mount, add `wr
 ### Optional SO101 six-DOF wrist
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py 6dof:=true use_mock:=true wrist_camera:=false
+ros2 launch so_arm_bringup follower.launch.py 6dof:=true use_mock:=true wrist_camera:=false
+# For Servo use move_group.launch.py servo:=true launch_control:=true 6dof:=true use_mock:=true;
+# yaw accepts joint jogs like the other arm joints.
 ```
 
 The `manipulator` chain includes wrist yaw before wrist roll. The controller mappings,
@@ -46,7 +56,7 @@ slowdown threshold). Harmful whole-arm collision pairs remain enabled.
 ## Run on the arm
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py model:=so101 serial_port:=/dev/ttySERVO
+ros2 launch so_arm_bringup follower.launch.py model:=so101 serial_port:=/dev/ttySERVO
 ```
 
 Replace the serial port with the arm's device path. Add `wrist_camera:=false` to omit the camera node, and `wrist_camera_urdf:=false` if the camera mount is absent. The default control configuration commands the arm to zero at startup; see [`so_arm_control`](../so_arm_control/README.md) for the hardware configuration and optional SO101 initial position.
@@ -55,21 +65,57 @@ On the SO101 the control stack's [sag compensator](../so_arm_control/README.md#s
 
 The configured MoveIt velocity and acceleration limits are model-derived. The default planning scaling factors are 0.3; change them in RViz or in a planning request as appropriate for the move.
 
+## MoveIt with a leader arm or your own node
+
+`follower.launch.py` runs MoveIt while the `tracking` service is `false` (the default; `tracking:=true` starts with tracking instead). Tracking (the leader arm with `leader:=local|remote`, or your own node's commands) stops MoveIt's controllers, so plans cannot execute until you set `tracking` to false (`{data: false}`); `move_group` and RViz keep running and plan from the arm's measured pose. Starting to track is refused while MoveIt is executing a trajectory. Open RViz with `ros2 launch so_arm_bringup viz.launch.py`. See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
+
+```mermaid
+flowchart LR
+    F["follower.launch.py"] --> TR1["tracking:=false<br/>MoveIt in control"]
+    F --> TR2["tracking:=true<br/>so_arm_controller in control"]
+    TR1 -->|"plan and execute"| MG["move_group"]
+    TR2 -.->|"plans can't execute"| MG
+```
+
 ## MoveIt Servo
 
 ```bash
 ros2 launch so_arm_moveit move_group.launch.py model:=so101 use_mock:=true \
-  launch_control:=true servo:=true rviz:=false
+  servo:=true launch_control:=true
 ```
 
-Servo is an option of `move_group.launch.py` only; `so_arm_bringup`'s `moveit.launch.py` always plans. `launch_control:=true` starts the control stack in the `servo` mode. To use a control stack you started yourself, start it with `controller_mode:=servo`.
+```mermaid
+flowchart LR
+    JJ["JointJog<br/>/servo_node/delta_joint_cmds"] --> SV["servo_node<br/>joint limits, collision checks"]
+    LS["leader_servo_node<br/>leader_servo:=true"] --> SV
+    SV --> FP["forward_position_controller"]
+    LS -->|"ParallelGripperCommand"| GC["gripper_controller"]
+```
+
+Servo is an option of `move_group.launch.py` only; `so_arm_bringup`'s `follower.launch.py` does not use it. `launch_control:=true` starts the control stack in the `servo` mode. To use a control stack you started yourself, start it with `controller_mode:=servo`.
 
 Publish `control_msgs/msg/JointJog` messages to `/servo_node/delta_joint_cmds`. Servo uses `forward_position_controller`; planned trajectory execution is inactive in this mode. Servo checks the planning scene for collisions. For a namespaced arm, prefix the topic with its namespace.
+
+### Leader arm through Servo (optional)
+
+```bash
+ros2 launch so_arm_bringup leader.launch.py serial_port:=COM5      # the leader arm
+ros2 launch so_arm_moveit move_group.launch.py use_mock:=true \
+  servo:=true launch_control:=true leader_servo:=true
+```
+
+This is an option of `move_group.launch.py` (`servo:=true leader_servo:=true`) against a read-only leader started separately (`so_arm_bringup`'s `leader.launch.py`, always real hardware); `follower.launch.py`'s `leader:=local|remote` is a different path (see below). `leader_servo_node` makes the follower track the leader:
+
+- **Arm:** every cycle (50 Hz) each joint's error, leader minus follower, becomes a joint-jog velocity `gain × error` (default `gain` 3 /s), capped at `max_velocity` (1.5 rad/s) and zero inside a 0.005 rad `deadband`, sent to Servo as `JointJog`. Servo then applies MoveIt's joint limits — it stays `joint_limit_margins` (0.1 rad) inside them — and its collision checking, slowing and stopping near a collision with the arm itself or the planning scene.
+- **Gripper:** Servo doesn't cover it, so the leader's gripper position goes to `gripper_controller` as a `ParallelGripperCommand` goal, at most 10 Hz and only when it has moved 0.02 rad.
+- **Leader stops:** if leader or follower joint states go stale (0.2 s), the node stops jogging and Servo holds the arm.
+
+Servo takes several seconds after `move_group` to receive its first robot state; the follower starts tracking once it has.
 
 ## Namespaces and frames
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py model:=so101 use_mock:=true \
+ros2 launch so_arm_bringup follower.launch.py model:=so101 use_mock:=true \
   wrist_camera:=false namespace:=leader frame_prefix:=leader/
 ```
 
@@ -77,7 +123,7 @@ The launch file configures its RViz MotionPlanning display for the namespace. If
 
 ## Launch options
 
-These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined `so_arm_bringup` launch also accepts the model, namespace, frame, camera, Servo and RViz options.
+These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined `so_arm_bringup` `follower.launch.py` also accepts the model, namespace, frame and camera options; RViz is `so_arm_bringup`'s `viz.launch.py`.
 
 | Argument | Default | Use |
 |----------|---------|-----|
@@ -86,8 +132,10 @@ These options apply to `so_arm_moveit/launch/move_group.launch.py`. The combined
 | `namespace` | empty | ROS namespace for the arm and MoveIt |
 | `frame_prefix` | empty | TF frame prefix; defaults to `<namespace>/` when namespaced |
 | `wrist_camera_urdf` | `true` | Include SO101 camera-mount geometry; match the control stack |
-| `rviz` | `true` | Start RViz |
+| `rviz` | `false` | Start RViz |
+| `move_group` | `true` | `false` starts only the other parts (RViz); `viz.launch.py` uses this |
 | `servo` | `false` | Start Servo instead of planned execution |
+| `leader_servo` | `false` | Also start `leader_servo_node`: the arm tracks `/leader/joint_states` through Servo; needs `servo:=true` |
 | `kinematics_solver` | `pick_ik` | IK solver for pose goals: `pick_ik`, or `kdl` as the fallback |
 | `use_sim_time` | `false` | Use simulator time |
 | `launch_control` | `false` | Also launch `so_arm_control` |

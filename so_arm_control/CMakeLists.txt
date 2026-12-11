@@ -20,20 +20,48 @@ set(PYTHON_ENTRY_POINTS
   target_visualizer_node:target_visualizer_node
   joint_state_switch_node:joint_state_switch_node
   teleop_support_node:teleop_support_node
+  sag_calibration_node:sag_calibration_node
 )
+if(WIN32)
+  # Windows cannot execute extension-less shebang scripts (launch/`ros2 run` look for <name>.exe etc.).
+  # Install what ament_python used to: <name>.exe (setuptools' console launcher) + <name>-script.py.
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  execute_process(
+    COMMAND ${Python3_EXECUTABLE} -c "import os, setuptools; print(os.path.join(os.path.dirname(setuptools.__file__), 'cli-64.exe'))"
+    OUTPUT_VARIABLE WIN_SCRIPT_LAUNCHER OUTPUT_STRIP_TRAILING_WHITESPACE)
+  file(TO_CMAKE_PATH "${WIN_SCRIPT_LAUNCHER}" WIN_SCRIPT_LAUNCHER)  # backslashes are escapes in cmake_install.cmake
+  if(NOT EXISTS "${WIN_SCRIPT_LAUNCHER}")
+    message(FATAL_ERROR "setuptools' console launcher not found (${WIN_SCRIPT_LAUNCHER}); `pip install setuptools`")
+  endif()
+endif()
 foreach(entry ${PYTHON_ENTRY_POINTS})
   string(REPLACE ":" ";" parts ${entry})
   list(GET parts 0 executable)
   list(GET parts 1 module)
-  set(script ${CMAKE_CURRENT_BINARY_DIR}/scripts/${executable})
-  file(WRITE ${script}
-    "#!/usr/bin/env python3\nimport sys\nfrom so_arm_control.${module} import main\nsys.exit(main())\n")
-  install(PROGRAMS ${script} DESTINATION lib/${PROJECT_NAME})
+  set(body "import sys\nfrom so_arm_control.${module} import main\nsys.exit(main())\n")
+  if(WIN32)
+    # The launcher runs the interpreter named on the script's #! line and fails ("failed to create
+    # process") without one, so name the build's own Python (the active pixi environment).
+    file(TO_NATIVE_PATH "${Python3_EXECUTABLE}" WIN_PYTHON)
+    set(script ${CMAKE_CURRENT_BINARY_DIR}/scripts/${executable}-script.py)
+    file(WRITE ${script} "#!${WIN_PYTHON}\n${body}")
+    install(PROGRAMS ${script} DESTINATION lib/${PROJECT_NAME})
+    install(FILES ${WIN_SCRIPT_LAUNCHER} DESTINATION lib/${PROJECT_NAME} RENAME ${executable}.exe)
+  else()
+    set(script ${CMAKE_CURRENT_BINARY_DIR}/scripts/${executable})
+    file(WRITE ${script} "#!/usr/bin/env python3\n${body}")
+    install(PROGRAMS ${script} DESTINATION lib/${PROJECT_NAME})
+  endif()
 endforeach()
 
 # Chainable controller: adds the gravity sag to the position commands in front of the hardware.
 add_library(sag_compensator SHARED src/sag_compensator.cpp)
 target_compile_features(sag_compensator PUBLIC cxx_std_17)
+if(WIN32)
+  # Windows DLLs export nothing by default; without this the test (and any other consumer)
+  # cannot link against SagCompensator. No-op on Linux/macOS, which export by default.
+  set_target_properties(sag_compensator PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
 target_include_directories(sag_compensator PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)

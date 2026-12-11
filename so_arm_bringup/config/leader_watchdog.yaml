@@ -1,0 +1,21 @@
+# leader_watchdog_node (follower.launch.py, leader modes): sends the follower back to the rest pose
+# when the leader stops publishing, and follows the leader again once it is back.
+/**/leader_watchdog_node:
+  ros__parameters:
+    leader_topic: /leader/joint_states
+    # Seconds without a leader JointState before the leader counts as lost. Late or bunched
+    # messages from a slow link shorter than this are tolerated; longer silences are not.
+    timeout: 1.0
+    # Seconds the leader must publish without a gap before the follower follows it again, so a
+    # flapping link doesn't make the arm jump between rest and the leader.
+    resume_after: 2.0
+    # The switch node's `rest` input: the rest pose (urdf_config.yaml's start pose, gripper held
+    # at the leader's last value) and the latched Bool that activates it.
+    rest_topic: leader_rest_pose
+    lost_topic: leader_lost
+    rate: 10.0  # Hz: how often the silence is checked and the rest pose is published
+    # The leader only counts as lost while the follower tracks it (tracking_manager_node's latched
+    # `tracking_active` topic) and the leader is the selected source (`use_leader` on the switch node):
+    # a leader that is not in use may be switched off or unplugged.
+    tracking_topic: tracking_active
+    selected_topic: use_leader_active

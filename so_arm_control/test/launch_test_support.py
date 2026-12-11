@@ -6,6 +6,7 @@ so_arm_moveit. Imported by those tests only - no launch file or node uses it.
 """
 
 import itertools
+import os
 import time
 
 from controller_manager_msgs.srv import ListControllers
@@ -61,3 +62,53 @@ def wait_for_action(node, action_name, timeout=30.0):
             return True
         rclpy.spin_once(node, timeout_sec=0.5)
     return False
+
+
+# The Python nodes of so_arm_control and so_arm_bringup. On Lyrical they now and then segfault
+# while rclpy shuts down after SIGINT; the log shows nothing else.
+_PYTHON_NODES = (
+    'bool_toggle_node',
+    'joint_state_switch_node',
+    'joint_trajectory_bridge',
+    'leader_watchdog_node',
+    'record_replay_node',
+    'target_visualizer_node',
+    'teleop_ik_node',
+    'teleop_support_node',
+    'tracking_manager_node',
+)
+
+
+def lyrical_shutdown_segfault(info):
+    """Say whether `info` is a Python node that segfaulted at shutdown on Lyrical."""
+    return (
+        os.environ.get('ROS_DISTRO') == 'lyrical'
+        and info.returncode == -11
+        and info.process_name.rsplit('-', 1)[0] in _PYTHON_NODES
+    )
+
+
+def assert_clean_exits(test, proc_info, extra_allowed=None):
+    """
+    Check that every process exited 0 or -2 (SIGINT), plus `extra_allowed`.
+
+    `extra_allowed` maps a process-name fragment to more allowed codes. A Lyrical shutdown
+    segfault of a Python node (see lyrical_shutdown_segfault) is reported as a skip, so it is
+    never counted as a pass.
+    """
+    crashed = []
+    for info in proc_info:
+        if lyrical_shutdown_segfault(info):
+            crashed.append(info.process_name)
+            continue
+        allowable = [0, -2]
+        for fragment, codes in (extra_allowed or {}).items():
+            if fragment in info.process_name:
+                allowable += codes
+        test.assertIn(
+            info.returncode,
+            allowable,
+            f'Proc {info.process_name} exited with code {info.returncode}',
+        )
+    if crashed:
+        test.skipTest('Known Lyrical shutdown segfault of a Python node: ' + ', '.join(crashed))

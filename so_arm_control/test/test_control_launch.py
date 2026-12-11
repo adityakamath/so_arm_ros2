@@ -19,7 +19,7 @@ import launch
 import launch.actions
 import launch.substitutions
 import launch_ros.substitutions
-from launch_test_support import controller_states, make_node
+from launch_test_support import assert_clean_exits, controller_states, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -298,9 +298,4 @@ class TestProcessExit(unittest.TestCase):
         # control.launch.py is control-only now (no teleop.launch.py, no joy_teleop) - see
         # so_arm_bringup's test_bringup_teleop_launch.py for the composed-stack exit-code test that
         # tolerates joy_teleop's own quirks.
-        for info in proc_info:
-            self.assertIn(
-                info.returncode,
-                [0, -2],
-                f'Proc {info.process_name} exited with code {info.returncode}',
-            )
+        assert_clean_exits(self, proc_info)

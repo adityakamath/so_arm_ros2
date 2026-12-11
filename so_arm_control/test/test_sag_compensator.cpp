@@ -273,6 +273,84 @@ TEST_F(SagCompensatorTest, TogglingEnabledAtRuntimeMovesTheOffsetAwayAndBack)
   EXPECT_DOUBLE_EQ(position(0), 0.3);
 }
 
+TEST_F(SagCompensatorTest, RetuningKEffAtRuntimeChangesTheGravityTerm)
+{
+  Options o; o.k_eff = {200.0, 200.0, 200.0};
+  ASSERT_TRUE(configure(o));
+  set_all(0.3, -0.2, 0.1);
+  update(3);
+  const auto g = gravity({0.3, -0.2, 0.1});
+  ASSERT_GT(std::abs(g[0]) / 200.0, 1e-3);
+  EXPECT_NEAR(position(0), 0.3 + g[0] / 200.0, 1e-9);
+
+  const auto result = controller_.get_node()->set_parameter(
+    rclcpp::Parameter("k_eff", std::vector<double>{100.0, 100.0, 100.0}));
+  ASSERT_TRUE(result.successful) << result.reason;
+  update(3);
+  EXPECT_NEAR(position(0), 0.3 + g[0] / 100.0, 1e-9);
+  EXPECT_NEAR(position(1), -0.2 + g[1] / 100.0, 1e-9);
+  EXPECT_NEAR(position(2), 0.1 + g[2] / 100.0, 1e-9);
+}
+
+TEST_F(SagCompensatorTest, RetuningFrictionAndBiasAtRuntimeTakesEffectOnTheNextCommand)
+{
+  Options o; o.k_eff = {1e12, 1e12, 1e12};  // negligible gravity term
+  ASSERT_TRUE(configure(o));
+  double q = 0.0;
+  for (int n = 0; n < 5; ++n) {q += 0.02; set_all(q, 0, 0); update();}  // moving up
+  EXPECT_NEAR(position(0) - q, 0.0, 1e-8);
+
+  auto node = controller_.get_node();
+  ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("friction_offset", std::vector<double>{0.01, 0.0, 0.0})).successful);
+  ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("bias", std::vector<double>{0.002, 0.0, 0.0})).successful);
+  q += 0.02; set_all(q, 0, 0); update();
+  EXPECT_NEAR(position(0) - q, 0.01 - 0.002, 1e-8);
+}
+
+TEST_F(SagCompensatorTest, RetuningTheCommandRangeAtRuntimeKeepsCommandsInsideIt)
+{
+  Options o; o.k_eff = {1e-3, 1e-3, 1e-3}; o.max_offset = 1.0;  // offsets run into the cap
+  ASSERT_TRUE(configure(o));
+  set_all(0.3, -0.2, 0.1);
+  update(3);
+  ASSERT_GT(std::abs(position(0) - 0.3), 0.5);  // unrestricted: the URDF limits are +-2
+
+  auto node = controller_.get_node();
+  ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("command_min", std::vector<double>{0.0, -0.3, -0.3})).successful);
+  ASSERT_TRUE(node->set_parameter(rclcpp::Parameter("command_max", std::vector<double>{0.31, 0.3, 0.3})).successful);
+  update(3);
+  const std::vector<double> lo{0.0, -0.3, -0.3}, hi{0.31, 0.3, 0.3};
+  for (size_t j = 0; j < 3; ++j) {
+    EXPECT_GE(position(j), lo[j] - 1e-12);
+    EXPECT_LE(position(j), hi[j] + 1e-12);
+  }
+}
+
+TEST_F(SagCompensatorTest, RuntimeRetuneRejectsBadValuesAndChangesNothing)
+{
+  ASSERT_TRUE(configure());
+  set_all(0.3, -0.2, 0.1);
+  update(3);
+  const double before = position(0);
+  auto node = controller_.get_node();
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("k_eff", std::vector<double>{100.0, 100.0})).successful);
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("k_eff", std::vector<double>{100.0, 0.0, 100.0})).successful);
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("k_eff", std::vector<double>{100.0, -5.0, 100.0})).successful);
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("bias", std::vector<double>{kNaN, 0.0, 0.0})).successful);
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("friction_offset", std::vector<double>{0.0})).successful);
+  update(3);
+  EXPECT_DOUBLE_EQ(position(0), before);
+  EXPECT_EQ(node->get_parameter("k_eff").as_double_array(), (std::vector<double>{20.0, 20.0, 20.0}));
+}
+
+TEST_F(SagCompensatorTest, LiveReconfigureMarkerIsPublishedAndReadOnly)
+{
+  ASSERT_TRUE(configure());
+  auto node = controller_.get_node();
+  EXPECT_TRUE(node->get_parameter("live_reconfigure").as_bool());
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("live_reconfigure", false)).successful);
+}
+
 TEST_F(SagCompensatorTest, AnUnsetReferenceLeavesTheHardwareCommandUntouched)
 {
   ASSERT_TRUE(configure());

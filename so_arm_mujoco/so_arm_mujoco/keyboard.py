@@ -95,11 +95,10 @@ class EStop:
     sts_hardware_interface's /emergency_stop, but here it's local state, not a ROS service
     (this package has no ROS).
 
-    Deliberately NOT the same as pt_mujoco/lekiwi_mujoco, whose e-stop holds the last commanded
-    position (matching mujoco_ros2_plugins/EmergencyStopPlugin's behavior for the position
-    servos on a pan-tilt, where there is nothing to fall). Cutting power to an arm's STS3215s
-    removes holding torque and it drops - modelling that is the whole point of having an e-stop
-    here, so don't "unify" these two behaviors; they describe different real hardware.
+    Deliberately NOT an e-stop that holds the last commanded position (mujoco_ros2_plugins'
+    EmergencyStopPlugin's behavior, which suits hardware with nothing to fall). Cutting power to
+    an arm's STS3215s removes holding torque and it drops - modelling that is the whole point of
+    having an e-stop here, so don't "unify" the two behaviors; they describe different hardware.
     """
 
     def __init__(self, model: mujoco.MjModel):

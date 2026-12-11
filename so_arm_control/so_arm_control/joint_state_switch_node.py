@@ -20,6 +20,7 @@ from sensor_msgs.msg import JointState
 from so_arm_control.utilities import joint_positions, parse_joint_velocity_and_limits
 from so_arm_control.utilities.ros import (
     LATCHED_BOOL_QOS,
+    REALTIME_QOS,
     require_parameter,
     ROBOT_DESCRIPTION_QOS,
     spin_and_shutdown,
@@ -102,6 +103,27 @@ class JointStateSwitchNode(Node):
                 LATCHED_BOOL_QOS,
             )
 
+        # Measured joint states: when set, an input that takes over starts its ramp from the
+        # arm's real pose instead of the last value this node published (which may be stale,
+        # or missing altogether if nothing has been forwarded yet).
+        self.declare_parameter('joint_states_topic', '')
+        self._measured: dict[str, float] = {}
+        joint_states_topic = self.get_parameter('joint_states_topic').value
+        if joint_states_topic:
+            self.create_subscription(
+                JointState, joint_states_topic, self._on_measured, REALTIME_QOS
+            )
+
+        # A latched Bool that turns the whole node on and off (follower.launch.py:
+        # `tracking_active`).
+        # While it is false nothing is published; when it turns true the ramp starts from the
+        # arm's measured pose. '' = always on.
+        self.declare_parameter('enabled_topic', '')
+        enabled_topic = self.get_parameter('enabled_topic').value
+        self._enabled = not enabled_topic
+        if enabled_topic:
+            self.create_subscription(Bool, enabled_topic, self._on_enabled, LATCHED_BOOL_QOS)
+
         self._pub = self.create_publisher(JointState, topic_output, 10)
         self._last_output: dict[str, float] | None = None  # last position actually published
         self._inputs = []
@@ -113,6 +135,8 @@ class JointStateSwitchNode(Node):
             # record_replay_node's 'replay_active'), used instead of own_service when this
             # node doesn't own the underlying SetBool itself.
             self.declare_parameter(f'{name}.status_topic', '')
+            # rad/s cap on every joint while this input is active (0 = only the joint limits).
+            self.declare_parameter(f'{name}.max_velocity', 0.0)
             topic = require_parameter(self, f'{name}.topic')
             own_service = self.get_parameter(f'{name}.own_service').value
             status_topic = self.get_parameter(f'{name}.status_topic').value
@@ -123,6 +147,7 @@ class JointStateSwitchNode(Node):
                     'latest': None,
                     'own_service': own_service,
                     'status_topic': status_topic,
+                    'max_velocity': float(self.get_parameter(f'{name}.max_velocity').value),
                 }
             )
 
@@ -148,6 +173,17 @@ class JointStateSwitchNode(Node):
                     functools.partial(self._on_status_topic, name),
                     LATCHED_BOOL_QOS,
                 )
+
+        # Inputs that start out active (e.g. the leader arm when there is one).
+        self.declare_parameter('initially_active', [''])
+        for name in self.get_parameter('initially_active').value:
+            if not name:
+                continue
+            for inp in self._inputs:
+                if inp['name'] == name:
+                    inp['active'] = True
+            if name in self._own_service_pubs:
+                self._own_service_pubs[name].publish(Bool(data=True))
 
         robot_description_topic = self.get_parameter('robot_description_topic').value
         self.create_subscription(
@@ -188,10 +224,25 @@ class JointStateSwitchNode(Node):
     def _on_status_topic(self, name: str, msg: Bool) -> None:
         self._set_active(name, msg.data)
 
+    def _on_enabled(self, msg: Bool) -> None:
+        if msg.data and not self._enabled:
+            self._last_output = dict(self._measured) if self._measured else None
+        self._enabled = msg.data
+
+    def _on_measured(self, msg: JointState) -> None:
+        try:
+            self._measured.update(joint_positions(msg))
+        except ValueError:
+            pass
+
     def _set_active(self, name: str, active: bool) -> None:
+        was_active = self._active_input_name()
         for inp in self._inputs:
             if inp['name'] == name:
                 inp['active'] = active
+        if active and self._measured and self._active_input_name() != was_active:
+            # A different input takes over: ramp from where the arm really is.
+            self._last_output = dict(self._measured)
         new_active = self._active_input_name()
         self.get_logger().info(
             f"'{name}' -> {'active' if active else 'inactive'} (now forwarding '{new_active}')"
@@ -223,6 +274,12 @@ class JointStateSwitchNode(Node):
         name: str,
     ) -> SetBool.Response:
         """Handle an input's SetBool switch service, such as the GUI switch."""
+        if not self._enabled:
+            # Something else (MoveIt) is in control: a source chosen now would decide where the
+            # arm goes the moment tracking is started.
+            response.success = False
+            response.message = f"'{name}' not changed: tracking is off (MoveIt is in control)"
+            return response
         self._set_active(name, request.data)
         self._own_service_pubs[name].publish(Bool(data=request.data))
         response.success = True
@@ -234,8 +291,9 @@ class JointStateSwitchNode(Node):
 
     def _on_timer(self) -> None:
         """Step self._last_output toward the active input's latest sample, velocity-limited."""
-        if self._estop_active:
-            # Freeze in place during e-stop instead of chasing the active input.
+        if self._estop_active or not self._enabled:
+            # Freeze in place during e-stop instead of chasing the active input; and publish
+            # nothing while something else (MoveIt) is in control.
             return
         active = next(i for i in self._inputs if i['name'] == self._active_input_name())
         target = active['latest']
@@ -246,13 +304,20 @@ class JointStateSwitchNode(Node):
             self._last_output = dict(target)
         else:
             dt = self._timer.timer_period_ns * 1e-9
+            max_velocity, default_velocity = self._max_velocity, self._default_velocity
+            cap = active.get('max_velocity', 0.0)
+            if cap > 0.0:
+                max_velocity = {
+                    joint: min(max_velocity.get(joint, default_velocity), cap) for joint in target
+                }
+                default_velocity = min(default_velocity, cap)
             # velocity_clamped_step's output only has target's keys, so joints no longer
             # present in the active input's own message shape are dropped for free.
             self._last_output = velocity_clamped_step(
                 self._last_output,
                 target,
-                self._max_velocity,
-                self._default_velocity,
+                max_velocity,
+                default_velocity,
                 dt,
             )
 

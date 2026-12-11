@@ -188,14 +188,16 @@ class JointTrajectoryBridge(Node):
                 f'Ignoring invalid joint command: {exc}', throttle_duration_sec=5.0
             )
             return
-        try:
-            positions = [name_to_position[name] for name in self._joint_names]
-        except KeyError as exc:
+        # A command may leave joints out (an external client's arm model has no gripper, say):
+        # those stay where they are. Names that are not this arm's joints are ignored.
+        missing = [name for name in self._joint_names if name not in name_to_position]
+        if any(name not in current for name in missing):
             self.get_logger().warning(
-                f'Joint state missing {exc} - waiting for a full joint set',
+                f'Joint state missing {missing} and no measured position yet - waiting',
                 throttle_duration_sec=5.0,
             )
             return
+        positions = [name_to_position.get(name, current.get(name)) for name in self._joint_names]
 
         if self._limits:
             positions = [

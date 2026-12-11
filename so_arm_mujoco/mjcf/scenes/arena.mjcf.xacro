@@ -1,8 +1,7 @@
 <?xml version="1.0"?>
-<!-- A small tabletop workspace, not lekiwi_mujoco/pt_mujoco's walled-room-with-obstacles arena
-     (that's for navigation-recovery testing on a mobile base - irrelevant to a stationary arm
-     bolted to one spot). Three free (grippable) cubes and a static tray, all placed within
-     SO101's reach at tabletop height: a random sweep of shoulder_pan/lift/elbow/wrist_flex
+<!-- A small tabletop workspace for a stationary arm bolted to one spot. Three free (grippable)
+     cubes and a static tray, all placed within SO101's reach at tabletop height: a random sweep
+     of shoulder_pan/lift/elbow/wrist_flex
      within their joint ranges puts the end effector at roughly radius 0.0-0.46m around the
      base for z in [0, 0.08] (matches teleop.yaml's own max_target_reach: 0.45 closely).
      Positions below sit at 0.14-0.26m, well inside that envelope without needing extreme

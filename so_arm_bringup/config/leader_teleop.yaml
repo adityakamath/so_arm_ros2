@@ -1,5 +1,0 @@
-# Overrides for leader_follower.launch.py's leader_teleop_group teleop.launch.py include.
-# Must match control.launch.py's leader_control_overrides frame_prefix - robot_state_publisher
-# publishes TF frames under this prefix, and teleop.launch.py's IK/visualizer nodes need to
-# look up/broadcast against the same prefixed tree.
-frame_prefix: 'leader/'
