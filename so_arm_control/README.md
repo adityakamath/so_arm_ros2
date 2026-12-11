@@ -2,6 +2,16 @@
 
 The `ros2_control` setup for the SO-ARM100 family: the joint trajectory controller, Pinocchio-based Cartesian IK teleop with self-collision checking, gripper control, a gravity-sag compensator for the SO101, and the launch files that bring it all up on real hardware, mock hardware or the MuJoCo simulation.
 
+```mermaid
+flowchart LR
+    SRC["teleop_ik_node<br/>GUI sliders, replay"] --> SW["joint_state_switch_node"]
+    SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision"]
+    BR --> SO["so_arm_controller"]
+    SO --> SAG["sag_compensator"]
+    MI["arm_trajectory_controller<br/>(MoveIt)"] --> SAG
+    SAG --> HW["sts_hardware_interface<br/>servos"]
+```
+
 ## Contents
 
 | Path | Purpose |

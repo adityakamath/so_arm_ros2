@@ -6,6 +6,14 @@ MuJoCo models of the SO-ARM100 family (SO100, SO101), generated from `so_arm_des
 - **ROS simulation:** `ros2_control_hardware_type:=mujoco` runs the same launch files as the real robot against the model in `mujoco_ros2_control`.
 - **Gymnasium:** single-arm and vectorized training environments.
 
+```mermaid
+flowchart LR
+    URDF["so_arm_description<br/>URDF"] --> GEN["MJCF generator"]
+    GEN --> STAND["Standalone<br/>viewer, IK teleop"]
+    GEN --> ROSSIM["ROS simulation<br/>mujoco_ros2_control"]
+    GEN --> GYM["Gymnasium<br/>environments"]
+```
+
 ## Contents
 
 | Path | Purpose |

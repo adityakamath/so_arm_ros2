@@ -104,26 +104,24 @@ ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=
 `so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick/GUI teleop with record/replay, `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
 
 ```mermaid
-flowchart LR
-    subgraph bringup["so_arm_bringup"]
-        TELEOP["teleop.launch.py"]
-        FOLLOWER["follower.launch.py<br/>MoveIt, leader or external"]
-        LEADER["leader.launch.py<br/>leader:=local, read-only"]
-    end
-    CTRL["so_arm_control<br/>control.launch.py"]
-    TELE["so_arm_control<br/>teleop.launch.py"]
-    RR["record_replay.launch.py"]
-    CAM["wrist_camera.launch.py<br/>real hardware, SO101"]
-    MG["so_arm_moveit<br/>move_group.launch.py<br/>move_group"]
+flowchart TB
+    T["teleop.launch.py"]
+    F["follower.launch.py"]
+    V["viz.launch.py"]
 
-    TELEOP --> CTRL
-    TELEOP --> TELE
-    TELEOP --> RR
-    TELEOP --> CAM
-    FOLLOWER -->|"starts in moveit mode"| CTRL
-    FOLLOWER --> MG
-    FOLLOWER --> CAM
-    FOLLOWER -->|"leader:=local"| LEADER
+    T --> T1["control<br/>ros2_control, sag compensator"]
+    T --> T2["teleop IK<br/>joystick / GUI"]
+    T --> T3["record / replay"]
+    T -->|"wrist_camera:=true"| T4["wrist camera"]
+
+    F --> F1["control"]
+    F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
+    F -->|"in control when tracking:=true"| F3["tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
+    F -->|"wrist_camera:=true"| F4["wrist camera"]
+    F -.->|"leader:=local"| F5["leader arm<br/>leader.launch.py"]
+
+    V -->|"rviz:=true"| V1["RViz"]
+    V -->|"foxglove:=true"| V2["Foxglove"]
 ```
 
 To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
@@ -201,6 +199,7 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 ```bash
 ros2 launch so_arm_bringup follower.launch.py use_mock:=true tracking:=false  # control + move_group (MoveIt in control)
 ros2 launch so_arm_bringup viz.launch.py                                    # RViz (MotionPlanning panel) + Foxglove
+ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4      # fit the sag compensator to your arm
 ros2 launch so_arm_moveit move_group.launch.py servo:=true launch_control:=true use_mock:=true  # MoveIt Servo (joint jog) instead
 ```
 
@@ -230,7 +229,8 @@ flowchart LR
         SM["servo<br/>forward_position_controller<br/>gripper_controller"]
     end
     T["teleop.launch.py"] -->|"starts in"| TM
-    M["follower.launch.py"] -->|"starts in"| MM
+    M["follower.launch.py"] -->|"tracking:=true (default)"| TM
+    M -->|"tracking:=false"| MM
     S["move_group.launch.py<br/>servo:=true launch_control:=true"] -->|"starts in"| SM
 ```
 
@@ -252,10 +252,11 @@ ros2 service call /use_leader std_srvs/srv/SetBool "{data: false}"              
 
 ```mermaid
 flowchart LR
-    M["MoveIt<br/>(tracking false)"] --> C1["MoveIt controllers"]
-    L["Leader arm<br/>/leader/joint_states"] --> S
-    E["Your node<br/>joint_commands_ext"] --> S
-    S["tracking true:<br/>speed limit, joint limits,<br/>self-collision check"] --> C2["so_arm_controller"]
+    M["MoveIt<br/>(tracking:=false)"] --> C1["MoveIt controllers"]
+    L["Leader arm<br/>/leader/joint_states"] -->|"use_leader:=true"| S
+    E["Your node<br/>joint_commands_ext"] -->|"use_leader:=false"| S
+    W["Leader silent:<br/>rest pose"] --> S
+    S["tracking:=true<br/>speed limit, joint limits,<br/>self-collision check"] --> C2["so_arm_controller"]
 ```
 
 - **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source at start-up. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.

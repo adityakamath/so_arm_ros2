@@ -13,6 +13,14 @@ Install ROS 2 with the dependencies for `so_arm_control` and these MoveIt packag
 
 Build the workspace and source its `install/setup.bash` before running the commands below. The package is configuration and launch files; the control package builds the controller used by the arm.
 
+```mermaid
+flowchart LR
+    RV["RViz MotionPlanning panel<br/>or your own code"] -->|"plan and execute"| MG["move_group"]
+    MG -->|"FollowJointTrajectory"| AT["arm_trajectory_controller<br/>gripper_controller<br/>(so_arm_control)"]
+    AT --> HW["sag compensator<br/>and servos"]
+    HW -.->|"joint_states"| MG
+```
+
 ## Run with mock hardware
 
 ```bash
