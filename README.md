@@ -1,6 +1,6 @@
 # SO-ARM ROS 2
 
-[![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy_%7C_Kilted-blue?logo=ros)](https://docs.ros.org)
+[![ROS 2](https://img.shields.io/badge/ROS_2-Kilted-blue?logo=ros)](https://docs.ros.org)
 [![CI](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
@@ -50,7 +50,7 @@ to `/etc/udev/rules.d/`, then `sudo udevadm control --reload-rules && sudo udeva
 
 ## Installation
 
-Requires [ROS 2](https://docs.ros.org/en/kilted/) (Kilted and Jazzy) with:
+Requires [ROS 2](https://docs.ros.org/en/kilted/) (Kilted) with:
 
 - [`ros2_control`](https://control.ros.org/) and `ros2_controllers` (`joint_state_broadcaster`, `joint_trajectory_controller`)
 - [Pinocchio](https://github.com/stack-of-tasks/pinocchio) (`sudo apt install ros-kilted-pinocchio`)
@@ -196,7 +196,7 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 
 ## MoveIt
 
-[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model, with MoveIt Servo as an option. MoveIt is packaged for kilted and jazzy, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode:
+[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model, with MoveIt Servo as an option. MoveIt is packaged for kilted, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode:
 
 ```bash
 ros2 launch so_arm_bringup moveit.launch.py use_mock:=true             # control + move_group + RViz
@@ -269,7 +269,7 @@ flowchart LR
     CTL --> HW["sts_hardware_interface"]
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:<distro>` containers for Kilted and Jazzy (Lyrical also runs, but is informational). Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
+CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:kilted` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
 
 ## License
 
