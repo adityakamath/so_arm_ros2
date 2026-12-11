@@ -87,6 +87,11 @@ def spin_and_shutdown(node: Node | list[Node], executor: Executor | None = None)
         print('Received keyboard interrupt!')
     except ExternalShutdownException:
         print('Received external shutdown request!')
+    except RuntimeError:
+        # Jazzy's rclpy can fail inside take_message while SIGINT shuts the context down. That
+        # is a shutdown race, not a fault; anything raised while the context is still ok is one.
+        if rclpy.ok():
+            raise
     finally:
         if executor is not None:
             executor.shutdown()
