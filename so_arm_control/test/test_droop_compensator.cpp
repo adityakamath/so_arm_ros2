@@ -1,4 +1,4 @@
-// Unit tests of the sag_compensator chainable controller: configure-time validation, pass-through
+// Unit tests of the droop_compensator chainable controller: configure-time validation, pass-through
 // when disabled, the gravity / direction / bias terms, the command range, the offset cap and slew,
 // and the runtime `enabled` parameter. The controller is driven directly (no controller manager):
 // its reference interfaces are set by the test, and the "hardware" command interfaces are plain
@@ -19,7 +19,7 @@
 #include "pinocchio/algorithm/rnea.hpp"
 #include "pinocchio/parsers/urdf.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "so_arm_control/sag_compensator.hpp"
+#include "so_arm_control/droop_compensator.hpp"
 
 namespace
 {
@@ -85,7 +85,7 @@ Eigen::VectorXd gravity(const std::vector<double> & q3)
 }
 }  // namespace
 
-class SagCompensatorTest : public ::testing::Test
+class DroopCompensatorTest : public ::testing::Test
 {
 public:
   static void SetUpTestSuite() {rclcpp::init(0, nullptr);}
@@ -95,7 +95,7 @@ public:
   bool configure(const Options & o = Options(), const std::vector<std::string> & compensated = kCompensated)
   {
     controller_interface::ControllerInterfaceParams params;
-    params.controller_name = "sag_compensator";
+    params.controller_name = "droop_compensator";
     params.robot_description = kUrdf;
     params.update_rate = 50;
     params.controller_manager_update_rate = 50;
@@ -153,14 +153,14 @@ public:
   double position(size_t joint) const {return hardware_[joint * 2];}
   double velocity(size_t joint) const {return hardware_[joint * 2 + 1];}
 
-  so_arm_control::SagCompensator controller_;
+  so_arm_control::DroopCompensator controller_;
   std::vector<double> hardware_;
   std::vector<hardware_interface::CommandInterface::SharedPtr> handles_;
   std::vector<hardware_interface::CommandInterface::SharedPtr> references_;
   rclcpp::Time now_{0, 0, RCL_ROS_TIME};
 };
 
-TEST_F(SagCompensatorTest, DisabledPassesEveryCommandThroughUnchanged)
+TEST_F(DroopCompensatorTest, DisabledPassesEveryCommandThroughUnchanged)
 {
   Options o; o.enabled = false;
   ASSERT_TRUE(configure(o));
@@ -175,7 +175,7 @@ TEST_F(SagCompensatorTest, DisabledPassesEveryCommandThroughUnchanged)
   EXPECT_DOUBLE_EQ(velocity(0), 0.25);
 }
 
-TEST_F(SagCompensatorTest, EnabledAddsGravityTorqueOverKEffToTheCompensatedJointsOnly)
+TEST_F(DroopCompensatorTest, EnabledAddsGravityTorqueOverKEffToTheCompensatedJointsOnly)
 {
   Options o; o.k_eff = {200.0, 200.0, 200.0};  // stiff enough that the offsets stay under the cap
   ASSERT_TRUE(configure(o));
@@ -189,7 +189,7 @@ TEST_F(SagCompensatorTest, EnabledAddsGravityTorqueOverKEffToTheCompensatedJoint
   EXPECT_DOUBLE_EQ(position(3), 0.7);  // the gripper is not compensated
 }
 
-TEST_F(SagCompensatorTest, VelocityReferencesAreNeverOffset)
+TEST_F(DroopCompensatorTest, VelocityReferencesAreNeverOffset)
 {
   ASSERT_TRUE(configure());
   set_all(0.3, -0.2, 0.1);
@@ -198,7 +198,7 @@ TEST_F(SagCompensatorTest, VelocityReferencesAreNeverOffset)
   EXPECT_DOUBLE_EQ(velocity(0), 0.4);
 }
 
-TEST_F(SagCompensatorTest, BiasIsSubtractedAndFrictionFollowsTheDirectionOfMotion)
+TEST_F(DroopCompensatorTest, BiasIsSubtractedAndFrictionFollowsTheDirectionOfMotion)
 {
   Options o;
   o.k_eff = {1e12, 1e12, 1e12};  // negligible gravity term
@@ -214,7 +214,7 @@ TEST_F(SagCompensatorTest, BiasIsSubtractedAndFrictionFollowsTheDirectionOfMotio
   EXPECT_NEAR(position(0) - q, -0.01 - 0.002, 1e-8);
 }
 
-TEST_F(SagCompensatorTest, OffsetIsCappedAtMaxOffset)
+TEST_F(DroopCompensatorTest, OffsetIsCappedAtMaxOffset)
 {
   Options o; o.k_eff = {1e-3, 1e-3, 1e-3}; o.max_offset = 0.05;
   ASSERT_TRUE(configure(o));
@@ -223,7 +223,7 @@ TEST_F(SagCompensatorTest, OffsetIsCappedAtMaxOffset)
   for (size_t j = 0; j < 3; ++j) {EXPECT_LE(std::abs(position(j) - (j == 0 ? 0.3 : j == 1 ? -0.2 : 0.1)), 0.05 + 1e-12);}
 }
 
-TEST_F(SagCompensatorTest, CommandNeverLeavesTheCommandRange)
+TEST_F(DroopCompensatorTest, CommandNeverLeavesTheCommandRange)
 {
   Options o; o.k_eff = {1e-3, 1e-3, 1e-3}; o.max_offset = 1.0;
   o.command_min = {0.0, -0.3, -0.3}; o.command_max = {0.31, 0.3, 0.3};
@@ -236,7 +236,7 @@ TEST_F(SagCompensatorTest, CommandNeverLeavesTheCommandRange)
   }
 }
 
-TEST_F(SagCompensatorTest, ReferenceOutsideTheCommandRangeGetsNoOffset)
+TEST_F(DroopCompensatorTest, ReferenceOutsideTheCommandRangeGetsNoOffset)
 {
   Options o; o.command_min = {0.5, 0.5, 0.5}; o.command_max = {1.0, 1.0, 1.0};
   ASSERT_TRUE(configure(o));
@@ -247,7 +247,7 @@ TEST_F(SagCompensatorTest, ReferenceOutsideTheCommandRangeGetsNoOffset)
   EXPECT_DOUBLE_EQ(position(2), 0.1);
 }
 
-TEST_F(SagCompensatorTest, OffsetFollowsItsTargetNoFasterThanTheSlewRate)
+TEST_F(DroopCompensatorTest, OffsetFollowsItsTargetNoFasterThanTheSlewRate)
 {
   Options o; o.slew = 0.1;  // rad/s -> 0.002 rad per 20 ms update
   ASSERT_TRUE(configure(o));
@@ -258,7 +258,7 @@ TEST_F(SagCompensatorTest, OffsetFollowsItsTargetNoFasterThanTheSlewRate)
   EXPECT_NEAR(std::abs(position(0) - 0.3), 0.004, 1e-9);
 }
 
-TEST_F(SagCompensatorTest, TogglingEnabledAtRuntimeMovesTheOffsetAwayAndBack)
+TEST_F(DroopCompensatorTest, TogglingEnabledAtRuntimeMovesTheOffsetAwayAndBack)
 {
   Options o; o.enabled = false;
   ASSERT_TRUE(configure(o));
@@ -273,7 +273,7 @@ TEST_F(SagCompensatorTest, TogglingEnabledAtRuntimeMovesTheOffsetAwayAndBack)
   EXPECT_DOUBLE_EQ(position(0), 0.3);
 }
 
-TEST_F(SagCompensatorTest, RetuningKEffAtRuntimeChangesTheGravityTerm)
+TEST_F(DroopCompensatorTest, RetuningKEffAtRuntimeChangesTheGravityTerm)
 {
   Options o; o.k_eff = {200.0, 200.0, 200.0};
   ASSERT_TRUE(configure(o));
@@ -292,7 +292,7 @@ TEST_F(SagCompensatorTest, RetuningKEffAtRuntimeChangesTheGravityTerm)
   EXPECT_NEAR(position(2), 0.1 + g[2] / 100.0, 1e-9);
 }
 
-TEST_F(SagCompensatorTest, RetuningFrictionAndBiasAtRuntimeTakesEffectOnTheNextCommand)
+TEST_F(DroopCompensatorTest, RetuningFrictionAndBiasAtRuntimeTakesEffectOnTheNextCommand)
 {
   Options o; o.k_eff = {1e12, 1e12, 1e12};  // negligible gravity term
   ASSERT_TRUE(configure(o));
@@ -307,7 +307,7 @@ TEST_F(SagCompensatorTest, RetuningFrictionAndBiasAtRuntimeTakesEffectOnTheNextC
   EXPECT_NEAR(position(0) - q, 0.01 - 0.002, 1e-8);
 }
 
-TEST_F(SagCompensatorTest, RetuningTheCommandRangeAtRuntimeKeepsCommandsInsideIt)
+TEST_F(DroopCompensatorTest, RetuningTheCommandRangeAtRuntimeKeepsCommandsInsideIt)
 {
   Options o; o.k_eff = {1e-3, 1e-3, 1e-3}; o.max_offset = 1.0;  // offsets run into the cap
   ASSERT_TRUE(configure(o));
@@ -326,7 +326,7 @@ TEST_F(SagCompensatorTest, RetuningTheCommandRangeAtRuntimeKeepsCommandsInsideIt
   }
 }
 
-TEST_F(SagCompensatorTest, RuntimeRetuneRejectsBadValuesAndChangesNothing)
+TEST_F(DroopCompensatorTest, RuntimeRetuneRejectsBadValuesAndChangesNothing)
 {
   ASSERT_TRUE(configure());
   set_all(0.3, -0.2, 0.1);
@@ -343,7 +343,7 @@ TEST_F(SagCompensatorTest, RuntimeRetuneRejectsBadValuesAndChangesNothing)
   EXPECT_EQ(node->get_parameter("k_eff").as_double_array(), (std::vector<double>{20.0, 20.0, 20.0}));
 }
 
-TEST_F(SagCompensatorTest, LiveReconfigureMarkerIsPublishedAndReadOnly)
+TEST_F(DroopCompensatorTest, LiveReconfigureMarkerIsPublishedAndReadOnly)
 {
   ASSERT_TRUE(configure());
   auto node = controller_.get_node();
@@ -351,26 +351,26 @@ TEST_F(SagCompensatorTest, LiveReconfigureMarkerIsPublishedAndReadOnly)
   EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("live_reconfigure", false)).successful);
 }
 
-TEST_F(SagCompensatorTest, AnUnsetReferenceLeavesTheHardwareCommandUntouched)
+TEST_F(DroopCompensatorTest, AnUnsetReferenceLeavesTheHardwareCommandUntouched)
 {
   ASSERT_TRUE(configure());
   update(3);  // references are NaN until a controller in front of this one writes them
   for (size_t i = 0; i < hardware_.size(); ++i) {EXPECT_TRUE(std::isnan(hardware_[i])) << i;}
 }
 
-TEST_F(SagCompensatorTest, ConfigureRejectsBadParameters)
+TEST_F(DroopCompensatorTest, ConfigureRejectsBadParameters)
 {
   Options bad_k; bad_k.k_eff = {20.0, 0.0, 20.0};
   EXPECT_FALSE(configure(bad_k));
 }
 
-TEST_F(SagCompensatorTest, ConfigureRejectsAMismatchedParameterCount)
+TEST_F(DroopCompensatorTest, ConfigureRejectsAMismatchedParameterCount)
 {
   Options bad; bad.friction = {0.0, 0.0};
   EXPECT_FALSE(configure(bad));
 }
 
-TEST_F(SagCompensatorTest, ConfigureRejectsACompensatedJointTheUrdfDoesNotHave)
+TEST_F(DroopCompensatorTest, ConfigureRejectsACompensatedJointTheUrdfDoesNotHave)
 {
   EXPECT_FALSE(configure(Options(), {"shoulder_lift_joint", "elbow_flex_joint", "gripper_joint"}));
 }

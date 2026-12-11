@@ -44,8 +44,8 @@
   </default>
   <actuator>
     <position class="sts3215" inheritrange="1" joint="shoulder_pan_joint" name="shoulder_pan_joint"/>
-    <!-- shoulder_lift, elbow_flex and wrist_flex use a lower kp so they sag under gravity like the real
-           arm (static sag = torque / kp; measured on the real SO-101 at about 3x what kp 42.9 gives).
+    <!-- shoulder_lift, elbow_flex and wrist_flex use a lower kp so they droop under gravity like the real
+           arm (static droop = torque / kp; measured on the real SO-101 at about 3x what kp 42.9 gives).
            Their damping, frictionloss, armature (on the joints below) and forcerange are scaled by the same
            factor as kp, which keeps each joint's step response the same as the sts3215 default. -->
     <position class="sts3215" forcerange="-5.121 5.121" inheritrange="1" joint="shoulder_lift_joint" kp="25.74" name="shoulder_lift_joint"/>

@@ -132,7 +132,7 @@ class TestControlStackComesUp(unittest.TestCase):
             'joint_state_broadcaster': 'active',
             'state_interfaces_broadcaster': 'active',
             'so_arm_controller': 'active',
-            'sag_compensator': 'active',
+            'droop_compensator': 'active',
         }
         states = controller_states(self._node, want=want)
         for name, state in want.items():
@@ -219,7 +219,7 @@ class TestJointTrajectoryBridgeIntegration(unittest.TestCase):
             )
 
 
-class TestSagCompensatorIntegration(unittest.TestCase):
+class TestDroopCompensatorIntegration(unittest.TestCase):
     """
     Check compensation offsets through mock hardware that echoes joint commands.
 
@@ -231,9 +231,9 @@ class TestSagCompensatorIntegration(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._node = make_node('test_control_launch_sag')
+        cls._node = make_node('test_control_launch_droop')
         cls._pub = cls._node.create_publisher(JointState, '/joint_commands', 10)
-        cls._set = cls._node.create_client(SetParameters, '/sag_compensator/set_parameters')
+        cls._set = cls._node.create_client(SetParameters, '/droop_compensator/set_parameters')
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline and cls._pub.get_subscription_count() == 0:
             rclpy.spin_once(cls._node, timeout_sec=0.2)

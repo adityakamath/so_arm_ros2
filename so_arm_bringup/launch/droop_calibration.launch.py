@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-Launch the automated sag-compensator calibration.
+Launch the automated droop-compensator calibration.
 
-Brings up the MoveIt stack (follower.launch.py) and runs sag_calibration_node against it, then
+Brings up the MoveIt stack (follower.launch.py) and runs droop_calibration_node against it, then
 shuts everything down when the node is done.
 
-    ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4
+    ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=COM4
 
 The node switches the compensator off, sweeps rest -> ready -> rest `rounds` times, fits k_eff,
-friction_offset and bias, writes them into sag_compensator.yaml, retunes the running controller
+friction_offset and bias, writes them into droop_compensator.yaml, retunes the running controller
 with them, and sweeps `verify_rounds` more times with the compensator on to check the error fell.
 Needs MoveIt installed (see so_arm_moveit's README), like follower.launch.py's moveit mode. See
-sag_calibration_node.py and so_arm_control's README ("Fitting your arm").
+droop_calibration_node.py and so_arm_control's README ("Fitting your arm").
 """
 
 from launch import LaunchDescription
@@ -32,7 +32,7 @@ STACK_ARGUMENTS = {
     'serial_port': ('', 'Serial port, e.g. COM4; empty uses the xacro default (/dev/ttySERVO)'),
     'use_mock': (
         '',
-        'true: mock hardware (no sag, so only for trying the procedure with apply:=false)',
+        'true: mock hardware (no droop, so only for trying the procedure with apply:=false)',
     ),
     'wrist_camera': ('false', 'Start the wrist camera driver (not needed for the calibration)'),
     'wrist_camera_urdf': (
@@ -57,7 +57,7 @@ NODE_ARGUMENTS = {
     'average_time': ('1.0', 'Seconds of /joint_states averaged per measurement', float),
     'max_joint_speed': ('0.35', 'rad/s, limits how fast the sweep moves', float),
     'apply': ('true', 'false: measure and fit only, change nothing', bool),
-    'profile': ('real', 'Block of sag_compensator.yaml to update', str),
+    'profile': ('real', 'Block of droop_compensator.yaml to update', str),
     'min_improvement': (
         '2.0',
         'Interior-pose error must fall this many times on every joint',
@@ -70,12 +70,12 @@ NODE_ARGUMENTS = {
     ),
     'config_source': (
         '',
-        'Workspace copy of sag_compensator.yaml; empty: found from the install tree',
+        'Workspace copy of droop_compensator.yaml; empty: found from the install tree',
         str,
     ),
     'output_dir': (
         '',
-        'Where the CSVs, backups and report go; empty: ./sag_calibration/<time>',
+        'Where the CSVs, backups and report go; empty: ./droop_calibration/<time>',
         str,
     ),
     'startup_timeout': ('150.0', 'Seconds to wait for the stack to come up', float),
@@ -114,8 +114,8 @@ def generate_launch_description():
     parameters['use_mock'] = ParameterValue(LaunchConfiguration('use_mock'), value_type=str)
     calibration = Node(
         package='so_arm_control',
-        executable='sag_calibration_node',
-        name='sag_calibration',
+        executable='droop_calibration_node',
+        name='droop_calibration',
         output='screen',
         parameters=[parameters],
     )
@@ -124,7 +124,7 @@ def generate_launch_description():
     stop_when_done = RegisterEventHandler(
         OnProcessExit(
             target_action=calibration,
-            on_exit=[EmitEvent(event=Shutdown(reason='sag calibration finished'))],
+            on_exit=[EmitEvent(event=Shutdown(reason='droop calibration finished'))],
         )
     )
 

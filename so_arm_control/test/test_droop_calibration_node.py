@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test sag_calibration_node's input handling.
+Test droop_calibration_node's input handling.
 
 No stack and no hardware: the SRDF rest/ready lookup, pose validation and the refusal to fit mock
 hardware.
@@ -9,12 +9,12 @@ hardware.
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 import pytest
 from rclpy.parameter import Parameter
-from so_arm_control.sag_calibration_node import CalibrationError, SagCalibration
+from so_arm_control.droop_calibration_node import CalibrationError, DroopCalibration
 
 
 @pytest.fixture
 def node():
-    n = SagCalibration()
+    n = DroopCalibration()
     yield n
     n.destroy_node()
 

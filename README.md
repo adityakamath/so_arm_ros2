@@ -109,12 +109,12 @@ flowchart TB
     F["follower.launch.py"]
     V["viz.launch.py"]
 
-    T --> T1["Control<br/>ros2_control, sag compensator"]
+    T --> T1["Control<br/>ros2_control, droop compensator"]
     T --> T2["Teleop IK<br/>joystick, GUI sliders"]
     T --> T3["Record / replay<br/>teach and repeat"]
     T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
 
-    F --> F1["Control<br/>ros2_control, sag compensator"]
+    F --> F1["Control<br/>ros2_control, droop compensator"]
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
     F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
     F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
@@ -174,7 +174,7 @@ Teleoperation is configured for a **Steam Deck** used as a generic joystick, not
 |------|--------------|
 | [`so_arm_description/config/urdf_config.yaml`](so_arm_description/config/urdf_config.yaml) | Servo serial port, motor IDs, PID coefficients, mock mode, optional start pose |
 | [`so_arm_control/config/control.yaml`](so_arm_control/config/control.yaml) | Controller manager and `so_arm_controller` |
-| [`so_arm_control/config/sag_compensator.yaml`](so_arm_control/config/sag_compensator.yaml) | SO101 gravity-sag compensation: fitted per arm, or `enabled: false` (see [Sag compensation](#sag-compensation)) |
+| [`so_arm_control/config/droop_compensator.yaml`](so_arm_control/config/droop_compensator.yaml) | SO101 gravity-droop compensation: fitted per arm, or `enabled: false` (see [Droop compensation](#droop-compensation)) |
 | [`so_arm_control/config/teleop.yaml`](so_arm_control/config/teleop.yaml) | Joystick buttons/axes, `teleop_ik_node` parameters (including gripper compliance) |
 | [`so_arm_control/config/joint_trajectory_bridge.yaml`](so_arm_control/config/joint_trajectory_bridge.yaml) | Self-collision-check tolerances every control path routes through |
 | [`so_arm_bringup/config/record_replay.yaml`](so_arm_bringup/config/record_replay.yaml) | Teach-and-repeat recordings directory, topics, replay loop count |
@@ -184,9 +184,9 @@ Teleoperation is configured for a **Steam Deck** used as a generic joystick, not
 
 `ros2_control_hardware_type:=mujoco` runs the same launch files against a MuJoCo model instead of the hardware. The model is generated at launch from the URDF by [`so_arm_mujoco`](so_arm_mujoco/README.md), which is also usable standalone with no ROS. `mujoco_ros2_plugins` and `mujoco_ros2_control_plugins` add a simulated `/emergency_stop` and, for SO101, the wrist camera on `/image_raw`/`/camera_info`, matching the real driver's topics. The dynamics are approximate (see [`so_arm_mujoco`'s Limitations](so_arm_mujoco/README.md#limitations)): use this mode for integration and graph testing, not for validating precise hardware dynamics. To watch a headless run (`mujoco_headless:=true`) from another machine, run `foxglove_bridge` and connect [Foxglove](https://foxglove.dev/) to `ws://<host>:8765`.
 
-## Sag compensation
+## Droop compensation
 
-The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chained controller, `sag_compensator`, in front of the hardware offsets every arm command to cancel it, for MoveIt, Servo, teleop and replay alike. The shipped values were fitted on one SO101 and only apply between the `rest` and `ready` poses: refit them for your arm in [`sag_compensator.yaml`](so_arm_control/config/sag_compensator.yaml), or set `enabled: false`. Toggle it live with `ros2 param set /sag_compensator enabled true|false`. See [`so_arm_control`](so_arm_control/README.md#sag-compensator).
+The SO101's shoulder, elbow and wrist servos droop under the arm's weight. A chained controller, `droop_compensator`, in front of the hardware offsets every arm command to cancel it, for MoveIt, Servo, teleop and replay alike. The shipped values were fitted on one SO101 and only apply between the `rest` and `ready` poses: refit them for your arm in [`droop_compensator.yaml`](so_arm_control/config/droop_compensator.yaml), or set `enabled: false`. Toggle it live with `ros2 param set /droop_compensator enabled true|false`. See [`so_arm_control`](so_arm_control/README.md#droop-compensator).
 
 ## Gripper compliance (experimental, untested)
 
@@ -199,7 +199,7 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 ```bash
 ros2 launch so_arm_bringup follower.launch.py use_mock:=true  # control + move_group (MoveIt in control)
 ros2 launch so_arm_bringup viz.launch.py                                    # RViz (MotionPlanning panel) + Foxglove
-ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4      # fit the sag compensator to your arm
+ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=COM4      # fit the droop compensator to your arm
 ros2 launch so_arm_moveit move_group.launch.py servo:=true launch_control:=true use_mock:=true  # MoveIt Servo (joint jog) instead
 ```
 

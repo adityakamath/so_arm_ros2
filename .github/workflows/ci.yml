@@ -127,7 +127,7 @@ jobs:
           . /opt/ros/${{ matrix.ros_distro }}/setup.sh
           colcon build --packages-select so_arm_control so_arm_bringup so_arm_description so_arm_moveit so_arm_mujoco sts_hardware_interface
 
-      - name: gtest (so_arm_control sag_compensator)
+      - name: gtest (so_arm_control droop_compensator)
         # The C++ chainable controller. Only this test is registered with colcon test: the
         # Python tests below run one file per pytest invocation (numpy ABI), not as one process.
         run: |
