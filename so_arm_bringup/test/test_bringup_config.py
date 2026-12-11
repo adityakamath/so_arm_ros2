@@ -379,6 +379,7 @@ def test_clock_default_follows_selected_hardware(package, filename, hardware):
 
 
 class TestTrackingConfig:
+
     def test_defaults_exist_and_name_the_tracking_topic_and_cap(self):
         config = yaml.safe_load((Path(_PKG_SRC) / 'config' / 'tracking.yaml').read_text())
         switch = config['/**/joint_state_switch_node']['ros__parameters']
@@ -399,6 +400,7 @@ def _dict_parameters(result, executable):
 
 
 class TestTrackingAndUseLeaderArguments:
+
     def test_defaults_track_the_leader_from_start_up(self):
         result = _follower_leader_actions('remote')
         assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is True
@@ -419,6 +421,7 @@ class TestTrackingAndUseLeaderArguments:
 
 
 class TestVizLaunch:
+
     def test_viz_starts_only_rviz(self):
         path = Path(_PKG_SRC) / 'launch' / 'viz.launch.py'
         spec = importlib.util.spec_from_file_location('viz_launch', path)

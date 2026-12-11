@@ -71,6 +71,7 @@ class CalibrationError(Exception):
 
 
 class SagCalibration(Node):
+
     def __init__(self):
         super().__init__('sag_calibration')
         declare = self.declare_parameter

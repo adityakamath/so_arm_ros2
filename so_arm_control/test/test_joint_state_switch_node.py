@@ -228,6 +228,7 @@ class TestOnTimer:
 
 
 class TestSeedingAndSpeedCap:
+
     def _two_services(self):
         return [
             {'name': 'leader', 'active': False, 'latest': None, 'own_service': '/l',

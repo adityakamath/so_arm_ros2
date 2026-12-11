@@ -55,6 +55,7 @@ class TrackingState:
 
 
 class TrackingManagerNode(Node):
+
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('tracking_manager_node', parameter_overrides=parameter_overrides)
         self.declare_parameter(
