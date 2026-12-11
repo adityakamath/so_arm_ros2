@@ -7,9 +7,11 @@ flowchart LR
     SRC["Command sources<br/>teleop_ik_node, GUI sliders, replay"] --> SW["joint_state_switch_node<br/>picks one source"]
     SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision check"]
     BR --> SO["so_arm_controller"]
-    SO --> SAG["sag_compensator<br/>gravity offset"]
+    SO --> SAG["sag_compensator<br/>gravity offset, arm joints"]
     MI["arm_trajectory_controller<br/>MoveIt"] --> SAG
+    FP["forward_position_controller<br/>MoveIt Servo"] --> SAG
     SAG --> HW["sts_hardware_interface<br/>servos"]
+    GR["gripper_controller<br/>MoveIt, Servo"] --> HW
 ```
 
 ## Contents
@@ -116,6 +118,14 @@ Two `ros2_control` controllers can't command the same joint at once, so `control
 | `moveit` | `arm_trajectory_controller` (arm only) + `gripper_controller` (`gripper_cmd` action) | MoveIt planned execution |
 | `servo` | `forward_position_controller` (arm only) + `gripper_controller` | MoveIt Servo (`move_group.launch.py servo:=true launch_control:=true`) |
 
+```mermaid
+flowchart LR
+    T["controller_mode:=teleop"] --> T1["so_arm_controller"]
+    M["controller_mode:=moveit"] --> M1["arm_trajectory_controller<br/>gripper_controller"]
+    V["controller_mode:=servo"] --> V1["forward_position_controller<br/>gripper_controller"]
+    A["always active"] --> A1["joint_state_broadcaster<br/>state_interfaces_broadcaster<br/>sag_compensator"]
+```
+
 Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.launch.py` passes `teleop`, `follower.launch.py` passes `moveit`, and `move_group.launch.py servo:=true launch_control:=true` passes `servo`. Only `follower.launch.py` switches modes while it runs: its `tracking_manager_node` swaps the `moveit` and `teleop` controllers when `tracking` changes (see so_arm_bringup's README). A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
 
 ## Configuration
@@ -166,6 +176,15 @@ If the arm buzzes under streamed teleop, set the three `friction_offset` values 
 #### Automated fitting
 
 One command fits the compensator to your arm, writes the result into its config and checks it worked. It automates the manual [steps below](#fitting-your-arm). The launch file lives in `so_arm_bringup` (it starts the MoveIt stack); the node (`sag_calibration_node`) and its numeric half (`utilities/sag_fit.py`) live here:
+
+```mermaid
+flowchart LR
+    S["Start<br/>tracking:=false"] --> MS["Measure<br/>rounds:=N"]
+    MS --> F["Fit<br/>k_eff, friction_offset, bias"]
+    F --> W["Write<br/>source and installed yaml, backups"]
+    W --> VF["Verify<br/>verify_rounds:=N"]
+    VF -->|"below min_improvement"| RB["Roll back<br/>rollback_on_failure:=true"]
+```
 
 ```bash
 ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4

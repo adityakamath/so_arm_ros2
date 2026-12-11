@@ -105,6 +105,14 @@ teleop and Gymnasium entry points do not yet expose the new joint option.
 
 ### ROS simulation
 
+```mermaid
+flowchart LR
+    L["control.launch.py<br/>ros2_control_hardware_type:=mujoco"] --> CM["controller_manager<br/>same controllers as the real arm"]
+    CM --> MR["mujoco_ros2_control<br/>MuJoCo model of the arm"]
+    MR -.->|"joint_states"| CM
+    PL["mujoco_ros2_control_plugins.yaml<br/>/emergency_stop, wrist camera"] --> MR
+```
+
 ```bash
 colcon build --packages-up-to so_arm_bringup && . install/setup.bash
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco

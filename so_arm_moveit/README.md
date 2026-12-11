@@ -69,11 +69,27 @@ The configured MoveIt velocity and acceleration limits are model-derived. The de
 
 `follower.launch.py` runs MoveIt while the `tracking` service is `false` (start with `tracking:=false`). Tracking (the leader arm with `leader:=local|remote`, or your own node's commands; the default) stops MoveIt's controllers, so plans cannot execute until you set `tracking` to false (`{data: false}`); `move_group` and RViz keep running and plan from the arm's measured pose. Starting to track is refused while MoveIt is executing a trajectory. Open RViz with `ros2 launch so_arm_bringup viz.launch.py`. See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
 
+```mermaid
+flowchart LR
+    F["follower.launch.py"] --> TR1["tracking:=false<br/>MoveIt in control"]
+    F --> TR2["tracking:=true<br/>so_arm_controller in control"]
+    TR1 -->|"plan and execute"| MG["move_group"]
+    TR2 -.->|"plans can't execute"| MG
+```
+
 ## MoveIt Servo
 
 ```bash
 ros2 launch so_arm_moveit move_group.launch.py model:=so101 use_mock:=true \
   servo:=true launch_control:=true
+```
+
+```mermaid
+flowchart LR
+    JJ["JointJog<br/>/servo_node/delta_joint_cmds"] --> SV["servo_node<br/>joint limits, collision checks"]
+    LS["leader_servo_node<br/>leader_servo:=true"] --> SV
+    SV --> FP["forward_position_controller"]
+    LS -->|"ParallelGripperCommand"| GC["gripper_controller"]
 ```
 
 Servo is an option of `move_group.launch.py` only; `so_arm_bringup`'s `moveit.launch.py` always plans. `launch_control:=true` starts the control stack in the `servo` mode. To use a control stack you started yourself, start it with `controller_mode:=servo`.
