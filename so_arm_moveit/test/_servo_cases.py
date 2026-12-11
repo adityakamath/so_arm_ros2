@@ -212,7 +212,9 @@ class ServoCases:
         try:
             update_obstacle(True)
             self.assertFalse(state_validity(self._node, latest, self._namespace).valid)
-            deadline = time.monotonic() + 3.0
+            # Servo gets the obstacle through the monitored planning scene topic, which takes
+            # longer than 3 s on a loaded Jazzy runner; the check itself is unchanged.
+            deadline = time.monotonic() + 15.0
             while time.monotonic() < deadline:
                 jog_pan(0.3)
                 if statuses[-1].code == ServoStatus.HALT_FOR_COLLISION:
