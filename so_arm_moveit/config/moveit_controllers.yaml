@@ -1,7 +1,7 @@
 # MoveIt executes through the controllers of so_arm_control's `moveit` controller mode
 # (config/controller_modes.yaml in so_arm_control): an arm-only trajectory controller plus the
 # gripper action controller. They are only active in that mode, so start the control stack with
-# `controller_mode:=moveit` (so_arm_bringup's moveit.launch.py does).
+# `controller_mode:=moveit` (so_arm_bringup's follower.launch.py does).
 moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
 
 moveit_simple_controller_manager:

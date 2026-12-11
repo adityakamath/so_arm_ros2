@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "pinocchio/multibody/data.hpp"
 #include "pinocchio/multibody/model.hpp"
+#include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "rclcpp/node_interfaces/node_parameters_interface.hpp"
 
 namespace so_arm_control
@@ -85,17 +87,24 @@ private:
   // One compensated joint: where its reference and pinocchio coordinates are, and its model.
   struct Compensated
   {
-    size_t joint_index;  // into joints_
-    pinocchio::Index idx_v;
-    double k_eff;
-    double friction_offset;
-    double bias;
-    double command_min;
-    double command_max;
-    double last_reference;
-    double direction;
-    double offset;
+    size_t joint_index = 0;  // into joints_
+    pinocchio::Index idx_v = 0;
+    // The five tuning values can be changed at runtime (on_parameters_set, parameter service
+    // thread) while update_and_write_commands reads them in the real-time loop, hence atomic.
+    std::atomic<double> k_eff{1.0};
+    std::atomic<double> friction_offset{0.0};
+    std::atomic<double> bias{0.0};
+    std::atomic<double> command_min{0.0};
+    std::atomic<double> command_max{0.0};
+    double last_reference = 0.0;
+    double direction = 0.0;
+    double offset = 0.0;
   };
+
+  // Validates and applies a runtime change of `enabled` and of the per-joint tuning arrays
+  // (k_eff, friction_offset, bias, command_min, command_max). Before the first configure the
+  // arrays are accepted untouched: on_configure reads them.
+  rcl_interfaces::msg::SetParametersResult on_parameters_set(const std::vector<rclcpp::Parameter> & parameters);
 
   size_t ref_index(size_t joint, size_t iface) const {return joint * interfaces_.size() + iface;}
 
@@ -109,6 +118,9 @@ private:
   std::vector<std::string> interfaces_;
   size_t position_interface_ = 0;
   std::vector<Compensated> compensated_;
+  // Held while compensated_ is rebuilt (on_configure) and while on_parameters_set writes into it.
+  // The real-time update loop never takes it: it only reads the atomics above.
+  std::mutex tuning_mutex_;
   std::vector<pinocchio::Index> joint_idx_q_;  // per joints_ entry, or size_t(-1) if not in the model
 
   pinocchio::Model model_;

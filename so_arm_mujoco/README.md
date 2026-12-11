@@ -6,6 +6,14 @@ MuJoCo models of the SO-ARM100 family (SO100, SO101), generated from `so_arm_des
 - **ROS simulation:** `ros2_control_hardware_type:=mujoco` runs the same launch files as the real robot against the model in `mujoco_ros2_control`.
 - **Gymnasium:** single-arm and vectorized training environments.
 
+```mermaid
+flowchart LR
+    URDF["so_arm_description<br/>URDF"] --> GEN["MJCF generator<br/>simulation.py"]
+    GEN --> STAND["Standalone<br/>viewer, IK teleop"]
+    GEN --> ROSSIM["ROS simulation<br/>mujoco_ros2_control"]
+    GEN --> GYM["Gymnasium<br/>environments"]
+```
+
 ## Contents
 
 | Path | Purpose |
@@ -96,6 +104,14 @@ along with the camera selection and wrist calibration bounds. The standalone Car
 teleop and Gymnasium entry points do not yet expose the new joint option.
 
 ### ROS simulation
+
+```mermaid
+flowchart LR
+    L["control.launch.py<br/>ros2_control_hardware_type:=mujoco"] --> CM["controller_manager<br/>same controllers as the real arm"]
+    CM --> MR["mujoco_ros2_control<br/>MuJoCo model of the arm"]
+    MR -.->|"joint_states"| CM
+    PL["mujoco_ros2_control_plugins.yaml<br/>/emergency_stop, wrist camera"] --> MR
+```
 
 ```bash
 colcon build --packages-up-to so_arm_bringup && . install/setup.bash

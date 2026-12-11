@@ -6,7 +6,8 @@ Single-arm SO-ARM teleop bringup (was so_arm.launch.py): composes so_arm_control
 control.launch.py + teleop.launch.py with so_arm_bringup's own record_replay.launch.py and
 (wrist_camera:=true + real hardware + wrist_camera_urdf:=true) wrist_camera.launch.py.
 wrist_camera_urdf also gates the URDF-side mount/links, and disabling it implies no camera node
-either. moveit.launch.py is the MoveIt counterpart.
+either. follower.launch.py is the MoveIt counterpart; the two are separate on purpose (the
+leader arm belongs to that one only).
 """
 
 from ament_index_python.packages import get_package_share_directory

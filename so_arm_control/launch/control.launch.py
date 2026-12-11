@@ -70,7 +70,7 @@ def launch_setup(context):
         frame_prefix = f'{namespace}/'
 
     # Event callbacks do not retain PushRosNamespace's visit context. Give spawners
-    # absolute names, including any parent namespace.
+    # absolute names, including any parent namespace (e.g. a pushed /leader).
     ros_namespace = make_namespace_absolute(
         prefix_namespace(context.launch_configurations.get('ros_namespace', ''), namespace)
     )

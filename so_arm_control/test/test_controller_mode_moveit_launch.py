@@ -10,7 +10,7 @@ joints - is not. Needs no MoveIt; so_arm_moveit's own launch tests cover MoveIt 
 import unittest
 
 from _launch_helpers import mode_description
-from launch_test_support import controller_states, make_node, wait_for_action
+from launch_test_support import assert_clean_exits, controller_states, make_node, wait_for_action
 import launch_testing
 import pytest
 
@@ -60,9 +60,4 @@ class TestMoveitMode(unittest.TestCase):
 class TestProcessExit(unittest.TestCase):
 
     def test_exit_codes(self, proc_info):
-        for info in proc_info:
-            self.assertIn(
-                info.returncode,
-                [0, -2],
-                f'Proc {info.process_name} exited with code {info.returncode}',
-            )
+        assert_clean_exits(self, proc_info)

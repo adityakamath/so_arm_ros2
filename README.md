@@ -4,7 +4,7 @@
 [![CI](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick/GUI teleoperation with self-collision checking, gripper control, teach-and-repeat record/replay, an optional wrist camera (SO101), and a MuJoCo simulation.
+ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick/GUI teleoperation with self-collision checking, gripper control, teach-and-repeat record/replay, an optional wrist camera (SO101), a dual-arm leader-follower mode, an interface for your own node (visual servoing, a learned policy) to command joint positions, and a MuJoCo simulation.
 
 > [!WARNING]
 > **The `jazzy` branch has not been tested with real hardware.**
@@ -91,36 +91,37 @@ colcon build --packages-select mujoco_ros2_plugins
 ## Running
 
 ```bash
-ros2 launch so_arm_bringup teleop.launch.py                                    # single arm, real hardware
+ros2 launch so_arm_bringup teleop.launch.py                                    # joystick/GUI IK teleop + record/replay, real hardware
 ros2 launch so_arm_bringup teleop.launch.py model:=so100                       # so100 instead of so101
 ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo simulation
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + graspable cubes/tray
 ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1                    # everything under /arm1, tf frames "arm1/..."
-ros2 launch so_arm_bringup moveit.launch.py                                    # MoveIt (RViz + move_group) instead of teleop
+ros2 launch so_arm_bringup follower.launch.py                                  # MoveIt in control; tracking:=true = the arm tracks a leader or your own node
+ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true  # a read-only leader arm drives this one
 ```
 
-`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch:
+`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick/GUI teleop with record/replay, `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
 
 ```mermaid
-flowchart LR
-    subgraph bringup["so_arm_bringup"]
-        TELEOP["teleop.launch.py"]
-        MOVEIT["moveit.launch.py"]
-    end
-    CTRL["so_arm_control<br/>control.launch.py"]
-    TELE["so_arm_control<br/>teleop.launch.py"]
-    RR["record_replay.launch.py"]
-    CAM["wrist_camera.launch.py<br/>real hardware, SO101"]
-    MG["so_arm_moveit<br/>move_group.launch.py<br/>RViz and move_group"]
+flowchart TB
+    T["teleop.launch.py"]
+    F["follower.launch.py"]
+    V["viz.launch.py"]
 
-    TELEOP --> CTRL
-    TELEOP --> TELE
-    TELEOP --> RR
-    TELEOP --> CAM
-    MOVEIT -->|"MoveIt controller mode"| CTRL
-    MOVEIT --> MG
-    MOVEIT --> CAM
+    T --> T1["Control<br/>ros2_control, sag compensator"]
+    T --> T2["Teleop IK<br/>joystick, GUI sliders"]
+    T --> T3["Record / replay<br/>teach and repeat"]
+    T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
+
+    F --> F1["Control<br/>ros2_control, sag compensator"]
+    F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
+    F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
+    F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
+    F -.->|"leader:=local"| F5["Leader arm<br/>leader.launch.py"]
+
+    V -->|"rviz:=true"| V1["RViz<br/>MotionPlanning panel"]
+    V -->|"foxglove:=true"| V2["Foxglove<br/>foxglove_bridge"]
 ```
 
 To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
@@ -193,10 +194,13 @@ The SO101's shoulder, elbow and wrist servos sag under the arm's weight. A chain
 
 ## MoveIt
 
-[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model, with MoveIt Servo as an option of `move_group.launch.py`. MoveIt is packaged for jazzy, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode:
+[`so_arm_moveit`](so_arm_moveit/README.md) plans and executes motions for either model; MoveIt Servo is an option of its `move_group.launch.py`. MoveIt is packaged for jazzy, and its launch tests run in CI. One command starts everything, with the control stack in the MoveIt mode (and the tracking path next to it, see [Leader arm and external control](#leader-arm-and-external-control)):
 
 ```bash
-ros2 launch so_arm_bringup moveit.launch.py use_mock:=true             # control + move_group + RViz
+ros2 launch so_arm_bringup follower.launch.py use_mock:=true  # control + move_group (MoveIt in control)
+ros2 launch so_arm_bringup viz.launch.py                                    # RViz (MotionPlanning panel) + Foxglove
+ros2 launch so_arm_bringup sag_calibration.launch.py serial_port:=COM4      # fit the sag compensator to your arm
+ros2 launch so_arm_moveit move_group.launch.py servo:=true launch_control:=true use_mock:=true  # MoveIt Servo (joint jog) instead
 ```
 
 Or run MoveIt next to a control stack you started yourself:
@@ -220,16 +224,47 @@ MoveIt needs different controllers than teleop, and two controllers can't comman
 ```mermaid
 flowchart LR
     subgraph modes["Controller modes, one active at a time"]
-        TM["teleop (default)<br/>so_arm_controller"]
-        MM["moveit<br/>arm_trajectory_controller<br/>gripper_controller"]
-        SM["servo<br/>forward_position_controller<br/>gripper_controller"]
+        TM["Teleop mode, default<br/>so_arm_controller"]
+        MM["MoveIt mode<br/>arm_trajectory_controller<br/>gripper_controller"]
+        SM["Servo mode<br/>forward_position_controller<br/>gripper_controller"]
     end
     T["teleop.launch.py"] -->|"starts in"| TM
-    M["moveit.launch.py"] -->|"starts in"| MM
-    S["control.launch.py controller_mode:=servo"] -->|"starts in"| SM
+    F["follower.launch.py"] -->|"tracking:=true"| TM
+    F -->|"tracking:=false"| MM
+    S["move_group.launch.py"] -->|"servo:=true launch_control:=true"| SM
 ```
 
-Each path starts the control stack in its own mode and nothing switches it afterwards: `teleop.launch.py` in `teleop`, `moveit.launch.py` in `moveit`, `control.launch.py controller_mode:=servo` in `servo`. `moveit.launch.py` has no teleop or record/replay (use `teleop.launch.py` for those). To run `move_group` on its own next to a control stack you start yourself, start that stack in the matching mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
+Each launch starts the control stack in its own controller mode: `teleop.launch.py` in `teleop`, `follower.launch.py` in `moveit`, and `move_group.launch.py servo:=true launch_control:=true` in `servo`. Only `follower.launch.py` switches modes while it runs: the `tracking` service swaps `moveit` for `teleop` (tracking a leader or an external client), and back. `follower.launch.py` has no joystick teleop or record/replay (use `teleop.launch.py` for those). To run `move_group` on its own next to a control stack you start yourself, start that stack in the matching mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
+
+## Leader arm and external control
+
+`follower.launch.py` starts with MoveIt in control (`tracking:=false`, the default); `tracking:=true` at launch, or the `tracking` service, hands the arm to *tracking* a stream of joint positions instead. The stream is either a leader arm (`use_leader`, true by default) or your own node. The follower always starts at the rest pose.
+
+```bash
+ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true   # leader arm on this PC, tracked at start-up
+ros2 launch so_arm_bringup follower.launch.py leader:=remote tracking:=true             # leader.launch.py runs elsewhere
+ros2 launch so_arm_bringup follower.launch.py tracking:=true use_leader:=false          # track your own node (joint_commands_ext)
+ros2 launch so_arm_bringup follower.launch.py                                           # start with MoveIt in control (the default)
+ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"                       # MoveIt in control ...
+ros2 service call /tracking std_srvs/srv/SetBool "{data: true}"                        # ... track again
+ros2 service call /use_leader std_srvs/srv/SetBool "{data: false}"                     # while tracking: your node instead of the leader
+```
+
+```mermaid
+flowchart LR
+    M["MoveIt<br/>tracking:=false"] --> C1["MoveIt controllers<br/>arm_trajectory_controller<br/>gripper_controller"]
+    L["Leader arm<br/>/leader/joint_states"] -->|"use_leader:=true"| S
+    E["Your node<br/>joint_commands_ext"] -->|"use_leader:=false"| S
+    W["Leader watchdog<br/>rest pose when the leader is silent"] --> S
+    S["Tracking<br/>tracking:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
+```
+
+- **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source once tracking starts. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.
+- **Your own node** (visual servoing, a learned policy): publish `sensor_msgs/JointState` positions, any subset of the joints, to `joint_commands_ext` at 10-60 Hz (with `use_leader:=false`, or switch with the `use_leader` service). With a leader attached, `use_leader false` (while tracking) makes the follower take your node's commands instead of the leader's; `use_leader true` goes back. Commands pass the same joint limits and self-collision check, with a speed cap of 1.5 rad/s per joint on your node's commands. Read `/joint_states` and `/robot_description` (for pinocchio or your own kinematics) from outside this repository; nothing needs to be edited here. `tracking_config:=<yaml>` overrides the defaults.
+- **Starting to track** is refused while the e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in control. The e-stop works in every mode: `/emergency_stop` (`SetBool`) or the `/emergency_stop_toggle` trigger. The latched `tracking_active` and `use_leader_active` topics say what is in control.
+- Joystick teleop (`teleop.launch.py`) is separate and has no leader option. The follower can be real or mocked; the leader is always real.
+
+See [`so_arm_bringup`'s README](so_arm_bringup/README.md#who-commands-the-follower-tracking) for the interface, the parameters and the leader's failure behaviour.
 
 ## Tests
 
@@ -259,16 +294,16 @@ Every teleop input reaches the arm along one path, and replay always takes prior
 
 ```mermaid
 flowchart LR
-    JOY["Joystick"] --> IK["teleop_ik_node"]
+    JOY["Joystick"] --> IK["teleop_ik_node<br/>Cartesian IK"]
     IK -->|"ik"| SW["joint_state_switch_node<br/>priority: replay, gui, ik"]
     GUI["GUI sliders"] -->|"gui"| SW
-    REP["record_replay_node"] -->|"replay"| SW
-    SW --> BR["joint_trajectory_bridge_node<br/>self-collision check"]
+    REP["record_replay_node<br/>teach and repeat"] -->|"replay"| SW
+    SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision check"]
     BR --> CTL["so_arm_controller"]
-    CTL --> HW["sts_hardware_interface"]
+    CTL --> HW["sts_hardware_interface<br/>servos"]
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:jazzy` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `moveit.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
+CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:jazzy` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](so_arm_control/README.md#controller-modes), the composed `teleop.launch.py` with and without a `namespace`, `follower.launch.py`, the SO100 as well as the SO101, and `so_arm_moveit` end to end.
 
 ## License
 

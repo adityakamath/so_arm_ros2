@@ -2,6 +2,17 @@
 
 URDF/xacro models of the SO-ARM100 family: SO100 and SO101, 5-DOF + gripper arms. The MuJoCo model (`so_arm_mujoco`) and the controllers and launch files (`so_arm_control`) are all generated from these files.
 
+```mermaid
+flowchart LR
+    CFG["urdf_config.yaml<br/>your arm's values"] --> XACRO["xacro<br/>so101 or so100"]
+    GEO["urdf, meshes<br/>geometry"] --> XACRO
+    WR["Six-DOF wrist<br/>6dof:=true, so101 only"] -.-> XACRO
+    XACRO --> URDF["robot_description<br/>URDF"]
+    URDF --> CTRL["so_arm_control<br/>ros2_control, TF"]
+    URDF --> MV["so_arm_moveit<br/>planning model"]
+    URDF --> MJ["so_arm_mujoco<br/>simulation model"]
+```
+
 ## Contents
 
 | Path | Purpose |
@@ -51,6 +62,35 @@ Joint origins and colours are not arguments; they live in `*.common.xacro`. Edit
 
 ## Frames
 
+The arm is one kinematic chain from `base_link` to the gripper; `6dof:=true` inserts a wrist yaw joint and link before the roll.
+
+```mermaid
+flowchart LR
+    B["base_link"] -->|"shoulder_pan_joint"| S["shoulder_link"]
+    S -->|"shoulder_lift_joint"| U["upper_arm_link"]
+    U -->|"elbow_flex_joint"| L["lower_arm_link"]
+    L -->|"wrist_flex_joint"| W["wrist_link"]
+    W -->|"wrist_roll_joint<br/>6dof:=false"| G["gripper_link"]
+    W -.->|"wrist_yaw_joint<br/>6dof:=true"| Y["wrist_yaw_link<br/>6dof:=true"]
+    Y -.->|"wrist_roll_joint<br/>6dof:=true"| G
+```
+
+```text
+base_footprint
+└── base_link
+    └── shoulder_link ─ shoulder_pan_joint
+        └── upper_arm_link ─ shoulder_lift_joint
+            └── lower_arm_link ─ elbow_flex_joint
+                └── wrist_link ─ wrist_flex_joint
+                    └── gripper_link ─ wrist_roll_joint
+                        ├── end_effector_link          ← fixed, teleop/IK target frame
+                        ├── moving_jaw_link ─ gripper_joint
+                        ├── wrist_camera_mount_link     ← SO101 + wrist_camera_urdf:=true only
+                        │   └── wrist_camera_body_link
+                        └── wrist_camera_frame          ← same condition, separate fixed joint off gripper_link
+                            └── wrist_camera_optical_frame  ← REP-103 optical frame, used as the camera's frame_id
+```
+
 ### Optional SO101 six-DOF wrist
 
 SO101 only: pass `6dof:=true` to replace the standard wrist with
@@ -89,21 +129,6 @@ stacks. Standalone MuJoCo build/preview supports `--6dof`; see
 Mesh, frame and inertia provenance is recorded in
 [`meshes/so101/6dof/README.md`](meshes/so101/6dof/README.md) and the main `so101.urdf.xacro`.
 
-```text
-base_footprint
-└── base_link
-    └── shoulder_link ─ shoulder_pan_joint
-        └── upper_arm_link ─ shoulder_lift_joint
-            └── lower_arm_link ─ elbow_flex_joint
-                └── wrist_link ─ wrist_flex_joint
-                    └── gripper_link ─ wrist_roll_joint
-                        ├── end_effector_link          ← fixed, teleop/IK target frame
-                        ├── moving_jaw_link ─ gripper_joint
-                        ├── wrist_camera_mount_link     ← SO101 + wrist_camera_urdf:=true only
-                        │   └── wrist_camera_body_link
-                        └── wrist_camera_frame          ← same condition, separate fixed joint off gripper_link
-                            └── wrist_camera_optical_frame  ← REP-103 optical frame, used as the camera's frame_id
-```
 
 ## Regenerating the pre-built URDFs
 

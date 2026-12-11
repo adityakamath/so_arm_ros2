@@ -18,7 +18,7 @@ import launch.actions
 import launch.launch_description_sources
 import launch_ros.actions
 import launch_ros.substitutions
-from launch_test_support import controller_states, make_node
+from launch_test_support import controller_states, lyrical_shutdown_segfault, make_node
 import launch_testing
 import launch_testing.actions
 import pytest
@@ -109,10 +109,17 @@ def generate_test_description(scenario):
             pytest.skip('Native CameraPlugin unavailable in this environment')
     if mode != 'teleop':
         get_package_prefix('moveit_ros_move_group')
-    share = launch_ros.substitutions.FindPackageShare('so_arm_bringup')
-    path = launch.substitutions.PathJoinSubstitution(
-        [share, 'launch', 'teleop.launch.py' if mode == 'teleop' else 'moveit.launch.py']
-    )
+
+    def include(package, launch_file, **extra):
+        return launch.actions.IncludeLaunchDescription(
+            launch.launch_description_sources.PythonLaunchDescriptionSource(
+                launch.substitutions.PathJoinSubstitution(
+                    [launch_ros.substitutions.FindPackageShare(package), 'launch', launch_file]
+                )
+            ),
+            launch_arguments={**arguments, **extra}.items(),
+        )
+
     arguments = {
         'model': case['model'],
         '6dof': str(case['six_dof']).lower(),
@@ -124,15 +131,26 @@ def generate_test_description(scenario):
         'ros2_control_hardware_type': 'mujoco' if hardware == 'mujoco' else 'real',
         'mujoco_headless': 'true',
     }
-    if mode != 'teleop':
-        arguments.update(
-            rviz='false',
-            kinematics_solver=case['solver'],
+    if mode == 'teleop':
+        stack = include('so_arm_bringup', 'teleop.launch.py')
+    elif mode == 'moveit':
+        stack = include(
+            'so_arm_bringup', 'follower.launch.py', kinematics_solver=case['solver']
         )
-    stack = launch.actions.IncludeLaunchDescription(
-        launch.launch_description_sources.PythonLaunchDescriptionSource(path),
-        launch_arguments=arguments.items(),
-    )
+    else:
+        # follower.launch.py has no Servo option (too slow for tracking); Servo is still a
+        # move_group.launch.py option, so start the stack the way that launch would.
+        stack = launch.actions.GroupAction(
+            [
+                include('so_arm_control', 'control.launch.py', controller_mode='servo'),
+                include(
+                    'so_arm_moveit',
+                    'move_group.launch.py',
+                    servo='true',
+                    kinematics_solver=case['solver'],
+                ),
+            ]
+        )
     group = launch.actions.GroupAction(
         [launch_ros.actions.PushRosNamespace(case['parent']), stack]
     )
@@ -467,6 +485,9 @@ class TestProcessExit(unittest.TestCase):
             ):
                 known_teardown_crashes.append(info.process_name)
                 continue
+            if lyrical_shutdown_segfault(info):
+                known_teardown_crashes.append(info.process_name)
+                continue
             # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
             # after rclpy's own handler did; see test_teleop_launch.py in so_arm_control.
             allowable = [0, -2, 1] if info.process_name.startswith('joy_teleop-') else [0, -2]
@@ -475,6 +496,7 @@ class TestProcessExit(unittest.TestCase):
             )
         if known_teardown_crashes:
             self.skipTest(
-                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor): '
+                'Known teardown crash after SIGINT (move_group: MoveItCpp destructor; Lyrical '
+                'Python nodes: rclpy shutdown segfault): '
                 + ', '.join(known_teardown_crashes)
             )

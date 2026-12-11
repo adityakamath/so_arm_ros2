@@ -71,6 +71,8 @@ def _make_double(node, inputs, *, max_velocity=None, default_velocity=2.0, perio
         _default_velocity=default_velocity,
         _last_output=None,
         _estop_active=False,
+        _measured={},
+        _enabled=True,
         get_logger=node.get_logger,
         get_clock=node.get_clock,
     )
@@ -79,6 +81,7 @@ def _make_double(node, inputs, *, max_velocity=None, default_velocity=2.0, perio
     double.own_service_published = own_service_published
     double._active_input_name = types.MethodType(JointStateSwitchNode._active_input_name, double)
     double._set_active = types.MethodType(JointStateSwitchNode._set_active, double)
+    double._on_enabled = types.MethodType(JointStateSwitchNode._on_enabled, double)
     double._handle = types.MethodType(JointStateSwitchNode._handle, double)
     double._on_timer = types.MethodType(JointStateSwitchNode._on_timer, double)
     double._on_estop_change = types.MethodType(JointStateSwitchNode._on_estop_change, double)
@@ -222,3 +225,59 @@ class TestOnTimer:
         double._inputs[0]['latest'] = {'j1': 5.0}  # replay jumps straight to a far target
         double._on_timer()
         assert double.published[-1].position[0] == 0.1  # stepped, not jumped to 5.0
+
+
+class TestSeedingAndSpeedCap:
+
+    def _two_services(self):
+        return [
+            {'name': 'leader', 'active': False, 'latest': None, 'own_service': '/l',
+             'status_topic': '', 'max_velocity': 0.0},
+            {'name': 'external', 'active': False, 'latest': None, 'own_service': '/e',
+             'status_topic': '', 'max_velocity': 1.0},
+            {'name': 'idle', 'active': False, 'latest': None, 'own_service': '',
+             'status_topic': ''},
+        ]
+
+    def test_takeover_ramps_from_the_measured_pose(self, ros_node):
+        double = _make_double(ros_node, self._two_services())
+        double._measured = {'j1': 0.1}
+        double._last_output = {'j1': 3.0}  # stale value from before
+        double._set_active('leader', True)
+        assert double._last_output == {'j1': 0.1}
+
+    def test_per_input_speed_cap_limits_the_step(self, ros_node):
+        inputs = _activate(self._two_services(), 'external')
+        inputs[1]['latest'] = {'j1': 10.0}
+        double = _make_double(ros_node, inputs, default_velocity=50.0)
+        double._last_output = {'j1': 0.0}
+        double._on_timer()
+        assert double.published[-1].position[0] == pytest.approx(1.0 * 0.02)
+
+    def test_nothing_is_published_while_disabled(self, ros_node):
+        inputs = self._two_services()
+        inputs[2]['latest'] = {'j1': 1.0}
+        double = _make_double(ros_node, inputs)
+        double._enabled = False
+        double._on_timer()
+        assert double.published == []
+
+    def test_enabling_starts_the_ramp_from_the_measured_pose(self, ros_node):
+        inputs = self._two_services()
+        inputs[2]['latest'] = {'j1': 1.0}
+        double = _make_double(ros_node, inputs)
+        double._enabled = False
+        double._measured = {'j1': 0.25}
+        double._last_output = {'j1': 3.0}
+        double._on_enabled(types.SimpleNamespace(data=True))
+        assert double._enabled and double._last_output == {'j1': 0.25}
+
+    def test_source_switch_is_refused_while_disabled(self, ros_node):
+        double = _make_double(ros_node, self._two_services())
+        double._enabled = False
+        response = double._own_switch_cb(
+            types.SimpleNamespace(data=True), types.SimpleNamespace(success=None, message=''),
+            name='leader',
+        )
+        assert response.success is False
+        assert not next(i for i in double._inputs if i['name'] == 'leader')['active']
