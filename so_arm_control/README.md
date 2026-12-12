@@ -156,7 +156,7 @@ The SO101's shoulder, elbow and wrist servos droop under the arm's weight and se
 | `bias` | rad, direction-independent offset |
 | `command_min`, `command_max` | rad; the compensated command never leaves this range (default: the URDF limits) |
 
-The shipped `so101.real` values were fitted on one SO101 (deadband 4, wrist camera off) and validated only between the `rest` and `ready` poses, which is what `command_min`/`command_max` restrict it to. Yours will differ: [fit them](#fitting-your-arm) or set `enabled: false`. The `mujoco` block needs no fitting; `control.launch.py` derives the simulated stiffness from the `real` block (see [`so_arm_mujoco`](../so_arm_mujoco/README.md#configuration)). The `so100` blocks are disabled placeholders.
+The shipped `so101.real` values were fitted on one SO101 (deadband 4, wrist camera off) and validated only between the `rest` and `ready` poses, which is what `command_min`/`command_max` restrict it to. Yours will differ: run the [automated fitting](#automated-fitting) first, with the arm fully set up, or set `enabled: false`. The `mujoco` block needs no fitting; `control.launch.py` derives the simulated stiffness from the `real` block (see [`so_arm_mujoco`](../so_arm_mujoco/README.md#configuration)). The `so100` blocks are disabled placeholders.
 
 Switch it on and off on a running stack, for example to compare:
 
@@ -176,6 +176,8 @@ The config is installed, not linked, so rebuild after editing it: `colcon build 
 If the arm buzzes under streamed teleop, set the three `friction_offset` values to `0` and keep the gravity and bias terms.
 
 #### Automated fitting
+
+**Run this first on a new arm, with the arm fully set up** (servos calibrated, serial port set, and the gripper, 6-DoF wrist or parallel gripper, wrist camera and payload mounted as you will use them), so that you can update your `droop_compensator.yaml`. The fit measures the weight on the arm: change the mechanics or the payload later, and you fit again. Mock hardware has no droop, so it cannot be calibrated (use `apply:=false` only to try the procedure).
 
 One command fits the compensator to your arm, writes the result into its config and checks it worked. It automates the manual [steps below](#fitting-your-arm). The launch file lives in `so_arm_bringup` (it starts the MoveIt stack); the node (`droop_calibration_node`) and its numeric half (`utilities/droop_fit.py`) live here:
 

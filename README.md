@@ -87,6 +87,20 @@ colcon build --packages-select mujoco_ros2_plugins
 
 ## Running
 
+> **First run on a new SO101: calibrate the droop compensation.** The shipped
+> [`droop_compensator.yaml`](so_arm_control/config/droop_compensator.yaml) values were fitted on one arm and fit yours only
+> roughly. Set the arm up completely first (servo calibration and motor IDs, the serial port in
+> [`urdf_config.yaml`](so_arm_description/config/urdf_config.yaml), the gripper, the optional 6-DoF wrist or
+> parallel gripper, the wrist camera and any payload, all mounted as you will use them), then run, with the area around the arm clear:
+>
+> ```bash
+> ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=<your serial port>
+> ```
+>
+> It moves the arm between `rest` and `ready`, fits `k_eff`, `friction_offset` and `bias`, writes them into your `droop_compensator.yaml`
+> and checks that the error fell. Run it again whenever the mechanics or the payload change. Details:
+> [Droop compensation](#droop-compensation).
+
 ```bash
 ros2 launch so_arm_bringup teleop.launch.py                                    # joystick/GUI IK teleop + record/replay, real hardware
 ros2 launch so_arm_bringup teleop.launch.py model:=so100                       # so100 instead of so101
@@ -183,7 +197,7 @@ Teleoperation is configured for a **Steam Deck** used as a generic joystick, not
 
 ## Droop compensation
 
-The SO101's shoulder, elbow and wrist servos droop under the arm's weight. A chained controller, `droop_compensator`, in front of the hardware offsets every arm command to cancel it, for MoveIt, Servo, teleop and replay alike. The shipped values were fitted on one SO101 and only apply between the `rest` and `ready` poses: refit them for your arm in [`droop_compensator.yaml`](so_arm_control/config/droop_compensator.yaml), or set `enabled: false`. Toggle it live with `ros2 param set /droop_compensator enabled true|false`. See [`so_arm_control`](so_arm_control/README.md#droop-compensator).
+The SO101's shoulder, elbow and wrist servos droop under the arm's weight. A chained controller, `droop_compensator`, in front of the hardware offsets every arm command to cancel it, for MoveIt, Servo, teleop and replay alike. The shipped values were fitted on one SO101 and only apply between the `rest` and `ready` poses. **Run [`droop_calibration.launch.py`](so_arm_bringup/README.md#droop-compensator-calibration) first, with the arm fully set up** (see [Running](#running)): it writes the values for your arm into [`droop_compensator.yaml`](so_arm_control/config/droop_compensator.yaml). Without a calibration, set `enabled: false`. Toggle it live with `ros2 param set /droop_compensator enabled true|false`. See [`so_arm_control`](so_arm_control/README.md#droop-compensator).
 
 ## Gripper compliance (experimental, untested)
 
