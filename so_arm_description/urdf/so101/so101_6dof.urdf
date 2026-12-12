@@ -412,35 +412,35 @@
     <child link="shoulder_link"/>
     <origin xyz="0.0388353 -8.97657e-09 0.0624"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2.942" lower="-1.91986" upper="1.91986" velocity="1e6"/>
+    <limit effort="2.942" lower="-2.2" upper="2.2" velocity="1e6"/>
   </joint>
   <joint name="shoulder_lift_joint" type="revolute">
     <parent link="shoulder_link"/>
     <child link="upper_arm_link"/>
     <origin rpy="-1.5708 1.5708 0" xyz="0.0303992 -0.0182778 0.0542"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="2.942" lower="-1.74533" upper="1.74533" velocity="1e6"/>
+    <limit effort="2.942" lower="-2.15" upper="2.15" velocity="1e6"/>
   </joint>
   <joint name="elbow_flex_joint" type="revolute">
     <parent link="upper_arm_link"/>
     <child link="lower_arm_link"/>
     <origin rpy="-3.63608e-16 8.74301e-16 1.5708" xyz="-0.11257 -0.028 1.73763e-16"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="2.942" lower="-1.57" upper="1.69" velocity="1e6"/>
+    <limit effort="2.942" lower="-1.57" upper="2.15" velocity="1e6"/>
   </joint>
   <joint name="wrist_flex_joint" type="revolute">
     <parent link="lower_arm_link"/>
     <child link="wrist_link"/>
     <origin rpy="4.02456e-15 8.67362e-16 -1.5708" xyz="-0.1349 0.0052 3.62355e-17"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="2.942" lower="-1.65806" upper="1.3962634015954636" velocity="1e6"/>
+    <limit effort="2.942" lower="-1.73" upper="1.45" velocity="1e6"/>
   </joint>
   <joint name="wrist_yaw_joint" type="revolute">
     <parent link="wrist_link"/>
     <child link="wrist_yaw_link"/>
     <origin rpy="1.5708 -0.00891726 -4.712386326794896" xyz="-0.0359 -0.029 0.0183"/>
     <axis xyz="0 0 1"/>
-    <limit effort="2.942" lower="-1.2217304763960306" upper="1.2217304763960306" velocity="1e6"/>
+    <limit effort="2.942" lower="-1.75" upper="1.75" velocity="1e6"/>
   </joint>
   <joint name="wrist_roll_joint" type="revolute">
     <parent link="wrist_yaw_link"/>
@@ -448,7 +448,7 @@
     <!-- Source joint6 composed with Rz(pi) to retain our stock gripper frame. -->
     <origin rpy="0 1.5707963267948966 0" xyz="-0.0615 0 0.037543"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="2.942" lower="-2.6179938779914944" upper="2.6179938779914944" velocity="1e6"/>
+    <limit effort="2.942" lower="-3.0" upper="3.0" velocity="1e6"/>
   </joint>
   <joint name="end_effector_joint" type="fixed">
     <parent link="gripper_link"/>
@@ -496,8 +496,8 @@
     <joint name="shoulder_pan_joint">
       <param name="motor_id">1</param>
       <param name="operating_mode">0</param>
-      <param name="min_position">-1.91986</param>
-      <param name="max_position">1.91986</param>
+      <param name="min_position">-2.2</param>
+      <param name="max_position">2.2</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>
@@ -519,8 +519,8 @@
     <joint name="shoulder_lift_joint">
       <param name="motor_id">2</param>
       <param name="operating_mode">0</param>
-      <param name="min_position">-1.74533</param>
-      <param name="max_position">1.74533</param>
+      <param name="min_position">-2.15</param>
+      <param name="max_position">2.15</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>
@@ -543,7 +543,7 @@
       <param name="motor_id">3</param>
       <param name="operating_mode">0</param>
       <param name="min_position">-1.57</param>
-      <param name="max_position">1.69</param>
+      <param name="max_position">2.15</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>
@@ -565,8 +565,8 @@
     <joint name="wrist_flex_joint">
       <param name="motor_id">4</param>
       <param name="operating_mode">0</param>
-      <param name="min_position">-1.65806</param>
-      <param name="max_position">1.3962634015954636</param>
+      <param name="min_position">-1.73</param>
+      <param name="max_position">1.45</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>
@@ -588,8 +588,8 @@
     <joint name="wrist_roll_joint">
       <param name="motor_id">6</param>
       <param name="operating_mode">0</param>
-      <param name="min_position">-2.6179938779914944</param>
-      <param name="max_position">2.6179938779914944</param>
+      <param name="min_position">-3.0</param>
+      <param name="max_position">3.0</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>
@@ -611,8 +611,8 @@
     <joint name="wrist_yaw_joint">
       <param name="motor_id">5</param>
       <param name="operating_mode">0</param>
-      <param name="min_position">-1.2217304763960306</param>
-      <param name="max_position">1.2217304763960306</param>
+      <param name="min_position">-1.75</param>
+      <param name="max_position">1.75</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>

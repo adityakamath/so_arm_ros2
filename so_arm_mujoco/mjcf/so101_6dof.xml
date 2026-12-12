@@ -97,7 +97,7 @@
       <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="0.0263353 -8.97657e-09 0.0437" quat="1 0 0 0"/>
       <geom class="visual" material="light_grey" mesh="seeedstudio_mounting_plate_so101" pos="-0.0309827 -0.000199441 0.0474" quat="0.5 0.5 0.5 0.5"/>
       <body name="shoulder_link" pos="0.0388353 -8.97657e-09 0.0624" quat="0 0 -1 0">
-        <joint axis="0 0 -1" class="sts3215" name="shoulder_pan_joint" range="-1.91986 1.91986"/>
+        <joint axis="0 0 -1" class="sts3215" name="shoulder_pan_joint" range="-2.2 2.2"/>
         <inertial fullinertia="8.3759e-05 8.10403e-05 2.39783e-05 7.55525e-08 -1.16342e-06 1.54663e-07" mass="0.100006" pos="-0.0307604 -1.66727e-05 -0.0252713"/>
         <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="-0.0303992 0.000422241 -0.0417" quat="0.5 0.5 0.5 -0.5"/>
         <geom class="collision" material="charcoal" mesh="sts3215_03a_v1" pos="-0.0303992 0.000422241 -0.0417" quat="0.5 0.5 0.5 -0.5"/>
@@ -106,14 +106,14 @@
         <geom class="visual" material="light_grey" mesh="rotation_pitch_so101_v1" pos="0.0122008 2.22413e-05 0.0464" quat="0.707107 -0.707107 0 0"/>
         <geom class="collision" material="light_grey" mesh="rotation_pitch_so101_v1" pos="0.0122008 2.22413e-05 0.0464" quat="0.707107 -0.707107 0 0"/>
         <body name="upper_arm_link" pos="-0.0303992 -0.0182778 -0.0542" quat="0.5 -0.5 -0.5 -0.5">
-          <joint armature="0.0146" axis="0 0 -1" class="sts3215" damping="0.6345" frictionloss="0.1175" name="shoulder_lift_joint" range="-1.74533 1.74533"/>
+          <joint armature="0.0146" axis="0 0 -1" class="sts3215" damping="0.6345" frictionloss="0.1175" name="shoulder_lift_joint" range="-2.15 2.15"/>
           <inertial fullinertia="4.08002e-05 0.000147318 0.000142487 -1.97819e-05 -4.03016e-08 8.97326e-09" mass="0.103" pos="-0.0898471 -0.00838224 0.0184089"/>
           <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="-0.11257 -0.0155 0.0187" quat="0 -0.707107 0.707107 0"/>
           <geom class="collision" material="charcoal" mesh="sts3215_03a_v1" pos="-0.11257 -0.0155 0.0187" quat="0 -0.707107 0.707107 0"/>
           <geom class="visual" material="light_grey" mesh="upper_arm_so101_v1" pos="-0.065085 0.012 0.0182" quat="0 1 0 0"/>
           <geom class="collision" material="light_grey" mesh="upper_arm_so101_v1" pos="-0.065085 0.012 0.0182" quat="0 1 0 0"/>
           <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-            <joint armature="0.00195" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="elbow_flex_joint" range="-1.57 1.69"/>
+            <joint armature="0.00195" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="elbow_flex_joint" range="-1.57 2.15"/>
             <inertial fullinertia="2.87438e-05 0.000159844 0.00014529 7.41152e-06 1.26409e-06 -4.90188e-08" mass="0.104" pos="-0.0980701 0.00324376 0.0182831"/>
             <geom class="visual" material="light_grey" mesh="under_arm_so101_v1" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"/>
             <geom class="collision" material="light_grey" mesh="under_arm_so101_v1" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"/>
@@ -122,12 +122,12 @@
             <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="-0.1224 0.0052 0.0187" quat="0 0 1 0"/>
             <geom class="collision" material="charcoal" mesh="sts3215_03a_v1" pos="-0.1224 0.0052 0.0187" quat="0 0 1 0"/>
             <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-              <joint armature="0.00974" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="wrist_flex_joint" range="-1.65806 1.3962634015954636"/>
+              <joint armature="0.00974" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="wrist_flex_joint" range="-1.73 1.45"/>
               <inertial fullinertia="6.67797999942e-06 8.43061000058e-06 6.60703e-06 -1.40804999964e-06 -5.30000000072e-11 -3.49999999891e-11" mass="0.02" pos="-0.00963991 -0.0170191 0.0183001"/>
               <geom class="visual" material="light_grey" mesh="wrist_yaw_back" pos="0 0 0.0183" quat="-0.499998418352 0.500000254953 0.500001581647 -0.499999745042"/>
               <geom class="collision" material="light_grey" mesh="wrist_yaw_back" pos="0 0 0.0183" quat="-0.499998418352 0.500000254953 0.500001581647 -0.499999745042"/>
               <body name="wrist_yaw_link" pos="-0.0359 -0.029 0.0183" quat="-0.497764133814 -0.502224591539 -0.497767311284 -0.502224084009">
-                <joint axis="0 0 1" class="sts3215" name="wrist_yaw_joint" range="-1.2217304763960306 1.2217304763960306"/>
+                <joint axis="0 0 1" class="sts3215" name="wrist_yaw_joint" range="-1.75 1.75"/>
                 <inertial fullinertia="9.23015e-05 0.000129134 5.50963e-05 4.5939e-08 3.54146e-05 2.4354e-08" mass="0.14" pos="-0.0288469 3.2095e-05 0.00318547"/>
                 <geom class="visual" material="charcoal" mesh="sts3215_6dof" pos="-0.0125 -0 -0.0187" quat="1 0 0 0"/>
                 <geom class="collision" material="charcoal" mesh="sts3215_6dof" pos="-0.0125 -0 -0.0187" quat="1 0 0 0"/>
@@ -136,7 +136,7 @@
                 <geom class="visual" material="light_grey" mesh="wrist_yaw_front" pos="-0.0283 0 0.0037965" quat="1.76038469785e-12 -1.32679489668e-06 0.999999999998 -1.32679489668e-06"/>
                 <geom class="collision" material="light_grey" mesh="wrist_yaw_front" pos="-0.0283 0 0.0037965" quat="1.76038469785e-12 -1.32679489668e-06 0.999999999998 -1.32679489668e-06"/>
                 <body name="gripper_link" pos="-0.0615 0 0.037543" quat="0.707106781187 0 0.707106781187 0">
-                  <joint axis="0 0 -1" class="sts3215" name="wrist_roll_joint" range="-2.6179938779914944 2.6179938779914944"/>
+                  <joint axis="0 0 -1" class="sts3215" name="wrist_roll_joint" range="-3.0 3.0"/>
                   <inertial fullinertia="2.75087e-05 4.33657e-05 3.45059e-05 -3.35241e-07 -5.7352e-06 -5.17847e-08" mass="0.087" pos="0.000213627 0.000245138 -0.025187"/>
                   <geom class="visual" material="charcoal" mesh="sts3215_03a_v1" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"/>
                   <geom class="collision" material="charcoal" mesh="sts3215_03a_v1" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"/>
