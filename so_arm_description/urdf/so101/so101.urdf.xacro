@@ -42,6 +42,22 @@
   <xacro:arg name="gripper_p_coefficient" default="${gripper_p_coefficient}"/>
   <xacro:arg name="gripper_d_coefficient" default="${gripper_d_coefficient}"/>
   <xacro:arg name="gripper_i_coefficient" default="${gripper_i_coefficient}"/>
+
+  <!-- Motor specs per joint (the defaults are the STS3215 12 V values of so101.control.xacro) -->
+  <xacro:arg name="shoulder_pan_max_velocity_steps" default="${motor_max_velocity_steps}"/>
+  <xacro:arg name="shoulder_pan_rated_torque" default="${motor_rated_torque}"/>
+  <xacro:arg name="shoulder_lift_max_velocity_steps" default="${motor_max_velocity_steps}"/>
+  <xacro:arg name="shoulder_lift_rated_torque" default="${motor_rated_torque}"/>
+  <xacro:arg name="elbow_flex_max_velocity_steps" default="${motor_max_velocity_steps}"/>
+  <xacro:arg name="elbow_flex_rated_torque" default="${motor_rated_torque}"/>
+  <xacro:arg name="wrist_flex_max_velocity_steps" default="${motor_max_velocity_steps}"/>
+  <xacro:arg name="wrist_flex_rated_torque" default="${motor_rated_torque}"/>
+  <xacro:arg name="wrist_roll_max_velocity_steps" default="${motor_max_velocity_steps}"/>
+  <xacro:arg name="wrist_roll_rated_torque" default="${motor_rated_torque}"/>
+  <xacro:arg name="gripper_max_velocity_steps" default="${motor_max_velocity_steps}"/>
+  <xacro:arg name="gripper_rated_torque" default="${motor_rated_torque}"/>
+  <xacro:arg name="wrist_yaw_max_velocity_steps" default="${motor_max_velocity_steps}"/>  <!-- 6dof wrist yaw -->
+  <xacro:arg name="wrist_yaw_rated_torque" default="${motor_rated_torque}"/>
   <xacro:arg name="deadband" default="${deadband}"/>
   <!-- Joint limits (rad): the URDF's own and the angle limits sts_hardware_interface writes to each servo. -->
   <xacro:arg name="shoulder_pan_lower" default="${shoulder_pan_lower}"/>
@@ -475,7 +491,7 @@
     <child link="shoulder_link"/>
     <origin xyz="${shoulder_pan_xyz}"/>
     <axis xyz="0 0 1"/>
-    <limit lower="$(arg shoulder_pan_lower)" upper="$(arg shoulder_pan_upper)" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="$(arg shoulder_pan_lower)" upper="$(arg shoulder_pan_upper)" effort="$(arg shoulder_pan_rated_torque)" velocity="1e6"/>
   </joint>
 
   <joint name="shoulder_lift_joint" type="revolute">
@@ -483,7 +499,7 @@
     <child link="upper_arm_link"/>
     <origin xyz="${shoulder_lift_xyz}" rpy="${shoulder_lift_rpy}"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="$(arg shoulder_lift_lower)" upper="$(arg shoulder_lift_upper)" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="$(arg shoulder_lift_lower)" upper="$(arg shoulder_lift_upper)" effort="$(arg shoulder_lift_rated_torque)" velocity="1e6"/>
   </joint>
 
   <joint name="elbow_flex_joint" type="revolute">
@@ -491,7 +507,7 @@
     <child link="lower_arm_link"/>
     <origin xyz="${elbow_flex_xyz}" rpy="${elbow_flex_rpy}"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="$(arg elbow_flex_lower)" upper="$(arg elbow_flex_upper)" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="$(arg elbow_flex_lower)" upper="$(arg elbow_flex_upper)" effort="$(arg elbow_flex_rated_torque)" velocity="1e6"/>
   </joint>
 
   <joint name="wrist_flex_joint" type="revolute">
@@ -499,7 +515,7 @@
     <child link="wrist_link"/>
     <origin xyz="${wrist_flex_xyz}" rpy="${wrist_flex_rpy}"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="${limit_wrist_flex_lower}" upper="${wrist_flex_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="${limit_wrist_flex_lower}" upper="${wrist_flex_limit_upper}" effort="$(arg wrist_flex_rated_torque)" velocity="1e6"/>
   </joint>
 
   <xacro:unless value="$(arg 6dof)">
@@ -508,7 +524,7 @@
       <child link="gripper_link"/>
       <origin xyz="${wrist_roll_xyz}" rpy="${pgripper_roll_rpy if '$(arg pgripper)' == 'true' else wrist_roll_rpy}"/>
       <axis xyz="0 0 -1"/>
-      <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+      <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="$(arg wrist_roll_rated_torque)" velocity="1e6"/>
     </joint>
 
   </xacro:unless>
@@ -562,7 +578,7 @@
     <child link="moving_jaw_link"/>
     <origin xyz="${gripper_xyz}" rpy="${gripper_rpy}"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="$(arg gripper_lower)" upper="$(arg gripper_upper)" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="$(arg gripper_lower)" upper="$(arg gripper_upper)" effort="$(arg gripper_rated_torque)" velocity="1e6"/>
   </joint>
 
   </xacro:unless>
@@ -597,8 +613,9 @@
       <param name="min_position">$(arg shoulder_pan_lower)</param>
       <param name="max_position">$(arg shoulder_pan_upper)</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
+      <param name="max_velocity_steps">$(arg shoulder_pan_max_velocity_steps)</param>
+      <param name="max_velocity">${float('$(arg shoulder_pan_max_velocity_steps)') * 2 * pi / 4096}</param>
+      <param name="rated_torque">$(arg shoulder_pan_rated_torque)</param>
       <param name="position_center_steps">2048</param>
       <xacro:unless value="${'$(arg shoulder_pan_initial_position)' == ''}">
         <param name="initial_position">$(arg shoulder_pan_initial_position)</param>
@@ -642,8 +659,9 @@
       <param name="min_position">$(arg shoulder_lift_lower)</param>
       <param name="max_position">$(arg shoulder_lift_upper)</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
+      <param name="max_velocity_steps">$(arg shoulder_lift_max_velocity_steps)</param>
+      <param name="max_velocity">${float('$(arg shoulder_lift_max_velocity_steps)') * 2 * pi / 4096}</param>
+      <param name="rated_torque">$(arg shoulder_lift_rated_torque)</param>
       <param name="position_center_steps">2048</param>
       <xacro:unless value="${'$(arg shoulder_lift_initial_position)' == ''}">
         <param name="initial_position">$(arg shoulder_lift_initial_position)</param>
@@ -687,8 +705,9 @@
       <param name="min_position">$(arg elbow_flex_lower)</param>
       <param name="max_position">$(arg elbow_flex_upper)</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
+      <param name="max_velocity_steps">$(arg elbow_flex_max_velocity_steps)</param>
+      <param name="max_velocity">${float('$(arg elbow_flex_max_velocity_steps)') * 2 * pi / 4096}</param>
+      <param name="rated_torque">$(arg elbow_flex_rated_torque)</param>
       <param name="position_center_steps">2048</param>
       <xacro:unless value="${'$(arg elbow_flex_initial_position)' == ''}">
         <param name="initial_position">$(arg elbow_flex_initial_position)</param>
@@ -732,8 +751,9 @@
       <param name="min_position">${limit_wrist_flex_lower}</param>
       <param name="max_position">${wrist_flex_limit_upper}</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
+      <param name="max_velocity_steps">$(arg wrist_flex_max_velocity_steps)</param>
+      <param name="max_velocity">${float('$(arg wrist_flex_max_velocity_steps)') * 2 * pi / 4096}</param>
+      <param name="rated_torque">$(arg wrist_flex_rated_torque)</param>
       <param name="position_center_steps">2048</param>
       <xacro:unless value="${'$(arg wrist_flex_initial_position)' == ''}">
         <param name="initial_position">$(arg wrist_flex_initial_position)</param>
@@ -777,8 +797,9 @@
       <param name="min_position">${wrist_roll_limit_lower}</param>
       <param name="max_position">${wrist_roll_limit_upper}</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
+      <param name="max_velocity_steps">$(arg wrist_roll_max_velocity_steps)</param>
+      <param name="max_velocity">${float('$(arg wrist_roll_max_velocity_steps)') * 2 * pi / 4096}</param>
+      <param name="rated_torque">$(arg wrist_roll_rated_torque)</param>
       <param name="position_center_steps">2048</param>
       <xacro:unless value="${'$(arg wrist_roll_initial_position)' == ''}">
         <param name="initial_position">$(arg wrist_roll_initial_position)</param>
@@ -826,8 +847,9 @@
       <param name="min_position">$(arg gripper_lower)</param>
       <param name="max_position">$(arg gripper_upper)</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
+      <param name="max_velocity_steps">$(arg gripper_max_velocity_steps)</param>
+      <param name="max_velocity">${float('$(arg gripper_max_velocity_steps)') * 2 * pi / 4096}</param>
+      <param name="rated_torque">$(arg gripper_rated_torque)</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">$(arg gripper_p_coefficient)</param>
       <param name="d_coefficient">$(arg gripper_d_coefficient)</param>

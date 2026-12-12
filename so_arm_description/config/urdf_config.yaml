@@ -74,3 +74,21 @@ shoulder_lift_initial_position: 1.72
 elbow_flex_initial_position: -1.55
 wrist_flex_initial_position: -0.99
 wrist_roll_initial_position: 0.0
+
+# Motor specs per joint (so101 only), for the motor that is fitted on each joint: the datasheet values at your supply
+# voltage. These are the STS3215, 12 V, 30 kgf.cm values; set each joint to its own motor when different STS models share
+# the bus (STS3235: the same; STS3250: 5120 steps/s, 4.903 N.m). See sts_hardware_interface's README, "Mixed motor types on one bus".
+#   <joint>_max_velocity_steps: no-load speed in steps/s (rpm x 4096 / 60); it caps every speed command.
+#   <joint>_rated_torque: stall torque in N.m (kgf.cm x 0.0981); effort is read in N.m with it. It is not sent to the servo.
+shoulder_pan_max_velocity_steps: 3072
+shoulder_pan_rated_torque: 2.942
+shoulder_lift_max_velocity_steps: 3072
+shoulder_lift_rated_torque: 2.942
+elbow_flex_max_velocity_steps: 3072
+elbow_flex_rated_torque: 2.942
+wrist_flex_max_velocity_steps: 3072
+wrist_flex_rated_torque: 2.942
+wrist_roll_max_velocity_steps: 3072
+wrist_roll_rated_torque: 2.942
+gripper_max_velocity_steps: 3072
+gripper_rated_torque: 2.942

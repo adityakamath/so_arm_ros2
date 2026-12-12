@@ -134,7 +134,7 @@
       <child link="wrist_yaw_link"/>
       <origin xyz="-0.0359 -0.029 0.0183" rpy="1.5708 -0.00891726 ${-3.14159 - pi/2}"/>
       <axis xyz="0 0 1"/>
-      <limit lower="${wrist_yaw_limit_lower}" upper="${wrist_yaw_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+      <limit lower="${wrist_yaw_limit_lower}" upper="${wrist_yaw_limit_upper}" effort="$(arg wrist_yaw_rated_torque)" velocity="1e6"/>
     </joint>
     <joint name="wrist_roll_joint" type="revolute">
       <parent link="wrist_yaw_link"/>
@@ -142,7 +142,7 @@
       <!-- Source joint6 composed with Rz(pi) to retain our stock gripper frame. -->
       <origin xyz="-0.0615 0 0.037543" rpy="${pgripper_roll_rpy_6dof if '$(arg pgripper)' == 'true' else '0 %r 0' % (pi/2)}"/>
       <axis xyz="0 0 -1"/>
-      <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+      <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="$(arg wrist_roll_rated_torque)" velocity="1e6"/>
     </joint>
   </xacro:macro>
 
@@ -154,8 +154,9 @@
         <param name="min_position">${wrist_yaw_limit_lower}</param>
         <param name="max_position">${wrist_yaw_limit_upper}</param>
         <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-        <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-        <param name="max_velocity">${max_velocity_rads}</param>
+        <param name="max_velocity_steps">$(arg wrist_yaw_max_velocity_steps)</param>
+        <param name="max_velocity">${float('$(arg wrist_yaw_max_velocity_steps)') * 2 * pi / 4096}</param>
+        <param name="rated_torque">$(arg wrist_yaw_rated_torque)</param>
         <param name="position_center_steps">2048</param>
         <xacro:unless value="${'$(arg wrist_yaw_initial_position)' == ''}">
           <param name="initial_position">$(arg wrist_yaw_initial_position)</param>

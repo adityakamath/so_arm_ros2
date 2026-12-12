@@ -8,6 +8,7 @@ nodes. Runs `xacro` as a subprocess and inspects its output, the same way so_arm
 conftest.py does for its so101_robot_description fixture.
 """
 
+import math
 import os
 import re
 import subprocess
@@ -527,6 +528,60 @@ def test_so101_pgripper_at_roll_zero_has_vertical_plane_jaws_and_the_camera_on_t
     to_camera = world('wrist_camera_body_link')[:3, 3] - gripper[:3, 3]
     assert abs(jaw_axis[1]) < 0.1, jaw_axis  # no sideways component
     assert to_camera[1] < -0.03, to_camera  # the camera is on the -Y side
+
+
+# ── per-joint motor specs ────────────────────────────────────────────────────
+
+
+def _motor_specs(root):
+    """Return {joint: (max_velocity_steps, rated_torque)} from the ros2_control block."""
+    specs = {}
+    for joint in root.findall('ros2_control/joint'):
+        params = {p.get('name'): p.text for p in joint.findall('param')}
+        if 'max_velocity_steps' in params:
+            specs[joint.get('name')] = (
+                int(params['max_velocity_steps']),
+                float(params['rated_torque']),
+            )
+    return specs
+
+
+def _effort_limit(root, joint):
+    return float(root.find(f"joint[@name='{joint}']/limit").get('effort'))
+
+
+@pytest.mark.parametrize('six_dof', ['false', 'true'])
+def test_so101_motor_specs_default_to_the_sts3215_at_12v(six_dof):
+    """30 kgf.cm stall torque (2.942 N.m) and 45 rpm (3072 steps/s), on every joint."""
+    root = _process_urdf('so101', **{'6dof': six_dof})
+    specs = _motor_specs(root)
+    expected = {'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
+                'wrist_flex_joint', 'wrist_roll_joint', 'gripper_joint'}
+    if six_dof == 'true':
+        expected.add('wrist_yaw_joint')
+    assert set(specs) == expected
+    for joint, (steps, torque) in specs.items():
+        assert (steps, torque) == (3072, pytest.approx(2.942)), joint
+        assert _effort_limit(root, joint) == pytest.approx(2.942), joint
+
+
+def test_so101_motor_specs_can_differ_per_joint():
+    """Different STS models on one bus: an STS3250 elbow changes only the elbow."""
+    root = _process_urdf(
+        'so101', elbow_flex_max_velocity_steps=5120, elbow_flex_rated_torque=4.903
+    )
+    specs = _motor_specs(root)
+    assert specs['elbow_flex_joint'] == (5120, pytest.approx(4.903))
+    assert _effort_limit(root, 'elbow_flex_joint') == pytest.approx(4.903)
+    for joint in ('shoulder_pan_joint', 'shoulder_lift_joint', 'wrist_flex_joint',
+                  'wrist_roll_joint', 'gripper_joint'):
+        assert specs[joint] == (3072, pytest.approx(2.942)), joint
+        assert _effort_limit(root, joint) == pytest.approx(2.942), joint
+    elbow = {
+        p.get('name'): p.text
+        for p in root.findall("ros2_control/joint[@name='elbow_flex_joint']/param")
+    }
+    assert float(elbow['max_velocity']) == pytest.approx(5120 * 2 * math.pi / 4096)
 
 
 def test_so101_pgripper_meshes_carry_their_licence_and_provenance():

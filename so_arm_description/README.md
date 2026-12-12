@@ -52,6 +52,8 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `shoulder_pan_motor_id` … `gripper_motor_id` | `1`–`6` | Per-joint servo IDs, in kinematic order |
 | `arm_operating_mode`, `gripper_operating_mode` | `0`, `0` | Servo mode: `0` Position, `1` Velocity, `2` PWM/Effort |
 | `<joint>_p_coefficient`, `_d_coefficient`, `_i_coefficient` | `14`, `24`, `0` | Per-joint Mode 0 PID, written to EEPROM on activate |
+| `<joint>_max_velocity_steps` (SO101: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, and `wrist_yaw` with `6dof`) | `3072` | No-load speed of the motor on that joint in steps/s (rpm × 4096 / 60; 3072 = 45 rpm, the STS3215 at 12 V). It caps every speed command to the servo, in position mode too. See [Motor specs](#motor-specs-per-joint) |
+| `<joint>_rated_torque` (same joints) | `2.942` | Stall torque of the motor on that joint in N·m (kgf·cm × 0.0981; 2.942 = 30 kgf·cm, the STS3215 at 12 V). It is the joint's URDF `effort` limit, and `sts_hardware_interface` reads the effort in N·m with it. It is not sent to the servo |
 | `deadband` | `10` | Position insensitive-area (steps, one step is 0.088°); `urdf_config.yaml` sets 4, which held the SO101 without hunting. Raise it if a joint wobbles at rest |
 | `shoulder_pan_lower`, `_upper`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…`, `gripper_…` (SO101) | the calibrated limits in `*.control.xacro` | Joint limits in rad: the URDF's own and, through `sts_hardware_interface`, the angle limits written to each servo's EEPROM at startup. Set them to what your calibration allows; a limit that is too tight stops a joint short of its target |
 | `shoulder_pan_initial_position`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…` (SO101) | *(empty: omitted)* | Start pose in rad: the arm is sent there at startup instead of to zero (position mode only). Supplied by this package's `config/urdf_config.yaml` when its entries are uncommented; empty means zero |
@@ -60,6 +62,12 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `wrist_camera_urdf` | `true` | SO101 only: `false` omits the wrist camera mount/links/joints entirely |
 
 Joint origins and colours are not arguments; they live in `*.common.xacro`. Edit that file to change them.
+
+### Motor specs per joint
+
+The SO101 is built with 30 kgf·cm STS3215 motors on a 12 V supply, and the defaults above are that motor's datasheet values: 2.942 N·m stall torque and 45 rpm (3072 steps/s) no-load speed, the same on every joint. They are set per joint, in [`config/urdf_config.yaml`](config/urdf_config.yaml), so that STS motors of other models can share the bus later: set a joint's `_max_velocity_steps` and `_rated_torque` to the datasheet values of the motor that is fitted there. For example, an STS3250 (50 kgf·cm, 75 rpm) is `5120` steps/s and `4.903` N·m; an STS3235 has the STS3215's values. Only the joint you change differs. The specs also set the servo-side overload guards that you choose per motor (`protection_current`, `overload_torque`; see [`sts_hardware_interface`](https://github.com/adityakamath/sts_hardware_interface#mixed-motor-types-on-one-bus)). With one motor type on the bus, nothing needs to change.
+
+These are specs for the real hardware only: `sts_hardware_interface` reads them, and the `effort` of `joint_states` is in N·m (without `rated_torque` it would be a fraction of full load). The MuJoCo model has its own identified motor and is not changed by them. `rated_torque` needs a `sts_hardware_interface` that has it (the `per-motor-torque-limit` branch); an older one ignores it.
 
 ## Frames
 
