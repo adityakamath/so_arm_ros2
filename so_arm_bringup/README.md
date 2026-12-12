@@ -212,6 +212,14 @@ SO101 only, and only with `wrist_camera_urdf:=true` (the URDF mount must exist f
 
 ## Droop compensator calibration
 
+**Run this first on a new SO101, before you use the arm for anything else, so that you can update your `droop_compensator.yaml`.** The shipped values were fitted on one arm. Calibrate when the arm is fully set up:
+
+- servo calibration and motor IDs are done, and the serial port is set in `urdf_config.yaml` (or passed as `serial_port:=`);
+- the gripper, the optional 6-DoF wrist or parallel gripper, the wrist camera and any payload are mounted as you will use them, because the fit measures the weight it sees. Keep `wrist_camera_urdf` as it is on the arm;
+- the servo power supply is on and steady, and nothing is in the way of the `rest` to `ready` sweep.
+
+Run it again after you change the mechanics or the payload (a different gripper, camera or wrist). It does not work on mock hardware, which has no droop.
+
 `droop_calibration.launch.py` starts the MoveIt stack and `so_arm_control`'s `droop_calibration_node`, which fits the droop compensator to your arm, writes the result into its config and verifies it:
 
 ```bash
