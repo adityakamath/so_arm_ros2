@@ -48,12 +48,23 @@ def _continue_startup(event, context, *, next_spawner=None):
     ]
 
 
+# Temporary gate (see so101_roadmap.md): remove it once the pgripper's pinion range is calibrated.
+PGRIPPER_REAL_HARDWARE = (
+    'pgripper is blocked on real hardware: its pinion range is not calibrated against the servo, '
+    'so the jaws could be driven into a stop. Calibrate it (so_arm_description README, "Optional '
+    'SO101 parallel gripper") or pass allow_unverified_hardware:=true at your own risk.'
+)
+
+
 def launch_setup(context):
     # Resolve launch options once. An empty use_mock/serial_port keeps the YAML value.
     model = LaunchConfiguration('model').perform(context)
     six_dof = LaunchConfiguration('6dof').perform(context) == 'true'
     if six_dof and model != 'so101':
         raise ValueError('6dof is supported only for so101')
+    pgripper = LaunchConfiguration('pgripper').perform(context) == 'true'
+    if pgripper and model != 'so101':
+        raise ValueError('pgripper is supported only for so101')
 
     hardware_type = LaunchConfiguration('ros2_control_hardware_type').perform(context)
     serial_port = LaunchConfiguration('serial_port').perform(context)
@@ -113,6 +124,7 @@ def launch_setup(context):
             'so_arm_config': model,
             'scene': 'arena' if mujoco_arena else 'flat',
             '6dof': str(six_dof).lower(),
+            'pgripper': str(pgripper).lower(),
             'wrist_camera_mjcf': wrist_camera,
         }
         if model == 'so101':
@@ -178,11 +190,24 @@ def launch_setup(context):
         urdf_args['use_mock'] = use_mock
 
     mock_enabled = str(urdf_args.get('use_mock', False)).lower() in ('true', '1')
+    if (
+        pgripper
+        and hardware_type == 'real'
+        and not mock_enabled
+        and LaunchConfiguration('allow_unverified_hardware').perform(context) != 'true'
+    ):
+        raise ValueError(PGRIPPER_REAL_HARDWARE)
     urdf_args['ros2_control_hardware_type'] = hardware_type
     if hardware_type == 'mujoco':
         urdf_args.update(mujoco_model=mujoco_model, mujoco_headless=mujoco_headless)
     if model == 'so101':
-        urdf_args.update({'wrist_camera_urdf': wrist_camera, '6dof': six_dof})
+        urdf_args.update(
+            {'wrist_camera_urdf': wrist_camera, '6dof': six_dof, 'pgripper': pgripper}
+        )
+        if pgripper:
+            # The stock claw range does not describe the pinion: use the module's own range.
+            urdf_args.pop('gripper_lower', None)
+            urdf_args.pop('gripper_upper', None)
 
     command = [
         xacro,
@@ -370,6 +395,23 @@ def launch_setup(context):
 
 def generate_launch_description():
     declared_arguments = [
+        DeclareLaunchArgument(
+            'pgripper',
+            default_value='false',
+            choices=['true', 'false'],
+            description=(
+                'SO101 only: use the Norma Core ElRobot parallel gripper instead of the stock claw'
+            ),
+        ),
+        DeclareLaunchArgument(
+            'allow_unverified_hardware',
+            default_value='false',
+            choices=['true', 'false'],
+            description=(
+                'Temporary gate: allow pgripper on real hardware although its pinion range is '
+                'not calibrated against the servo yet. See so_arm_description README.'
+            ),
+        ),
         DeclareLaunchArgument(
             '6dof',
             default_value='false',

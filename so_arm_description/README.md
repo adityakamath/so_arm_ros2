@@ -23,6 +23,7 @@ flowchart LR
 | `urdf/*/*.common.xacro` | Geometry constants: colours and joint origins (from onshape-to-robot calibration) |
 | `urdf/so100/so100.urdf`, `urdf/so101/so101.urdf` | Pre-built plain URDFs (default arguments, wrist camera included) with mesh paths relative to the file, for tools that don't resolve `package://`; kept in sync by a test |
 | `meshes/so100/`, `meshes/so101/` | STL files for each model, including the SO101 wrist camera mount |
+| `meshes/so101/pgripper/` | STL files of the optional parallel gripper, with its licence and provenance |
 
 ## Requirements
 
@@ -115,8 +116,9 @@ Override `wrist_yaw_motor_id`,
 `wrist_yaw_initial_position` (empty) as needed. Its control interfaces follow
 `arm_operating_mode`. Calibrate the new wrist's limits and motor directions on your arm.
 
-The six-DOF variant caps yaw at ±70° and roll at ±150°. Wrist flex is capped at
-+80°: the added yaw servo interferes with the forearm near the old +95° limit.
+The six-DOF variant caps yaw at ±70° and roll at ±150°. Wrist flex is capped at −1.65806
+to +80°: the added yaw servo interferes with the forearm near the old +95° limit. The other
+joints, including the gripper, have the normal SO-101 limits.
 These caps apply to both URDF joint limits and the hardware-interface limits;
 calibration arguments can narrow the envelope, but cannot widen it. The same values
 are shared with the MuJoCo model through `so101.common.xacro`.
@@ -130,6 +132,57 @@ Mesh, frame and inertia provenance is recorded in
 [`meshes/so101/6dof/README.md`](meshes/so101/6dof/README.md) and the main `so101.urdf.xacro`.
 
 
+### Optional SO101 parallel gripper
+
+`pgripper:=true` replaces the stock claw with the parallel jaw gripper of the Norma Core ElRobot
+(`hardware/pgripper` in [norma-core/norma-core](https://github.com/norma-core/norma-core)): a rack and
+pinion with two sliding jaws, driven by one STS3215 servo. It is SO101 only, independent of `6dof`
+(use either, or both), and off by default. The geometry, the licence (Apache-2.0) and every
+adaptation are in [`meshes/so101/pgripper/README.md`](meshes/so101/pgripper/README.md).
+
+Ready-to-open versions, with relative mesh paths: [`urdf/so101/so101_pgripper.urdf`](urdf/so101/so101_pgripper.urdf) and, with the six-DOF wrist, [`urdf/so101/so101_6dof_pgripper.urdf`](urdf/so101/so101_6dof_pgripper.urdf).
+
+```bash
+xacro urdf/so101/so101.urdf.xacro pgripper:=true
+xacro urdf/so101/so101.urdf.xacro pgripper:=true 6dof:=true wrist_camera_urdf:=false
+```
+
+The code is `urdf/so101/pgripper.module.xacro`, included by `so101.common.xacro`, in the same way as
+`6dof.module.xacro`; `so101.urdf.xacro` keeps the stock gripper and calls the module's macros where
+the parallel gripper goes. With `pgripper:=false` the output is unchanged.
+
+- **Links:** `gripper_link` (base, covers and servo, in the stock `gripper_link` frame: `-Z` is the tool
+  direction), `gripper_pinion_link`, `left_jaw_link` and `right_jaw_link`. `moving_jaw_link` is gone.
+- **`gripper_joint`** is the pinion, still the one joint `ros2_control` drives. It is **0 when the jaws
+  are fully open** (fingertips 50 mm apart) and closes as the angle grows, up to 2.17 rad, where the fingertips touch. That is the
+  direction of the stock claw, where closed is the upper limit. The default limits follow the pinion;
+  `gripper_lower` and `gripper_upper` still override them.
+- **Jaws:** `left_jaw_joint` and `right_jaw_joint` are prismatic and mimic the pinion at 11.5 mm per
+  radian (25 mm each at full travel). They are not in `ros2_control`.
+- **Camera:** `wrist_camera_urdf:=true` adds the ElRobot 27 mm camera mount, which fits the Innomaker
+  U20CAM-1080P, and the camera, under the same names as on the stock gripper
+  (`wrist_camera_mount_link`, `wrist_camera_body_link`, `wrist_camera_frame` and
+  `wrist_camera_optical_frame`); `wrist_camera_urdf:=false` leaves both out. The mount holds the
+  camera straight along the tool, 62 mm off the axis, where the stock mount tilts it inward.
+- **End effector:** `end_effector_link` stays on the axis at the stock depth.
+
+This is the description only. The launch files, MoveIt, MuJoCo and teleop do not know the option yet,
+and real hardware is **not** calibrated for it: `position_center_steps` stays 2048, so the servo centre is
+a pinion angle of 0, fully open. Check how the pinion sits on the servo horn and set the limits before
+you drive a real gripper.
+
+### SO101 mounting plate
+
+The base sits on `meshes/so101/seeedstudio_mounting_plate_so101.stl`, the plate for the Seeed Studio
+bus servo driver board. It is `STL/SO101/Individual/Seeedstudio_Mounting_Plate_SO101.stl` from
+[TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100) (commit
+`141aea7bcac2744d92998e30268c413202a56f96`, Apache-2.0), scaled by 0.001 (millimetres to metres)
+and otherwise unmodified. It replaces the Waveshare plate (`WaveShare_Mounting_Plate_SO101.stl`),
+and both come out of the same CAD frame: they have the same 51 x 42 x 7.6 mm footprint, bottom face
+and top face, and a rigid fit of one onto the other gives a translation of at most 0.014 mm and a
+rotation of 0.034 degrees. So the pose in `so101.urdf.xacro` and in the MuJoCo model is unchanged.
+The plate is visual and collision geometry of `base_link` only.
+
 ## Regenerating the pre-built URDFs
 
 The checked-in `.urdf` files are the xacro's output with default arguments, with the `package://so_arm_description/` mesh URIs rewritten to paths relative to the file (`../../meshes/...`) so they open without a ROS install. After any xacro change, regenerate and commit them:
@@ -140,6 +193,8 @@ for m in so100 so101; do
   xacro $m/$m.urdf.xacro | sed 's|package://so_arm_description/|../../|g' > $m/$m.urdf
 done
 xacro so101/so101.urdf.xacro 6dof:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_6dof.urdf
+xacro so101/so101.urdf.xacro pgripper:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_pgripper.urdf
+xacro so101/so101.urdf.xacro 6dof:=true pgripper:=true | sed 's|package://so_arm_description/|../../|g' > so101/so101_6dof_pgripper.urdf
 ```
 
 ## Tests

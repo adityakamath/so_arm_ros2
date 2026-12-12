@@ -17,6 +17,11 @@ def launch_setup(context):
     six_dof = LaunchConfiguration('6dof').perform(context) == 'true'
     if six_dof and LaunchConfiguration('model').perform(context) != 'so101':
         raise ValueError('6dof is supported only for so101')
+    if (
+        LaunchConfiguration('pgripper').perform(context) == 'true'
+        and LaunchConfiguration('model').perform(context) != 'so101'
+    ):
+        raise ValueError('pgripper is supported only for so101')
     namespace = LaunchConfiguration('namespace').perform(context).strip().strip('/')
     # TF frame IDs do not inherit a node's ROS namespace.
     frame_prefix = LaunchConfiguration('frame_prefix').perform(context).strip() or (
@@ -31,6 +36,10 @@ def launch_setup(context):
     # lookups/broadcasts against the robot's actual tree silently fail to resolve.
     joy_frame_overrides = {}
     ik_frame_overrides = {'6dof': six_dof}
+    if LaunchConfiguration('pgripper').perform(context) == 'true':
+        # The pinion is fully open at its lower limit; the stock claw's midpoint would leave the
+        # jaws half closed.
+        ik_frame_overrides['gripper_open_fraction'] = 0.0
     visualizer_frame_overrides = {}
     if frame_prefix:
         joy_frame_overrides = {
@@ -92,6 +101,7 @@ def generate_launch_description():
     declared_arguments = [
         DeclareLaunchArgument('model', default_value='so101', choices=['so100', 'so101']),
         DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('pgripper', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument(
             'frame_prefix',

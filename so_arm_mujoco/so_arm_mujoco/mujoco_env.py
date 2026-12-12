@@ -50,8 +50,11 @@ class SoArmEnv(gym.Env):
         wrist_camera: bool = True,
         scene: str = 'flat',
         six_dof: bool = False,
+        pgripper: bool = False,
     ):
-        xml = build_model_xml(model, wrist_camera=wrist_camera, scene=scene, six_dof=six_dof)
+        xml = build_model_xml(
+            model, wrist_camera=wrist_camera, scene=scene, six_dof=six_dof, pgripper=pgripper
+        )
         self.sim = Simulation(mujoco.MjModel.from_xml_string(xml))
         self.action_space, self.observation_space = _spaces_for(self.sim.model)
 
@@ -89,10 +92,13 @@ class SoArmVecEnv:
         wrist_camera: bool = True,
         scene: str = 'flat',
         six_dof: bool = False,
+        pgripper: bool = False,
     ):
         if num_envs < 1:
             raise ValueError('num_envs must be positive')
-        xml = build_model_xml(model, wrist_camera=wrist_camera, scene=scene, six_dof=six_dof)
+        xml = build_model_xml(
+            model, wrist_camera=wrist_camera, scene=scene, six_dof=six_dof, pgripper=pgripper
+        )
         mjmodel = mujoco.MjModel.from_xml_string(xml)
         self.num_envs = num_envs
         self.sims = [Simulation(mjmodel) for _ in range(num_envs)]

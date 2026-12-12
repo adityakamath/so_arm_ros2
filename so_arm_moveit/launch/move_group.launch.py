@@ -54,6 +54,7 @@ def build_srdf(urdf: str, extras: str, model: str, six_dof: bool) -> str:
 
     robot = ET.fromstring(urdf)
     links = {element.get('name') for element in robot.findall('link')}
+    pgripper = 'gripper_pinion_link' in links
     checker = SelfCollisionChecker(urdf)
     checked = {frozenset(pair) for pair in checker.checked_pairs}
     root = ET.Element('robot', name=model)
@@ -82,6 +83,13 @@ def build_srdf(urdf: str, extras: str, model: str, six_dof: bool) -> str:
         else:
             if six_dof and element.tag == 'group_state' and element.get('group') == 'manipulator':
                 ET.SubElement(element, 'joint', name='wrist_yaw_joint', value='0')
+            if pgripper and element.tag == 'group_state' and element.get('group') == 'gripper':
+                # The stock values describe the claw. The pinion is open at its lower limit and
+                # closed at its upper one, as set by the URDF.
+                limit = robot.find("joint[@name='gripper_joint']/limit")
+                value = limit.get('lower') if element.get('name') == 'open' else limit.get('upper')
+                for joint in element.findall('joint'):
+                    joint.set('value', value)
             root.append(element)
 
     # Audited camera/bracket clearance is >=1.11 mm: never contact, but below
@@ -112,6 +120,9 @@ def launch_setup(context):
     six_dof = LaunchConfiguration('6dof').perform(context) == 'true'
     if six_dof and model != 'so101':
         raise ValueError('6dof is supported only for so101')
+    pgripper = LaunchConfiguration('pgripper').perform(context) == 'true'
+    if pgripper and model != 'so101':
+        raise ValueError('pgripper is supported only for so101')
     namespace = LaunchConfiguration('namespace').perform(context).strip().strip('/')
     # TF frame IDs do not inherit a node's ROS namespace.
     frame_prefix = LaunchConfiguration('frame_prefix').perform(context).strip() or (
@@ -134,7 +145,13 @@ def launch_setup(context):
             urdf_args[f'{joint}_motor_id'] = urdf_args.get(f'{joint}_6dof_motor_id', default)
     urdf_args['ros2_control_hardware_type'] = 'mock_components'
     if model == 'so101':
-        urdf_args.update({'wrist_camera_urdf': wrist_camera_urdf, '6dof': six_dof})
+        urdf_args.update(
+            {'wrist_camera_urdf': wrist_camera_urdf, '6dof': six_dof, 'pgripper': pgripper}
+        )
+        if pgripper:
+            # The stock claw range does not describe the pinion: use the module's own range.
+            urdf_args.pop('gripper_lower', None)
+            urdf_args.pop('gripper_upper', None)
     command = [
         xacro,
         f'{pkg_desc}/urdf/{model}/{model}.urdf.xacro',
@@ -257,6 +274,10 @@ def launch_setup(context):
         launch_arguments={
             'model': model,
             '6dof': str(six_dof).lower(),
+            'pgripper': str(pgripper).lower(),
+            'allow_unverified_hardware': LaunchConfiguration('allow_unverified_hardware').perform(
+                context
+            ),
             'use_sim_time': str(use_sim_time).lower(),
             'use_mock': LaunchConfiguration('use_mock').perform(context),
             'wrist_camera_urdf': wrist_camera_urdf,
@@ -310,6 +331,18 @@ def generate_launch_description():
         [
             DeclareLaunchArgument('model', default_value='so101', choices=['so100', 'so101']),
             DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
+            DeclareLaunchArgument(
+                'pgripper',
+                default_value='false',
+                choices=['true', 'false'],
+                description='SO101 only: use the Norma Core ElRobot parallel gripper',
+            ),
+            DeclareLaunchArgument(
+                'allow_unverified_hardware',
+                default_value='false',
+                choices=['true', 'false'],
+                description='launch_control only: allow pgripper on real hardware (temp. gate)',
+            ),
             DeclareLaunchArgument(
                 'namespace', default_value='', description='ROS namespace for this arm'
             ),

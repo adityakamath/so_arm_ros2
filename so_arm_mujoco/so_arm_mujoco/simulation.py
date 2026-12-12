@@ -77,6 +77,7 @@ def build_model_xml(
     description_share: str = None,
     mujoco_share: str = None,
     six_dof: bool = False,
+    pgripper: bool = False,
 ) -> str:
     """
     Xacro so_arm.mjcf.xacro -> compiled MJCF XML string.
@@ -102,12 +103,15 @@ def build_model_xml(
         raise ValueError(f'model must be one of {VALID_MODELS}, got {model!r}')
     if six_dof and model != 'so101':
         raise ValueError('6dof is supported only for so101')
+    if pgripper and model != 'so101':
+        raise ValueError('pgripper is supported only for so101')
     if scene not in VALID_SCENES:
         raise ValueError(f'scene must be one of {VALID_SCENES}, got {scene!r}')
 
     mujoco_dir = mujoco_share or mujoco_share_dir()
 
-    if wrist_camera and scene == 'flat' and description_share is None:
+    # No committed pgripper model: it is always compiled from the xacro.
+    if wrist_camera and scene == 'flat' and description_share is None and not pgripper:
         static_path = committed_mjcf_path(model, mujoco_dir, six_dof=six_dof)
         if static_path.is_file():
             desc_dir = description_share_dir()
@@ -124,6 +128,7 @@ def build_model_xml(
         'scene': scene,
         'wrist_camera_mjcf': 'true' if wrist_camera else 'false',
         '6dof': 'true' if six_dof else 'false',
+        'pgripper': 'true' if pgripper else 'false',
     }
     doc = xacro.parse(raw)
     xacro.process_doc(doc, mappings=mappings)

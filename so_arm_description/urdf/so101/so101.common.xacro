@@ -1,20 +1,10 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Optional wrist envelope, shared by URDF and MJCF. See meshes/so101/6dof/README.md. -->
-  <xacro:property name="wrist_yaw_safe_lower" value="${-70*pi/180}"/>
-  <xacro:property name="wrist_yaw_safe_upper" value="${70*pi/180}"/>
-  <xacro:property name="wrist_roll_6dof_safe_lower" value="${-150*pi/180}"/>
-  <xacro:property name="wrist_roll_6dof_safe_upper" value="${150*pi/180}"/>
-
-  <xacro:property name="wrist_yaw_limit_lower" value="${max(float('$(arg wrist_yaw_lower)'), wrist_yaw_safe_lower)}"/>
-  <xacro:property name="wrist_yaw_limit_upper" value="${min(float('$(arg wrist_yaw_upper)'), wrist_yaw_safe_upper)}"/>
-  <xacro:property name="wrist_roll_limit_lower" value="${max(float('$(arg wrist_roll_lower)'), wrist_roll_6dof_safe_lower) if '$(arg 6dof)' == 'true' else float('$(arg wrist_roll_lower)')}"/>
-  <xacro:property name="wrist_roll_limit_upper" value="${min(float('$(arg wrist_roll_upper)'), wrist_roll_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_roll_upper)')}"/>
-
-  <!-- The new yaw-servo body hits the forearm near +90 degrees of wrist flex. -->
-  <xacro:property name="wrist_flex_6dof_safe_upper" value="${80*pi/180}"/>
-  <xacro:property name="wrist_flex_limit_upper" value="${min(float('$(arg wrist_flex_upper)'), wrist_flex_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_upper)')}"/>
+  <!-- The optional 6-DoF wrist: its limits, arguments, links, joints and ros2_control block. -->
+  <xacro:include filename="$(find so_arm_description)/urdf/so101/6dof.module.xacro"/>
+  <!-- The optional parallel gripper: its argument, joint range and macros. -->
+  <xacro:include filename="$(find so_arm_description)/urdf/so101/pgripper.module.xacro"/>
 
   <!-- Color properties (RGBA) -->
   <xacro:property name="light_grey_rgba" value="0.8 0.8 0.8 1.0"/>

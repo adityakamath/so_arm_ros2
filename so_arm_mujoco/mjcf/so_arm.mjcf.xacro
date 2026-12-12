@@ -4,13 +4,30 @@
      Usage: xacro so_arm.mjcf.xacro so_arm_config:=so101 > /tmp/so_arm.xml -->
 <mujoco xmlns:xacro="http://www.ros.org/wiki/xacro" model="so_arm">
   <xacro:arg name="6dof" default="false"/>
+  <!-- so101 only: the ElRobot parallel gripper (see so_arm_description's pgripper.module.xacro, the source of every
+       number below). It replaces the stock claw and its camera mount. The jaws are slide joints tied to the pinion
+       (gripper_joint) by an equality constraint, like the URDF's mimic joints. -->
+  <xacro:arg name="pgripper" default="false"/>
+  <xacro:property name="pg" value="${'$(arg pgripper)' == 'true'}"/>
+  <xacro:property name="pgripper_pinion_upper" value="2.17"/>
+  <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
+  <xacro:property name="pg_mount_pos" value="${'0 0 0' if pg else '-0.0150 0.0240 -0.0315'}"/>
+  <xacro:property name="pg_mount_quat" value="${'1 0 0 0' if pg else '0.499798 -0.5002 0.499802 -0.5002'}"/>
+  <xacro:property name="pg_body_mesh" value="${'pgripper_camera' if pg else 'wrist_camera_so101_v1'}"/>
+  <!-- The camera inside its body, from the URDF chain: on the pgripper the body frame has its origin on the lens axis
+       at the board back, so the optical frame is 17.9 mm out along +Z, turned half a turn about X. -->
+  <xacro:property name="pg_cam_pos" value="${'0 0 0.01788' if pg else '0 -0.0000395 0.0141025'}"/>
+  <xacro:property name="pg_cam_quat" value="${'0 0.707107 -0.707107 0' if pg else '0.00155434 -0.99999879 0 0.00000597'}"/>
+  <xacro:property name="pg_mount_mesh" value="${'pgripper_camera_mount' if pg else 'wrist_camera_mount_so101_v1'}"/>
+  <xacro:property name="pg_camera_pos" value="${'0 0.06168 0.0057' if pg else '-0.04941 -0.03813 0.0175'}"/>
+  <xacro:property name="pg_camera_quat" value="${'0 1 0 0' if pg else '0.379787 -0.596458 -0.379788 -0.596456'}"/>
   <xacro:include filename="$(find so_arm_description)/urdf/so101/so101.common.xacro"/>
   <xacro:arg name="so_arm_config" default="so101"/>
   <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
   <xacro:arg name="wrist_yaw_upper" default="${wrist_yaw_safe_upper}"/>
-  <xacro:arg name="wrist_roll_lower" default="-2.74385"/>
-  <xacro:arg name="wrist_roll_upper" default="2.84121"/>
-  <xacro:arg name="wrist_flex_upper" default="1.65806"/>
+  <xacro:arg name="wrist_roll_lower" default="-2.85"/>
+  <xacro:arg name="wrist_roll_upper" default="2.85"/>
+  <xacro:arg name="wrist_flex_upper" default="1.745"/>
   <!-- flat (skybox+floor, the default), arena (flat + graspable cubes/tray, see
        mjcf/scenes/), or none (omit entirely, e.g. to compose into an external scene). -->
   <xacro:arg name="scene" default="flat"/>
@@ -192,7 +209,7 @@
       <mesh name="base_motor_holder_so101_v1" file="$(find so_arm_description)/meshes/so101/base_motor_holder_so101_v1.stl"/>
       <mesh name="base_so101_v2" file="$(find so_arm_description)/meshes/so101/base_so101_v2.stl"/>
       <mesh name="sts3215_03a_v1" file="$(find so_arm_description)/meshes/so101/sts3215_03a_v1.stl"/>
-      <mesh name="waveshare_mounting_plate_so101_v2" file="$(find so_arm_description)/meshes/so101/waveshare_mounting_plate_so101_v2.stl"/>
+      <mesh name="seeedstudio_mounting_plate_so101" file="$(find so_arm_description)/meshes/so101/seeedstudio_mounting_plate_so101.stl"/>
       <mesh name="motor_holder_so101_base_v1" file="$(find so_arm_description)/meshes/so101/motor_holder_so101_base_v1.stl"/>
       <mesh name="rotation_pitch_so101_v1" file="$(find so_arm_description)/meshes/so101/rotation_pitch_so101_v1.stl"/>
       <mesh name="upper_arm_so101_v1" file="$(find so_arm_description)/meshes/so101/upper_arm_so101_v1.stl"/>
@@ -204,6 +221,16 @@
       <mesh name="wrist_camera_mount_so101_v1" file="$(find so_arm_description)/meshes/so101/wrist_camera_mount_so101_v1.stl" scale="0.001 0.001 0.001"/>
       <mesh name="wrist_camera_so101_v1" file="$(find so_arm_description)/meshes/so101/wrist_camera_so101_v1.stl"/>
       <mesh name="moving_jaw_so101_v1" file="$(find so_arm_description)/meshes/so101/moving_jaw_so101_v1.stl"/>
+      <xacro:if value="$(arg pgripper)">
+        <mesh name="pgripper_base" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_base.stl"/>
+        <mesh name="pgripper_covers" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_covers.stl"/>
+        <mesh name="pgripper_servo" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_servo.stl"/>
+        <mesh name="pgripper_gear" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_gear.stl"/>
+        <mesh name="pgripper_jaw_a" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_jaw_a.stl"/>
+        <mesh name="pgripper_jaw_b" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_jaw_b.stl"/>
+        <mesh name="pgripper_camera" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_camera.stl"/>
+        <mesh name="pgripper_camera_mount" file="$(find so_arm_description)/meshes/so101/pgripper/pgripper_camera_mount.stl"/>
+      </xacro:if>
     </asset>
 
     <!-- Ported from ros2_so_arm's so_arm101.xml, verified against our URDF (gripper_joint recomputed below). -->
@@ -226,6 +253,7 @@
     <xacro:macro name="so101_gripper" params="pos quat roll_range">
       <body name="gripper_link" pos="${pos}" quat="${quat}">
         <joint axis="0 0 -1" name="wrist_roll_joint" range="${roll_range}" class="sts3215"/>
+        <xacro:unless value="$(arg pgripper)">
         <inertial pos="0.000213627 0.000245138 -0.025187" mass="0.087"
                   fullinertia="2.75087e-05 4.33657e-05 3.45059e-05 -3.35241e-07 -5.7352e-06 -5.17847e-08"/>
         <geom class="visual" pos="0.0077 0.0001 -0.0234" quat="0.707107 -0.707107 0 0"
@@ -237,20 +265,31 @@
         <geom class="collision" pos="0 -0.000218214 0.000949706" quat="0 1 0 0"
               mesh="wrist_roll_follower_so101_v1" material="light_grey"/>
 
+        </xacro:unless>
+        <xacro:if value="$(arg pgripper)">
+          <inertial pos="3.24993e-05 -0.00449269 -0.0298321" mass="0.084689"
+                    fullinertia="3.7442e-05 4.0341e-05 4.1904e-05 -5.4011e-08 -6.3887e-08 1.6804e-06"/>
+          <geom class="visual" mesh="pgripper_base" material="light_grey"/>
+          <geom class="collision" mesh="pgripper_base" material="light_grey"/>
+          <geom class="visual" mesh="pgripper_covers" material="light_grey"/>
+          <geom class="collision" mesh="pgripper_covers" material="light_grey"/>
+          <geom class="visual" mesh="pgripper_servo" material="charcoal"/>
+          <geom class="collision" mesh="pgripper_servo" material="charcoal"/>
+        </xacro:if>
         <xacro:if value="${'$(arg wrist_camera_mjcf)' == 'true'}">
-          <body name="wrist_camera_mount_link" pos="-0.0150 0.0240 -0.0315" quat="0.499798 -0.5002 0.499802 -0.5002">
+          <body name="wrist_camera_mount_link" pos="${pg_mount_pos}" quat="${pg_mount_quat}">
             <inertial pos="0 0 0" mass="0.02" diaginertia="1e-5 1e-5 1e-5"/>
             <geom class="visual" pos="0 0 0" quat="1 0 0 0"
-              mesh="wrist_camera_mount_so101_v1" material="light_grey"/>
+              mesh="${pg_mount_mesh}" material="light_grey"/>
             <geom class="collision" pos="0 0 0" quat="1 0 0 0"
-              mesh="wrist_camera_mount_so101_v1" material="light_grey"/>
+              mesh="${pg_mount_mesh}" material="light_grey"/>
 
-            <body name="wrist_camera_body_link" pos="-0.04941 -0.03813 0.0175" quat="0.379787 -0.596458 -0.379788 -0.596456">
+            <body name="wrist_camera_body_link" pos="${pg_camera_pos}" quat="${pg_camera_quat}">
               <inertial pos="0 0 0" mass="0.015" diaginertia="1e-5 1e-5 1e-5"/>
               <geom class="visual" pos="0 0 0" quat="1 0 0 0"
-                mesh="wrist_camera_so101_v1" material="charcoal"/>
+                mesh="${pg_body_mesh}" material="charcoal"/>
               <geom class="collision" pos="0 0 0" quat="1 0 0 0"
-                mesh="wrist_camera_so101_v1" material="charcoal"/>
+                mesh="${pg_body_mesh}" material="charcoal"/>
 
               <!-- Derived from the URDF's wrist_camera_optical_frame, not guessed.
                    The URDF hangs wrist_camera_frame directly off gripper_link, while
@@ -273,8 +312,8 @@
                    real 1280x960 capture - full-res offscreen rendering every sim step
                    isn't worth the cost for a placeholder FOV/calibration. -->
               <camera name="wrist_cam" fovy="86.67" resolution="640 480"
-                      pos="0 -0.0000395 0.0141025"
-                      quat="0.00155434 -0.99999879 0 0.00000597"/>
+                      pos="${pg_cam_pos}"
+                      quat="${pg_cam_quat}"/>
             </body>
           </body>
         </xacro:if>
@@ -282,12 +321,19 @@
              rgba alpha=0: kinematic reference frame, not meant to be looked at - see
              the so100 branch's site above for why this is invisible outright rather
              than relying on the viewer's (overridable) group=5 default. -->
-        <site group="5" name="end_effector_link" pos="-0.0079 -0.000218121 -0.0981274"
-              quat="0.707105 0 0.707108 0" rgba="0 0 0 0"/>
+        <xacro:unless value="$(arg pgripper)">
+          <site group="5" name="end_effector_link" pos="-0.0079 -0.000218121 -0.0981274"
+                quat="0.707105 0 0.707108 0" rgba="0 0 0 0"/>
+        </xacro:unless>
+        <xacro:if value="$(arg pgripper)">
+          <site group="5" name="end_effector_link" pos="0 0 -0.0981"
+                quat="0.707107 0 0.707107 0" rgba="0 0 0 0"/>
+        </xacro:if>
 
+        <xacro:unless value="$(arg pgripper)">
         <!-- Recomputed from our own gripper_rpy (no pitch offset), unlike ros2_so_arm's macro. -->
         <body name="moving_jaw_link" pos="0.0202 0.0188 -0.0234" quat="0.707105 0.707108 0 0">
-          <joint axis="0 0 -1" name="gripper_joint" range="-1.74533 0.174533" class="sts3215"/>
+          <joint axis="0 0 -1" name="gripper_joint" range="-1.95 0.225" class="sts3215"/>
           <inertial pos="-0.00157495 -0.0300244 0.0192755" mass="0.012"
                     fullinertia="6.61427e-06 1.89032e-06 5.28738e-06 -3.19807e-07 -5.90717e-09 -1.09945e-07"/>
           <geom class="visual" pos="0 0 0.0189" quat="1 0 0 0"
@@ -295,6 +341,33 @@
           <geom class="collision" pos="0 0 0.0189" quat="1 0 0 0"
                 mesh="moving_jaw_so101_v1" material="light_grey"/>
         </body>
+        </xacro:unless>
+        <xacro:if value="$(arg pgripper)">
+          <body name="gripper_pinion_link" pos="0 0 -0.04845">
+            <joint axis="0 0 -1" name="gripper_joint" range="0 ${pgripper_pinion_upper}" class="sts3215"/>
+            <inertial pos="0 0 -2.62439e-05" mass="0.00247908"
+                      fullinertia="1.1667e-07 1.1667e-07 2.2034e-07 0 0 0"/>
+            <geom class="visual" mesh="pgripper_gear" material="light_grey"/>
+            <geom class="collision" mesh="pgripper_gear" material="light_grey"/>
+          </body>
+          <!-- Each child body sits at its URDF joint origin, and its mesh is in that body's own frame. -->
+          <body name="left_jaw_link" pos="-0.014 0 -0.04845">
+            <joint name="left_jaw_joint" type="slide" axis="1 0 0" range="0 ${pgripper_pinion_upper * pgripper_jaw_per_rad}"
+                   damping="0.5" armature="0.001"/>
+            <inertial pos="-0.0134687 0.0022281 -0.0141989" mass="0.0124922"
+                      fullinertia="5.5834e-06 3.1999e-06 4.1425e-06 -3.4705e-07 -1.1496e-07 -3.3986e-07"/>
+            <geom class="visual" mesh="pgripper_jaw_a" material="light_grey"/>
+            <geom class="collision" mesh="pgripper_jaw_a" material="light_grey"/>
+          </body>
+          <body name="right_jaw_link" pos="0.014 0 -0.04845">
+            <joint name="right_jaw_joint" type="slide" axis="-1 0 0" range="0 ${pgripper_pinion_upper * pgripper_jaw_per_rad}"
+                   damping="0.5" armature="0.001"/>
+            <inertial pos="0.0134687 -0.0022281 -0.0141989" mass="0.0124922"
+                      fullinertia="5.5834e-06 3.1999e-06 4.1425e-06 -3.4705e-07 1.1496e-07 3.3986e-07"/>
+            <geom class="visual" mesh="pgripper_jaw_b" material="light_grey"/>
+            <geom class="collision" mesh="pgripper_jaw_b" material="light_grey"/>
+          </body>
+        </xacro:if>
       </body>
     </xacro:macro>
 
@@ -309,7 +382,7 @@
         <geom class="collision" mesh="sts3215_6dof" pos="-0.0428 0 0.025043" quat="0.707105482511 0 -0.707108079859 0" material="charcoal"/>
         <geom class="visual" mesh="wrist_yaw_front" pos="-0.0283 0 0.0037965" quat="1.76038469785e-12 -1.32679489668e-06 0.999999999998 -1.32679489668e-06" material="light_grey"/>
         <geom class="collision" mesh="wrist_yaw_front" pos="-0.0283 0 0.0037965" quat="1.76038469785e-12 -1.32679489668e-06 0.999999999998 -1.32679489668e-06" material="light_grey"/>
-        <xacro:so101_gripper pos="-0.0615 0 0.037543" quat="0.707106781187 0 0.707106781187 0" roll_range="${wrist_roll_limit_lower} ${wrist_roll_limit_upper}"/>
+        <xacro:so101_gripper pos="-0.0615 0 0.037543" quat="${'0 -0.707107 0 -0.707107' if pg else '0.707106781187 0 0.707106781187 0'}" roll_range="${wrist_roll_limit_lower} ${wrist_roll_limit_upper}"/>
       </body>
     </xacro:macro>
     <xacro:macro name="so_arm101_body">
@@ -323,7 +396,7 @@
         <geom class="visual" pos="0.0263353 -8.97657e-09 0.0437" quat="1 0 0 0"
               mesh="sts3215_03a_v1" material="charcoal"/>
         <geom class="visual" pos="-0.0309827 -0.000199441 0.0474" quat="0.5 0.5 0.5 0.5"
-              mesh="waveshare_mounting_plate_so101_v2" material="light_grey"/>
+              mesh="seeedstudio_mounting_plate_so101" material="light_grey"/>
 
         <body name="shoulder_link" pos="0.0388353 -8.97657e-09 0.0624" quat="0 0 -1 0">
           <joint axis="0 0 -1" name="shoulder_pan_joint" range="-1.91986 1.91986" class="sts3215"/>
@@ -343,7 +416,7 @@
                 mesh="rotation_pitch_so101_v1" material="light_grey"/>
 
           <body name="upper_arm_link" pos="-0.0303992 -0.0182778 -0.0542" quat="0.5 -0.5 -0.5 -0.5">
-            <joint axis="0 0 -1" name="shoulder_lift_joint" range="-1.74533 1.74533" class="sts3215"
+            <joint axis="0 0 -1" name="shoulder_lift_joint" range="-1.73 1.82" class="sts3215"
                    damping="${round(sts3215_damping * kscale['shoulder_lift'] * tune['shoulder_lift']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['shoulder_lift'], fl_floor), 4)}"
                    armature="${round(sts3215_armature * kscale['shoulder_lift'] * tune['shoulder_lift']['armature'], 5)}"/>
             <inertial pos="-0.0898471 -0.00838224 0.0184089" mass="0.103"
@@ -358,7 +431,7 @@
                   mesh="upper_arm_so101_v1" material="light_grey"/>
 
             <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.69 1.69" class="sts3215"
+              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.57 1.55" class="sts3215"
                      damping="${round(sts3215_damping * kscale['elbow_flex'] * tune['elbow_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['elbow_flex'], fl_floor), 4)}"
                      armature="${round(sts3215_armature * kscale['elbow_flex'] * tune['elbow_flex']['armature'], 5)}"/>
               <inertial pos="-0.0980701 0.00324376 0.0182831" mass="0.104"
@@ -377,7 +450,7 @@
                     mesh="sts3215_03a_v1" material="charcoal"/>
 
               <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-                <joint axis="0 0 -1" name="wrist_flex_joint" range="-1.65806 ${wrist_flex_limit_upper}" class="sts3215"
+                <joint axis="0 0 -1" name="wrist_flex_joint" range="${'-1.65806' if '$(arg 6dof)' == 'true' else '-1.72'} ${wrist_flex_limit_upper}" class="sts3215"
                        damping="${round(sts3215_damping * kscale['wrist_flex'] * tune['wrist_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['wrist_flex'], fl_floor), 4)}"
                        armature="${round(sts3215_armature * kscale['wrist_flex'] * tune['wrist_flex']['armature'], 5)}"/>
                 <xacro:unless value="$(arg 6dof)">
@@ -399,7 +472,7 @@
                   <geom class="collision" mesh="wrist_yaw_back" pos="0 0 0.0183" quat="-0.499998418352 0.500000254953 0.500001581647 -0.499999745042" material="light_grey"/>
                 </xacro:if>
                 <xacro:unless value="$(arg 6dof)">
-                  <xacro:so101_gripper pos="0 -0.0611 0.0181" quat="0.0172091 -0.0172091 0.706897 0.706897" roll_range="-2.74385 2.84121"/>
+                  <xacro:so101_gripper pos="0 -0.0611 0.0181" quat="${'0.706897 -0.706897 -0.017209 -0.017209' if pg else '0.0172091 -0.0172091 0.706897 0.706897'}" roll_range="-2.85 2.85"/>
                 </xacro:unless>
                 <xacro:if value="$(arg 6dof)">
                   <xacro:so101_yaw/>
@@ -425,7 +498,19 @@
         <exclude body1="wrist_link" body2="wrist_yaw_link"/>
         <exclude body1="wrist_yaw_link" body2="gripper_link"/>
       </xacro:if>
-      <exclude body1="gripper_link" body2="moving_jaw_link"/>
+      <xacro:unless value="$(arg pgripper)">
+        <exclude body1="gripper_link" body2="moving_jaw_link"/>
+      </xacro:unless>
+      <xacro:if value="$(arg pgripper)">
+        <exclude body1="gripper_link" body2="gripper_pinion_link"/>
+        <exclude body1="gripper_link" body2="left_jaw_link"/>
+        <exclude body1="gripper_link" body2="right_jaw_link"/>
+        <exclude body1="gripper_pinion_link" body2="left_jaw_link"/>
+        <exclude body1="gripper_pinion_link" body2="right_jaw_link"/>
+        <!-- The jaw meshes overlap by about 3 mm at the open position (the same seam the URDF collision checker
+             excludes); the pinion upper limit stops the fingertips before they touch. -->
+        <exclude body1="left_jaw_link" body2="right_jaw_link"/>
+      </xacro:if>
       <xacro:if value="${'$(arg wrist_camera_mjcf)' == 'true'}">
         <exclude body1="gripper_link" body2="wrist_camera_mount_link"/>
         <exclude body1="wrist_camera_mount_link" body2="wrist_camera_body_link"/>
@@ -435,6 +520,14 @@
     <worldbody>
       <xacro:so_arm101_body/>
     </worldbody>
+    <xacro:if value="$(arg pgripper)">
+      <equality>
+        <joint name="left_jaw_follows_pinion" joint1="left_jaw_joint" joint2="gripper_joint"
+               polycoef="0 ${pgripper_jaw_per_rad} 0 0 0"/>
+        <joint name="right_jaw_follows_pinion" joint1="right_jaw_joint" joint2="gripper_joint"
+               polycoef="0 ${pgripper_jaw_per_rad} 0 0 0"/>
+      </equality>
+    </xacro:if>
   </xacro:if>
 
   <!-- Named scenes live in mjcf/scenes/ - see simulation.py's build_model_xml for how the

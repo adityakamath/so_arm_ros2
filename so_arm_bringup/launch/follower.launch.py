@@ -75,6 +75,9 @@ def launch_setup(context):
     six_dof = cfg('6dof')
     if leader != 'false' and six_dof == 'true':
         raise ValueError('6dof is not supported with a leader arm yet')
+    pgripper = cfg('pgripper')
+    if leader != 'false' and pgripper == 'true':
+        raise ValueError('pgripper is not supported with a leader arm yet')
     # MoveIt's controllers and so_arm_controller (tracking) can't command the same joints. The
     # stack starts in MoveIt's mode; tracking_manager_node swaps them when tracking starts.
     mode = 'moveit'
@@ -91,6 +94,8 @@ def launch_setup(context):
             share('so_arm_control', 'launch', 'control.launch.py'),
             model=cfg('model'),
             **{'6dof': six_dof},
+            pgripper=pgripper,
+            allow_unverified_hardware=cfg('allow_unverified_hardware'),
             serial_port=cfg('serial_port'),
             use_mock=cfg('use_mock'),
             use_sim_time=use_sim_time,
@@ -108,6 +113,7 @@ def launch_setup(context):
         share('so_arm_moveit', 'launch', 'move_group.launch.py'),
         model=cfg('model'),
         **{'6dof': six_dof},
+        pgripper=pgripper,
         namespace=namespace,
         frame_prefix=frame_prefix,
         use_sim_time=use_sim_time,
@@ -317,6 +323,24 @@ def generate_launch_description():
                 description='leader:=local only: serial port of the leader arm; empty = default.',
             ),
             DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
+            DeclareLaunchArgument(
+                'pgripper',
+                default_value='false',
+                choices=['true', 'false'],
+                description=(
+                    'SO101 only: use the Norma Core ElRobot parallel gripper instead of the '
+                    'stock claw. Not supported with a leader arm yet.'
+                ),
+            ),
+            DeclareLaunchArgument(
+                'allow_unverified_hardware',
+                default_value='false',
+                choices=['true', 'false'],
+                description=(
+                    'Temporary gate: allow pgripper on real hardware although its pinion range '
+                    'is not calibrated against the servo yet. See so_arm_description README.'
+                ),
+            ),
             DeclareLaunchArgument(
                 'model',
                 default_value='so101',

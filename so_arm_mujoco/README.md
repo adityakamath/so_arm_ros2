@@ -74,6 +74,17 @@ sim.reset()
 sim.step(count=200, targets={'shoulder_pan_joint': 0.3})
 ```
 
+### Optional SO101 parallel gripper
+
+`pgripper:=true` (CLI: `--pgripper`; Python: `build_model_xml('so101', pgripper=True)`) swaps the stock claw
+and its camera mount for the ElRobot rack-and-pinion gripper, with the same geometry as the URDF's
+`pgripper.module.xacro`. `gripper_joint` is the pinion (0 = open, 2.17 rad = closed). The two jaws are slide
+joints tied to it by equality constraints at 11.5 mm per radian, like the URDF's mimic joints, so only the
+pinion has an actuator. The jaw meshes overlap by about 3 mm when open, so that pair has no contact; the
+pinion limit stops the fingertips before they touch. There is no committed pre-built model: it always
+compiles from the xacro. `test_urdf_agreement.py` checks the bodies, axes, ranges, coupling, camera and tool
+frame against the URDF. The pinion is not calibrated against a real servo yet.
+
 ### Optional SO101 six-DOF wrist
 
 The MJCF xacro accepts the same `6dof:=true` argument as the SO101 URDF. It replaces
@@ -94,7 +105,7 @@ The new yaw actuator uses the existing STS3215 defaults; its dynamics have not b
 identified on the modified hardware.
 
 URDF and MJCF share the wrist envelope in `so101.common.xacro`: yaw ±70°, roll ±150°,
-and wrist flex at most +80°. The MJCF's optional `wrist_yaw_lower`/`upper`,
+and wrist flex −1.65806 to +80°. The MJCF's optional `wrist_yaw_lower`/`upper`,
 `wrist_roll_lower`/`upper` and `wrist_flex_upper` arguments can narrow these bounds.
 See the [mesh clearance notes](../so_arm_description/meshes/so101/6dof/README.md)
 for the sampled geometry checks and their scope. MuJoCo uses convex mesh hulls for
