@@ -534,14 +534,14 @@ def test_so101_pgripper_at_roll_zero_has_vertical_plane_jaws_and_the_camera_on_t
 
 
 def _motor_specs(root):
-    """Return {joint: (max_velocity_steps, rated_torque)} from the ros2_control block."""
+    """Return {joint: (max_velocity_steps, stall_torque)} from the ros2_control block."""
     specs = {}
     for joint in root.findall('ros2_control/joint'):
         params = {p.get('name'): p.text for p in joint.findall('param')}
         if 'max_velocity_steps' in params:
             specs[joint.get('name')] = (
                 int(params['max_velocity_steps']),
-                float(params['rated_torque']),
+                float(params['stall_torque']),
             )
     return specs
 
@@ -568,7 +568,7 @@ def test_so101_motor_specs_default_to_the_sts3215_at_12v(six_dof):
 def test_so101_motor_specs_can_differ_per_joint():
     """Different STS models on one bus: an STS3250 elbow changes only the elbow."""
     root = _process_urdf(
-        'so101', elbow_flex_max_velocity_steps=5120, elbow_flex_rated_torque=4.903
+        'so101', elbow_flex_max_velocity_steps=5120, elbow_flex_stall_torque=4.903
     )
     specs = _motor_specs(root)
     assert specs['elbow_flex_joint'] == (5120, pytest.approx(4.903))

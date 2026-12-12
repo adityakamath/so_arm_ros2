@@ -457,7 +457,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">3072</param>
       <param name="max_velocity">4.71238898038469</param>
-      <param name="rated_torque">2.942</param>
+      <param name="stall_torque">2.942</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -481,7 +481,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">3072</param>
       <param name="max_velocity">4.71238898038469</param>
-      <param name="rated_torque">2.942</param>
+      <param name="stall_torque">2.942</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -505,7 +505,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">3072</param>
       <param name="max_velocity">4.71238898038469</param>
-      <param name="rated_torque">2.942</param>
+      <param name="stall_torque">2.942</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -529,7 +529,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">3072</param>
       <param name="max_velocity">4.71238898038469</param>
-      <param name="rated_torque">2.942</param>
+      <param name="stall_torque">2.942</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -553,7 +553,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">3072</param>
       <param name="max_velocity">4.71238898038469</param>
-      <param name="rated_torque">2.942</param>
+      <param name="stall_torque">2.942</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -577,7 +577,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">3072</param>
       <param name="max_velocity">4.71238898038469</param>
-      <param name="rated_torque">2.942</param>
+      <param name="stall_torque">2.942</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
