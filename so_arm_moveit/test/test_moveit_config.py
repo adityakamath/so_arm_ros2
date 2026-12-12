@@ -253,7 +253,10 @@ def test_known_harmful_contacts_remain_enabled_and_collide(case):
         poses = [
             (
                 ('shoulder_link', 'lower_arm_link'),
-                {'elbow_flex_joint': case.limits('elbow_flex_joint')[0]},
+                {
+                    'shoulder_lift_joint': -1.5,
+                    'elbow_flex_joint': case.limits('elbow_flex_joint')[0],
+                },
             )
         ]
         if 'wrist_camera_mount_link' in case.links:

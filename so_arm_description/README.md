@@ -115,8 +115,9 @@ Override `wrist_yaw_motor_id`,
 `wrist_yaw_initial_position` (empty) as needed. Its control interfaces follow
 `arm_operating_mode`. Calibrate the new wrist's limits and motor directions on your arm.
 
-The six-DOF variant caps yaw at ±70° and roll at ±150°. Wrist flex is capped at
-+80°: the added yaw servo interferes with the forearm near the old +95° limit.
+The six-DOF variant caps yaw at ±70°. Wrist flex is capped at −1.65806 to +80°: the
+added yaw servo interferes with the forearm near the old +95° limit. The other joints,
+including the roll and the gripper, have the normal SO-101 limits.
 These caps apply to both URDF joint limits and the hardware-interface limits;
 calibration arguments can narrow the envelope, but cannot widen it. The same values
 are shared with the MuJoCo model through `so101.common.xacro`.

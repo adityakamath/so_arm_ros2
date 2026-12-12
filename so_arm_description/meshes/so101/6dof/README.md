@@ -18,8 +18,8 @@ collision geometry, consistent with the existing arm.
 
 ## Checked wrist envelope
 
-The shared caps in `so101.common.xacro` are yaw ±70°, roll ±150° and wrist flex
-at most +80°. The yaw/roll caps stay within the narrower upstream `so101_x`
+The shared caps in `so101.common.xacro` are yaw ±70° and wrist flex −1.65806 to
++80°. The roll has the normal SO-101 limits. The yaw/roll caps stay within the narrower upstream `so101_x`
 intervals; the stock-length `so101_yaw` URDF has wider calibration ranges.
 Triangle-mesh checks found bracket interference at +90° yaw and forearm/added-servo
 interference near +90° wrist flex. The +80° cap gives at least 5° of margin from

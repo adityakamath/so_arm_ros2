@@ -10,7 +10,7 @@
   gripper zero instead of copying the upstream jaw/roll calibration offset (~0.00365 rad).
   Yaw positive: right-hand about joint-frame +Z; roll retains existing -Z sign.
   Mesh poses and inertials are upstream CAD values; collisions use the full meshes.
-  Six-DOF caps: yaw +/-70deg, roll +/-150deg, wrist flex upper +80deg.
+  Six-DOF caps: yaw +/-70deg, wrist flex -1.65806 to +80deg.
   Shared with MJCF in so101.common.xacro; mesh sweep and scope: meshes/so101/6dof/README.md.
   Calibration may narrow these caps. Verify servo direction on the modified hardware.
 -->
@@ -95,6 +95,10 @@
   <xacro:arg name="wrist_yaw_motor_id" default="5"/>
   <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
   <xacro:arg name="wrist_yaw_upper" default="${wrist_yaw_safe_upper}"/>
+
+  <!-- Only the 6dof wrist flex (lower limit here, upper limit in so101.common.xacro) and the wrist yaw are specific to
+       the 6dof arm. Every other joint, including the roll and the gripper, has the normal SO-101 limits. -->
+  <xacro:property name="limit_wrist_flex_lower" value="${-1.65806 if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_lower)')}"/>
   <xacro:arg name="wrist_yaw_p_coefficient" default="14"/>
   <xacro:arg name="wrist_yaw_d_coefficient" default="24"/>
   <xacro:arg name="wrist_yaw_i_coefficient" default="0"/>
@@ -575,7 +579,7 @@
     <child link="wrist_link"/>
     <origin xyz="${wrist_flex_xyz}" rpy="${wrist_flex_rpy}"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="$(arg wrist_flex_lower)" upper="${wrist_flex_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="${limit_wrist_flex_lower}" upper="${wrist_flex_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
   </joint>
 
   <xacro:unless value="$(arg 6dof)">
@@ -807,7 +811,7 @@
     <joint name="wrist_flex_joint">
       <param name="motor_id">$(arg wrist_flex_motor_id)</param>
       <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">$(arg wrist_flex_lower)</param>
+      <param name="min_position">${limit_wrist_flex_lower}</param>
       <param name="max_position">${wrist_flex_limit_upper}</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>

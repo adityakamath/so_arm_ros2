@@ -304,8 +304,9 @@ def test_six_dof_limits_clamp_calibration_overrides_in_urdf_and_hardware():
             'wrist_flex_upper': 10,
         },
     )
-    for name, degrees in [('wrist_yaw_joint', (-70, 70)), ('wrist_roll_joint', (-150, 150))]:
-        assert _limit(root, name) == pytest.approx(tuple(map(math.radians, degrees)))
+    assert _limit(root, 'wrist_yaw_joint') == pytest.approx((math.radians(-70), math.radians(70)))
+    # The roll is the normal SO-101 roll: it follows its arguments and has no 6dof cap.
+    assert _limit(root, 'wrist_roll_joint') == pytest.approx((-10.0, 10.0))
     assert _limit(root, 'wrist_flex_joint')[1] == pytest.approx(math.radians(80))
     for name in ('wrist_yaw_joint', 'wrist_roll_joint', 'wrist_flex_joint'):
         low, high = _limit(root, name)
