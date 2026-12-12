@@ -431,7 +431,7 @@
                   mesh="upper_arm_so101_v1" material="light_grey"/>
 
             <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.69 1.69" class="sts3215"
+              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.57 1.69" class="sts3215"
                      damping="${round(sts3215_damping * kscale['elbow_flex'] * tune['elbow_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['elbow_flex'], fl_floor), 4)}"
                      armature="${round(sts3215_armature * kscale['elbow_flex'] * tune['elbow_flex']['armature'], 5)}"/>
               <inertial pos="-0.0980701 0.00324376 0.0182831" mass="0.104"

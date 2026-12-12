@@ -427,7 +427,7 @@
     <child link="lower_arm_link"/>
     <origin rpy="-3.63608e-16 8.74301e-16 1.5708" xyz="-0.11257 -0.028 1.73763e-16"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="2.942" lower="-1.69" upper="1.69" velocity="1e6"/>
+    <limit effort="2.942" lower="-1.57" upper="1.69" velocity="1e6"/>
   </joint>
   <joint name="wrist_flex_joint" type="revolute">
     <parent link="lower_arm_link"/>
@@ -552,7 +552,7 @@
     <joint name="elbow_flex_joint">
       <param name="motor_id">3</param>
       <param name="operating_mode">0</param>
-      <param name="min_position">-1.69</param>
+      <param name="min_position">-1.57</param>
       <param name="max_position">1.69</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>

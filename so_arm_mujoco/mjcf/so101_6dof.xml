@@ -113,7 +113,7 @@
           <geom class="visual" material="light_grey" mesh="upper_arm_so101_v1" pos="-0.065085 0.012 0.0182" quat="0 1 0 0"/>
           <geom class="collision" material="light_grey" mesh="upper_arm_so101_v1" pos="-0.065085 0.012 0.0182" quat="0 1 0 0"/>
           <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-            <joint armature="0.00195" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="elbow_flex_joint" range="-1.69 1.69"/>
+            <joint armature="0.00195" axis="0 0 -1" class="sts3215" damping="0.3174" frictionloss="0.0979" name="elbow_flex_joint" range="-1.57 1.69"/>
             <inertial fullinertia="2.87438e-05 0.000159844 0.00014529 7.41152e-06 1.26409e-06 -4.90188e-08" mass="0.104" pos="-0.0980701 0.00324376 0.0182831"/>
             <geom class="visual" material="light_grey" mesh="under_arm_so101_v1" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"/>
             <geom class="collision" material="light_grey" mesh="under_arm_so101_v1" pos="-0.0648499 -0.032 0.0182" quat="0 1 0 0"/>
