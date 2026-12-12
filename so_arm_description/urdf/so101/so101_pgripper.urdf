@@ -439,7 +439,7 @@
   <joint name="wrist_roll_joint" type="revolute">
     <parent link="wrist_link"/>
     <child link="gripper_link"/>
-    <origin rpy="-1.570872 1.522117 -0.000078" xyz="5.55112e-17 -0.0611 0.0181"/>
+    <origin rpy="-1.5708 -0.048679 -0.000003" xyz="5.55112e-17 -0.0611 0.0181"/>
     <axis xyz="0 0 -1"/>
     <limit effort="2.942" lower="-2.74385" upper="2.84121" velocity="1e6"/>
   </joint>

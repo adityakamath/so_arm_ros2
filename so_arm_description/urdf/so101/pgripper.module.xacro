@@ -7,10 +7,10 @@
   Source: norma-core/norma-core, hardware/pgripper, commit 78dd9f3774f16d0be0f5c7409943dbabc0d4096e (see
   meshes/so101/pgripper/README.md for the exact commit, licence and what was changed).
 
-  Frame: gripper_link is the stock gripper_link frame turned -90 degrees about the roll axis (see
+  Frame: gripper_link is the stock gripper_link frame turned -180 degrees about the roll axis (see
   pgripper_roll_rpy): the wrist_roll_joint output plane is z = 0, -Z is the tool direction and the roll
-  axis, the jaws slide along X, and the wrist camera sits on the +Y side. With the roll at 0, X is vertical
-  in the world: the camera is on top and the jaws open horizontally.
+  axis, the jaws slide along X, and the wrist camera sits on the +Y side. With the roll at 0, +Y is the
+  world -Y: the camera is on the side opposite to the stock camera and the jaws open in the vertical plane.
   gripper_joint is the pinion: 0 = jaws fully open (fingertips 50 mm apart), closing as the angle
   increases, up to 2.17 rad, where the fingertips touch. The jaws mimic it at 11.5 mm per radian. The
   jaw closing direction matches the stock claw, where closed is the upper joint limit.
@@ -28,12 +28,13 @@
   <!-- Pinion range and ratio (ElRobot URDF: rev_motor_08 and its mimic joints). The ElRobot range ends at
        2.2028 rad, but in the self-collision model the fingertips first touch at 2.175 rad, so the
        upper limit is 2.17: the largest angle that is collision-free. -->
-  <!-- The gripper is turned -90 degrees about the wrist roll axis from the stock gripper_link frame, so that
-       at wrist_roll = 0 (the centre of the roll range) the jaws open horizontally and the camera is on top.
-       These are the wrist_roll_joint origin rotations of the standard wrist (wrist_roll_rpy) and of the
-       6dof wrist, each composed with Rz(-pi/2) on the child side. The MJCF does the same to its gripper_link. -->
-  <xacro:property name="pgripper_roll_rpy" value="-1.570872 1.522117 -0.000078"/>
-  <xacro:property name="pgripper_roll_rpy_6dof" value="-1.570796 0 -1.570796"/>
+  <!-- The gripper is turned -180 degrees about the wrist roll axis from the stock gripper_link frame: at
+       wrist_roll = 0 the jaws slide in the arm's vertical plane and the camera is on the -Y side, opposite
+       to the stock camera. These are the wrist_roll_joint origin rotations of the standard wrist
+       (wrist_roll_rpy) and of the 6dof wrist, each composed with Rz(-pi) on the child side. The MJCF does
+       the same to its gripper_link. -->
+  <xacro:property name="pgripper_roll_rpy" value="-1.5708 -0.048679 -0.000003"/>
+  <xacro:property name="pgripper_roll_rpy_6dof" value="-3.141593 -1.570796 0"/>
 
   <xacro:property name="pgripper_pinion_lower" value="0"/>
   <xacro:property name="pgripper_pinion_upper" value="2.17"/>

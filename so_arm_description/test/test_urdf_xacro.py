@@ -491,8 +491,10 @@ def test_so101_pgripper_camera_sits_on_the_mount_and_looks_along_the_tool():
     ],
     ids=['zeros', 'rest'],
 )
-def test_so101_pgripper_at_roll_zero_has_horizontal_jaws_and_the_camera_on_top(six_dof, pose):
-    """At roll 0, the centre of the roll range, the jaws open sideways and the camera is on top."""
+def test_so101_pgripper_at_roll_zero_has_vertical_plane_jaws_and_the_camera_on_the_minus_y_side(
+    six_dof, pose
+):
+    """At roll 0 the jaws slide in the arm's vertical plane and the camera is on the -Y side."""
     import numpy as np
     from scipy.spatial.transform import Rotation
 
@@ -523,8 +525,8 @@ def test_so101_pgripper_at_roll_zero_has_horizontal_jaws_and_the_camera_on_top(s
     gripper = world('gripper_link')
     jaw_axis = gripper[:3, :3] @ [1, 0, 0]  # the jaws slide along gripper_link X
     to_camera = world('wrist_camera_body_link')[:3, 3] - gripper[:3, 3]
-    assert abs(jaw_axis[2]) < 0.1, jaw_axis  # horizontal
-    assert to_camera[2] > 0.03, to_camera  # the camera is above the roll axis
+    assert abs(jaw_axis[1]) < 0.1, jaw_axis  # no sideways component
+    assert to_camera[1] < -0.03, to_camera  # the camera is on the -Y side
 
 
 def test_so101_pgripper_meshes_carry_their_licence_and_provenance():
