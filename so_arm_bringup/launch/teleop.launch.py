@@ -29,6 +29,8 @@ def generate_launch_description():
 
     model = LaunchConfiguration('model')
     six_dof = LaunchConfiguration('6dof')
+    pgripper = LaunchConfiguration('pgripper')
+    allow_unverified_hardware = LaunchConfiguration('allow_unverified_hardware')
     serial_port = LaunchConfiguration('serial_port')
     use_mock = LaunchConfiguration('use_mock')
     use_sim_time = LaunchConfiguration('use_sim_time')
@@ -53,6 +55,16 @@ def generate_launch_description():
 
     declared_arguments = [
         DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('pgripper', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument(
+            'allow_unverified_hardware',
+            default_value='false',
+            choices=['true', 'false'],
+            description=(
+                'Temporary gate: allow pgripper on real hardware although its pinion range is '
+                'not calibrated against the servo yet. See so_arm_description README.'
+            ),
+        ),
         DeclareLaunchArgument(
             'model',
             default_value='so101',
@@ -142,6 +154,8 @@ def generate_launch_description():
         launch_arguments={
             'model': model,
             '6dof': six_dof,
+            'pgripper': pgripper,
+            'allow_unverified_hardware': allow_unverified_hardware,
             'serial_port': serial_port,
             'use_mock': use_mock,
             'use_sim_time': use_sim_time,
@@ -158,6 +172,7 @@ def generate_launch_description():
         launch_arguments={
             'model': model,
             '6dof': six_dof,
+            'pgripper': pgripper,
             'use_sim_time': use_sim_time,
             'frame_prefix': frame_prefix,
             'namespace': namespace,

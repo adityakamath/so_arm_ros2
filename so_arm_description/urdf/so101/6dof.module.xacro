@@ -1,0 +1,198 @@
+<?xml version="1.0"?>
+<!--
+  SO-101 optional 6-DoF wrist (a yaw joint between wrist flex and wrist roll). Pulled out of
+  so101.urdf.xacro and so101.common.xacro; the common file includes it, so there is one place to change.
+
+  Source: ts-flake/lerobot-xlerobot, revision 9f0f4ac05842bac6a58aea1d906f056fb4c405a9,
+  examples/simulation/so101_yaw/so101_yaw.urdf (standard-length arm and stock gripper).
+  Units: metres, kg, radians; source STL meshes are metres.
+  Source wrist_yaw_back is expressed in existing wrist_link via Rz(-pi/2);
+  inertial origins rotate with it, leaving the tensor in its source inertial frame.
+  Source gripper_fixed to existing gripper_link is nominal Rz(pi); retain the stock
+  gripper zero instead of copying the upstream jaw/roll calibration offset (~0.00365 rad).
+  Yaw positive: right-hand about joint-frame +Z; roll retains existing -Z sign.
+  Mesh poses and inertials are upstream CAD values; collisions use the full meshes.
+  Six-DOF caps: yaw +/-70deg, roll +/-150deg, wrist flex -1.65806 to +80deg.
+  Shared with MJCF through so101.common.xacro; mesh sweep and scope: meshes/so101/6dof/README.md.
+  Calibration may narrow these caps. Verify servo direction on the modified hardware.
+
+  Used in so101.urdf.xacro as <xacro:if value="$(arg 6dof)"> <xacro:so101_6dof_links/> </xacro:if>,
+  and the same for so101_6dof_joints and so101_6dof_ros2_control.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+
+  <!-- Optional wrist envelope (6dof wrist yaw, wrist flex and wrist roll), shared by URDF and MJCF. See
+       meshes/so101/6dof/README.md. The gripper is the normal SO-101 gripper and keeps the normal limits. -->
+  <xacro:property name="wrist_yaw_safe_lower" value="${-70*pi/180}"/>
+  <xacro:property name="wrist_yaw_safe_upper" value="${70*pi/180}"/>
+  <xacro:property name="wrist_roll_6dof_safe_lower" value="${-150*pi/180}"/>
+  <xacro:property name="wrist_roll_6dof_safe_upper" value="${150*pi/180}"/>
+
+  <xacro:arg name="6dof" default="false"/>
+  <xacro:arg name="wrist_roll_6dof_motor_id" default="6"/>
+  <xacro:arg name="gripper_6dof_motor_id" default="7"/>
+
+  <xacro:arg name="wrist_yaw_motor_id" default="5"/>
+  <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
+  <xacro:arg name="wrist_yaw_upper" default="${wrist_yaw_safe_upper}"/>
+  <xacro:arg name="wrist_yaw_p_coefficient" default="14"/>
+  <xacro:arg name="wrist_yaw_d_coefficient" default="24"/>
+  <xacro:arg name="wrist_yaw_i_coefficient" default="0"/>
+  <xacro:arg name="wrist_yaw_initial_position" default=""/>
+
+  <xacro:property name="wrist_yaw_limit_lower" value="${max(float('$(arg wrist_yaw_lower)'), wrist_yaw_safe_lower)}"/>
+  <xacro:property name="wrist_yaw_limit_upper" value="${min(float('$(arg wrist_yaw_upper)'), wrist_yaw_safe_upper)}"/>
+  <xacro:property name="wrist_roll_limit_lower" value="${max(float('$(arg wrist_roll_lower)'), wrist_roll_6dof_safe_lower) if '$(arg 6dof)' == 'true' else float('$(arg wrist_roll_lower)')}"/>
+  <xacro:property name="wrist_roll_limit_upper" value="${min(float('$(arg wrist_roll_upper)'), wrist_roll_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_roll_upper)')}"/>
+
+  <!-- The new yaw-servo body hits the forearm near +90 degrees of wrist flex. Only the 6dof wrist flex (its lower limit
+       here, its upper limit below), the wrist yaw and the wrist roll are specific to the 6dof arm: every other joint
+       has the normal SO-101 limits. -->
+  <xacro:property name="limit_wrist_flex_lower" value="${-1.65806 if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_lower)')}"/>
+  <xacro:property name="wrist_flex_6dof_safe_upper" value="${80*pi/180}"/>
+  <xacro:property name="wrist_flex_limit_upper" value="${min(float('$(arg wrist_flex_upper)'), wrist_flex_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_upper)')}"/>
+
+  <!-- wrist_link (rear bracket) and wrist_yaw_link (front bracket and two servos) -->
+  <xacro:macro name="so101_6dof_links">
+    <link name="wrist_link">
+      <inertial>
+        <origin xyz="-0.00963991 -0.0170191 0.0183001" rpy="0 0 -1.570796327"/>
+        <mass value="0.02"/>
+        <inertia ixx="8.43061e-06" ixy="1.40805e-06" ixz="3.5e-11" iyy="6.67798e-06" iyz="-5.3e-11" izz="6.60703e-06"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0.0183" rpy="-1.5708 0 -4.712386327"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/wrist_yaw_back.stl"/>
+        </geometry>
+        <material name="light_grey"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.0183" rpy="-1.5708 0 -4.712386327"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/wrist_yaw_back.stl"/>
+        </geometry>
+      </collision>
+    </link>
+    <link name="wrist_yaw_link">
+      <inertial>
+        <origin xyz="-0.0288469 3.2095e-05 0.00318547" rpy="0 0 0"/>
+        <mass value="0.14"/>
+        <inertia ixx="9.23015e-05" ixy="4.5939e-08" ixz="3.54146e-05" iyy="0.000129134" iyz="2.4354e-08" izz="5.50963e-05"/>
+      </inertial>
+      <visual>
+        <origin xyz="-0.0125 -0 -0.0187" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/sts3215.stl"/>
+        </geometry>
+        <material name="sts3215_5_material">
+          <color rgba="0.235294 0.235294 0.235294 1"/>
+        </material>
+      </visual>
+      <visual>
+        <origin xyz="-0.0428 0 0.025043" rpy="0 -1.5708 0"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/sts3215.stl"/>
+        </geometry>
+        <material name="sts3215_6_material">
+          <color rgba="0.235294 0.235294 0.235294 1"/>
+        </material>
+      </visual>
+      <visual>
+        <origin xyz="-0.0283 0 0.0037965" rpy="-3.14159 0 -3.14159"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/wrist_yaw_front.stl"/>
+        </geometry>
+        <material name="light_grey"/>
+      </visual>
+      <collision>
+        <origin xyz="-0.0125 -0 -0.0187" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/sts3215.stl"/>
+        </geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.0428 0 0.025043" rpy="0 -1.5708 0"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/sts3215.stl"/>
+        </geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.0283 0 0.0037965" rpy="-3.14159 0 -3.14159"/>
+        <geometry>
+          <mesh filename="package://so_arm_description/meshes/so101/6dof/wrist_yaw_front.stl"/>
+        </geometry>
+      </collision>
+    </link>
+  </xacro:macro>
+
+  <!-- wrist_yaw_joint, and wrist_roll_joint now hanging from the yaw link -->
+  <xacro:macro name="so101_6dof_joints">
+    <joint name="wrist_yaw_joint" type="revolute">
+      <parent link="wrist_link"/>
+      <child link="wrist_yaw_link"/>
+      <origin xyz="-0.0359 -0.029 0.0183" rpy="1.5708 -0.00891726 ${-3.14159 - pi/2}"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${wrist_yaw_limit_lower}" upper="${wrist_yaw_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+    </joint>
+    <joint name="wrist_roll_joint" type="revolute">
+      <parent link="wrist_yaw_link"/>
+      <child link="gripper_link"/>
+      <!-- Source joint6 composed with Rz(pi) to retain our stock gripper frame. -->
+      <origin xyz="-0.0615 0 0.037543" rpy="${pgripper_roll_rpy_6dof if '$(arg pgripper)' == 'true' else '0 %r 0' % (pi/2)}"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- the wrist yaw joint of the ros2_control block -->
+  <xacro:macro name="so101_6dof_ros2_control">
+      <joint name="wrist_yaw_joint">
+        <param name="motor_id">$(arg wrist_yaw_motor_id)</param>
+        <param name="operating_mode">$(arg arm_operating_mode)</param>
+        <param name="min_position">${wrist_yaw_limit_lower}</param>
+        <param name="max_position">${wrist_yaw_limit_upper}</param>
+        <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
+        <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
+        <param name="max_velocity">${max_velocity_rads}</param>
+        <param name="position_center_steps">2048</param>
+        <xacro:unless value="${'$(arg wrist_yaw_initial_position)' == ''}">
+          <param name="initial_position">$(arg wrist_yaw_initial_position)</param>
+        </xacro:unless>
+        <param name="p_coefficient">$(arg wrist_yaw_p_coefficient)</param>
+        <param name="d_coefficient">$(arg wrist_yaw_d_coefficient)</param>
+        <param name="i_coefficient">$(arg wrist_yaw_i_coefficient)</param>
+        <param name="deadband">$(arg deadband)</param>
+        <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
+             internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
+        <param name="internal_max_vel">65</param>
+        <param name="internal_max_acc">254</param>
+        <param name="internal_acc_coeff">0</param>
+        <param name="internal_control_period">20</param>
+        -->
+        <!-- cmd interfaces depend on arm_operating_mode -->
+        <xacro:if value="${'$(arg arm_operating_mode)' == '2'}">
+          <command_interface name="effort"/>
+      </xacro:if>
+      <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
+        <command_interface name="position"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
+      </xacro:unless>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+      <!-- real hardware only -->
+      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
+        <state_interface name="voltage"/>
+        <state_interface name="temperature"/>
+        <state_interface name="current"/>
+        <state_interface name="is_moving"/>
+      </xacro:if>
+    </joint>
+
+  </xacro:macro>
+
+</robot>

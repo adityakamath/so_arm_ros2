@@ -46,7 +46,7 @@ CASES = [
 class Case:
     """One model's URDF and the SRDF MoveIt would be given for it."""
 
-    def __init__(self, model, camera, six_dof='false'):
+    def __init__(self, model, camera, six_dof='false', pgripper='false'):
         self.model = model
         self.six_dof = six_dof == 'true'
         context = LaunchContext()
@@ -54,7 +54,12 @@ class Case:
             if isinstance(action, DeclareLaunchArgument):
                 action.execute(context)
         context.launch_configurations.update(
-            {'model': model, '6dof': six_dof, 'wrist_camera_urdf': camera}
+            {
+                'model': model,
+                '6dof': six_dof,
+                'pgripper': pgripper,
+                'wrist_camera_urdf': camera,
+            }
         )
         nodes = []
         real_node = launch.Node
@@ -253,7 +258,10 @@ def test_known_harmful_contacts_remain_enabled_and_collide(case):
         poses = [
             (
                 ('shoulder_link', 'lower_arm_link'),
-                {'elbow_flex_joint': case.limits('elbow_flex_joint')[0]},
+                {
+                    'shoulder_lift_joint': -1.5,
+                    'elbow_flex_joint': case.limits('elbow_flex_joint')[0],
+                },
             )
         ]
         if 'wrist_camera_mount_link' in case.links:
@@ -329,3 +337,36 @@ def test_so100_start_pose_overlap_is_disabled():
                 contacts += 1
                 assert abs(lift) < 0.02 and depth < 0.003, (pan, lift, depth)
     assert contacts > 0, 'the model no longer needs its reference-pose overlap exception'
+
+
+@pytest.fixture(scope='module', params=['true', 'false'], ids=['camera_true', 'camera_false'])
+def pgripper_case(request):
+    return Case('so101', request.param, pgripper='true')
+
+
+def test_pgripper_open_and_closed_states_are_the_ends_of_the_pinion_range(pgripper_case):
+    """The stock claw values would drive the pinion to the wrong place, or past its limit."""
+    lower, upper = pgripper_case.limits('gripper_joint')
+    assert pgripper_case.states['open'] == {'gripper_joint': lower}
+    assert pgripper_case.states['closed'] == {'gripper_joint': upper}
+
+
+def test_pgripper_jaws_are_not_planning_joints_and_the_urdf_has_no_stock_claw(pgripper_case):
+    """The jaws follow the pinion (mimic), so MoveIt plans only the pinion."""
+    assert {'left_jaw_joint', 'right_jaw_joint'} <= set(pgripper_case.joints)
+    assert 'moving_jaw_link' not in pgripper_case.links
+    groups = pgripper_case.srdf_root.findall('group')
+    gripper = next(g for g in groups if g.get('name') == 'gripper')
+    assert [j.get('name') for j in gripper.findall('joint')] == ['gripper_joint']
+
+
+def test_pgripper_open_and_closed_hold_no_enabled_contact_below_the_fingertip_touch(pgripper_case):
+    """Closed is the upper limit, where the jaws must still clear each other."""
+    for name in ('open', 'closed'):
+        distance, a, b = pgripper_case.closest_enabled_pair(pgripper_case.states[name])
+        assert distance > 0, f'{name}: {a} touches {b} (MoveIt would refuse planning)'
+
+
+def test_pgripper_rejects_so100():
+    with pytest.raises(ValueError, match='pgripper is supported only for so101'):
+        Case('so100', 'true', pgripper='true')

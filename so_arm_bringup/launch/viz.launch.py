@@ -10,8 +10,8 @@ default). foxglove_bridge serves Foxglove on ws://127.0.0.1:8765, so don't also 
 control (`tracking` false); while the arm tracks a leader or your own node it still shows the
 arm, and plans execute once `tracking` is false again.
 
-Use the same model, 6dof, namespace and frame_prefix as the follower. The RViz setup (fixed
-frame, move_group namespace) is built by so_arm_moveit's move_group.launch.py, which this
+Use the same model, 6dof, pgripper, namespace and frame_prefix as the follower. The RViz setup
+(fixed frame, move_group namespace) is built by so_arm_moveit's move_group.launch.py, which this
 includes with move_group:=false so only RViz starts.
 """
 
@@ -33,6 +33,7 @@ def generate_launch_description():
     forwarded = [
         'model',
         '6dof',
+        'pgripper',
         'namespace',
         'frame_prefix',
         'use_sim_time',
@@ -50,6 +51,7 @@ def generate_launch_description():
                 description='so100 or so101',
             ),
             DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
+            DeclareLaunchArgument('pgripper', default_value='false', choices=['true', 'false']),
             DeclareLaunchArgument(
                 'namespace', default_value='', description='ROS namespace of the follower'
             ),

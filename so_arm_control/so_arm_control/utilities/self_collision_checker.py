@@ -106,6 +106,14 @@ class SelfCollisionChecker:
                 limit = (float(limit_el.get('lower')), float(limit_el.get('upper')))
             else:
                 limit = None
+            mimic_el = joint.find('mimic')
+            mimic = None
+            if mimic_el is not None:
+                mimic = (
+                    mimic_el.get('joint'),
+                    float(mimic_el.get('multiplier', 1.0)),
+                    float(mimic_el.get('offset', 0.0)),
+                )
             self._joints[joint.get('name')] = {
                 'parent': parent,
                 'child': child,
@@ -114,6 +122,7 @@ class SelfCollisionChecker:
                 'axis': axis,
                 'type': joint.get('type'),
                 'limit': limit,
+                'mimic': mimic,
             }
             self._children_of.setdefault(parent, []).append(joint.get('name'))
 
@@ -223,7 +232,17 @@ class SelfCollisionChecker:
         return set(path_a[i:]) | set(path_b[i:])
 
     def _forward_kinematics(self, joint_values: dict) -> dict:
-        """joint_values: joint name -> angle (rad). Returns link name -> (R, t) world transform."""
+        """
+        Return link name -> (R, t) world transform.
+
+        joint_values maps a joint name to its angle (rad) or, for a prismatic joint, its position
+        (m). A mimic joint follows the joint it mimics unless joint_values names it itself.
+        """
+        joint_values = dict(joint_values)
+        for jname, j in self._joints.items():
+            if j['mimic'] is not None and jname not in joint_values:
+                source, multiplier, offset = j['mimic']
+                joint_values[jname] = multiplier * joint_values.get(source, 0.0) + offset
         transforms = {self._root_link: (np.eye(3), np.zeros(3))}
         frontier = [self._root_link]
         while frontier:
@@ -243,7 +262,11 @@ class SelfCollisionChecker:
                         ]
                     )
                     R_j = R_j @ (np.eye(3) + np.sin(angle) * K + (1 - np.cos(angle)) * (K @ K))
-                R_c, t_c = R_p @ R_j, t_p + R_p @ np.array(j['xyz'])
+                offset = np.array(j['xyz'])
+                if j['type'] == 'prismatic':
+                    # Slides along its axis, expressed in the joint frame (after the origin).
+                    offset = offset + R_j @ (np.array(j['axis']) * joint_values.get(jname, 0.0))
+                R_c, t_c = R_p @ R_j, t_p + R_p @ offset
                 transforms[j['child']] = (R_c, t_c)
                 frontier.append(j['child'])
         return transforms
