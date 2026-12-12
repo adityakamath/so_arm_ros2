@@ -39,8 +39,8 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
 - The wrist camera body is the existing SO-101 camera mesh (`../wrist_camera_so101_v1.stl`), whose board
   matches the 32 x 32 mm of the Innomaker U20CAM-1080P datasheet. The ElRobot's own camera model
   (`UVC_Camera` in the STEP assembly) is 33 x 30.5 mm and was not used. The stock mesh is seated on the
-  mount with the lens along -Z, the board centred in X, its back on the ElRobot camera's back plane and
-  Y = 64 mm. The ElRobot model cannot fix the pose better: fitting the two meshes gives 3 to 5 mm of error
+  mount with the lens along -Z, centred in the mount's square frame (X = 0, Y = 66.6 mm) and its back
+  on the ElRobot camera's back plane. The ElRobot model cannot fix the pose better: fitting the two meshes gives 3 to 5 mm of error
   for every orientation. The optical frame keeps the stock relation to the camera body.
 
 ## Checks

@@ -43,11 +43,10 @@
   <!-- Wrist camera: the ElRobot 27 mm mount (CameraMount_square_27mm, for the Innomaker U20CAM-1080P)
        holds the camera looking straight along the tool direction. The camera is the stock SO-101 camera
        mesh (the ElRobot's own camera model differs from the 32 x 32 mm board in the datasheet), seated on
-       the mount: lens along -Z, board centred in X, its back on the ElRobot camera's back plane, and
-       Y = 64 mm (the ElRobot camera's lens axis is at 61.7 mm and its board centre at 66.6 mm). The
-       placement is not measured on a built gripper. The optical frame has the same relation to the camera
+       the mount: lens along -Z, centred in the mount's square frame (X = 0, Y = 66.6 mm), its back on the
+       ElRobot camera's back plane. The placement is not measured on a built gripper. The optical frame has the same relation to the camera
        body as on the stock gripper, so camera_info means the same. -->
-  <xacro:property name="pgripper_camera_body_xyz" value="0 0.064 -0.0009"/>
+  <xacro:property name="pgripper_camera_body_xyz" value="0 0.0666 -0.0009"/>
   <xacro:property name="pgripper_camera_body_rpy" value="${pi} 0 0"/>
   <xacro:property name="pgripper_camera_frame_xyz" value="0 -0.00004 0.014103"/>
   <xacro:property name="pgripper_camera_frame_rpy" value="3.138935 -1.567684 -1.568139"/>

@@ -495,7 +495,7 @@
   <joint name="wrist_camera_body_joint" type="fixed">
     <parent link="wrist_camera_mount_link"/>
     <child link="wrist_camera_body_link"/>
-    <origin rpy="3.141592653589793 0 0" xyz="0 0.064 -0.0009"/>
+    <origin rpy="3.141592653589793 0 0" xyz="0 0.0666 -0.0009"/>
   </joint>
   <joint name="wrist_camera_frame_joint" type="fixed">
     <parent link="wrist_camera_body_link"/>
