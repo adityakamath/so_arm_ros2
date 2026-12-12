@@ -499,7 +499,7 @@
     <child link="wrist_link"/>
     <origin xyz="${wrist_flex_xyz}" rpy="${wrist_flex_rpy}"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="${wrist_flex_limit_lower}" upper="${wrist_flex_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
+    <limit lower="$(arg wrist_flex_lower)" upper="${wrist_flex_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
   </joint>
 
   <xacro:unless value="$(arg 6dof)">
@@ -729,7 +729,7 @@
     <joint name="wrist_flex_joint">
       <param name="motor_id">$(arg wrist_flex_motor_id)</param>
       <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">${wrist_flex_limit_lower}</param>
+      <param name="min_position">$(arg wrist_flex_lower)</param>
       <param name="max_position">${wrist_flex_limit_upper}</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>

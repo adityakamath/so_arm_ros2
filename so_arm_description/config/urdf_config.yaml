@@ -49,16 +49,16 @@ deadband: 4
 # Joint limits (rad), so101 only (the so100 xacro keeps its own). They are the URDF's joint limits and,
 # through sts_hardware_interface, the angle limits written to each servo's EEPROM at startup, so set
 # them to what your arm's calibration actually allows.
-shoulder_pan_lower: -2.2
-shoulder_pan_upper: 2.2
-shoulder_lift_lower: -2.15
-shoulder_lift_upper: 2.15
+shoulder_pan_lower: -1.91986
+shoulder_pan_upper: 1.91986
+shoulder_lift_lower: -1.74533
+shoulder_lift_upper: 1.74533
 elbow_flex_lower: -1.57
-elbow_flex_upper: 2.15
-wrist_flex_lower: -2.2
-wrist_flex_upper: 2.2
-wrist_roll_lower: -3.0
-wrist_roll_upper: 3.0
+elbow_flex_upper: 1.69
+wrist_flex_lower: -1.65806
+wrist_flex_upper: 1.65806
+wrist_roll_lower: -2.74385
+wrist_roll_upper: 2.84121
 gripper_lower: -1.74533
 gripper_upper: 0.174533
 

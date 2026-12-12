@@ -48,18 +48,17 @@
   <!-- Position insensitive-area (CW_DEAD/CCW_DEAD, both set to this value) -->
   <xacro:property name="deadband" value="10"/>
 
-  <!-- Joint limits: the onshape-to-robot calibration, widened to where the arm meshes first overlap whatever
-       the other joints do (swept per joint, minus about 0.1 rad). The elbow's lower limit is that boundary. -->
-  <xacro:property name="shoulder_pan_lower" value="-2.2"/>
-  <xacro:property name="shoulder_pan_upper" value="2.2"/>
-  <xacro:property name="shoulder_lift_lower" value="-2.15"/>
-  <xacro:property name="shoulder_lift_upper" value="2.15"/>
+  <!-- Joint limits (from onshape-to-robot calibration) -->
+  <xacro:property name="shoulder_pan_lower" value="-1.91986"/>
+  <xacro:property name="shoulder_pan_upper" value="1.91986"/>
+  <xacro:property name="shoulder_lift_lower" value="-1.74533"/>
+  <xacro:property name="shoulder_lift_upper" value="1.74533"/>
   <xacro:property name="elbow_flex_lower" value="-1.57"/>
-  <xacro:property name="elbow_flex_upper" value="2.15"/>
-  <xacro:property name="wrist_flex_lower" value="-2.2"/>
-  <xacro:property name="wrist_flex_upper" value="2.2"/>
-  <xacro:property name="wrist_roll_lower" value="-3.0"/>
-  <xacro:property name="wrist_roll_upper" value="3.0"/>
+  <xacro:property name="elbow_flex_upper" value="1.69"/>
+  <xacro:property name="wrist_flex_lower" value="-1.65806"/>
+  <xacro:property name="wrist_flex_upper" value="1.65806"/>
+  <xacro:property name="wrist_roll_lower" value="-2.74385"/>
+  <xacro:property name="wrist_roll_upper" value="2.84121"/>
   <xacro:property name="gripper_lower" value="-1.74533"/>
   <xacro:property name="gripper_upper" value="0.174533"/>
 

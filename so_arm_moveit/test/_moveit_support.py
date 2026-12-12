@@ -357,7 +357,7 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
                     assert not result.executed_trajectory.joint_trajectory.points
                     if name == 'bounds':
                         # MoveIt's joint-constraint parser clamps requests beyond the limit.
-                        limit = 2.0 if model == 'so100' else 2.2
+                        limit = 2.0 if model == 'so100' else 1.91986
                         trajectory = result.planned_trajectory.joint_trajectory
                         index = trajectory.joint_names.index('shoulder_pan_joint')
                         assert all(
