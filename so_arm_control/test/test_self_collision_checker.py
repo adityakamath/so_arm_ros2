@@ -219,9 +219,9 @@ class TestCheck:
         """The real robot must not start out self-colliding at its own zero pose."""
         assert checker.check({}) == []
 
-    def test_shoulder_lift_back_with_the_elbow_at_its_lower_limit_collides(self, checker):
-        """Check shoulder and lower-arm contact with the lift back and the elbow at -1.57."""
-        colliding = checker.check({'shoulder_lift_joint': -1.5, 'elbow_flex_joint': -1.57})
+    def test_elbow_flex_lower_limit_collides(self, checker):
+        """Check shoulder and lower-arm contact at the elbow's lower limit."""
+        colliding = checker.check({'elbow_flex_joint': -1.69})
         assert _pair_in(colliding, 'shoulder_link', 'lower_arm_link')
 
     def test_small_elbow_flex_deflection_stays_clear(self, checker):
@@ -231,7 +231,7 @@ class TestCheck:
     def test_restricting_to_pairs_narrows_result(self, checker):
         """An explicit `pairs` list narrows evaluation, even if other pairs would collide."""
         colliding = checker.check(
-            {'shoulder_lift_joint': -1.5, 'elbow_flex_joint': -1.57},
+            {'elbow_flex_joint': -1.69},
             pairs=[('base_link', 'upper_arm_link')],
         )
         assert all(_pair_in([p], 'base_link', 'upper_arm_link') for p in colliding)
