@@ -392,14 +392,14 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="../../meshes/so101/wrist_camera_so101_v1.stl"/>
+        <mesh filename="../../meshes/so101/pgripper/pgripper_camera.stl"/>
       </geometry>
       <material name="charcoal"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="../../meshes/so101/wrist_camera_so101_v1.stl"/>
+        <mesh filename="../../meshes/so101/pgripper/pgripper_camera.stl"/>
       </geometry>
     </collision>
   </link>
@@ -451,12 +451,12 @@
   <joint name="wrist_camera_body_joint" type="fixed">
     <parent link="wrist_camera_mount_link"/>
     <child link="wrist_camera_body_link"/>
-    <origin rpy="3.141592653589793 0 0" xyz="0 0.0666 -0.0009"/>
+    <origin rpy="3.141592653589793 0 0" xyz="0 0.06168 0.0057"/>
   </joint>
   <joint name="wrist_camera_frame_joint" type="fixed">
-    <parent link="wrist_camera_body_link"/>
+    <parent link="gripper_link"/>
     <child link="wrist_camera_frame"/>
-    <origin rpy="3.138935 -1.567684 -1.568139" xyz="0 -0.00004 0.014103"/>
+    <origin rpy="0 1.5707963267948966 3.141592653589793" xyz="0 0.06168 -0.01218"/>
   </joint>
   <joint name="wrist_camera_optical_joint" type="fixed">
     <parent link="wrist_camera_frame"/>

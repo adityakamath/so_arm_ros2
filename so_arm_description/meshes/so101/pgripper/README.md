@@ -19,6 +19,7 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
 | `pgripper_gear.stl` | The pinion (`Gripper Gear`) |
 | `pgripper_jaw_a.stl`, `pgripper_jaw_b.stl` | The two jaws (`Gripper_Jaw`, both instances) |
 | `pgripper_camera_mount.stl` | The 27 mm camera mount (`CameraMount_square_27mm`), for the Innomaker U20CAM-1080P |
+| `pgripper_camera.stl` | The ElRobot camera model (`UVC_Camera`), cable cut off; origin on the lens axis at the board back, lens along +Z |
 
 ## Adaptations
 
@@ -36,12 +37,13 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
   (`hardware/elrobot/simulation/elrobot_follower.urdf`). The printed covers and the mount use the
   effective density of the base (infill included). Inertias come from the meshes; the servo and the
   mount are not watertight, so their convex hull is used, which overestimates a little.
-- The wrist camera body is the existing SO-101 camera mesh (`../wrist_camera_so101_v1.stl`), whose board
-  matches the 32 x 32 mm of the Innomaker U20CAM-1080P datasheet. The ElRobot's own camera model
-  (`UVC_Camera` in the STEP assembly) is 33 x 30.5 mm and was not used. The stock mesh is seated on the
-  mount with the lens along -Z, centred in the mount's square frame (X = 0, Y = 66.6 mm) and its back
-  on the ElRobot camera's back plane. The ElRobot model cannot fix the pose better: fitting the two meshes gives 3 to 5 mm of error
-  for every orientation. The optical frame keeps the stock relation to the camera body.
+- The wrist camera body is the ElRobot's own camera model (`UVC_Camera` in the STEP assembly), cut off at
+  the board (the USB cable is removed) and re-framed: its origin is on the lens axis at the back of the
+  board, with the lens along +Z, as the stock camera mesh. The stock SO-101 camera mesh does not fit this
+  mount: its lens is centred on a 32 x 32 mm board, while in the ElRobot model the lens is 5 mm off the board
+  centre, and the mount frame is drawn around that. The ElRobot model is 33 x 30.5 mm, a little smaller than
+  the datasheet board, so its outline is less exact. The pose on the mount is the CAD pose. The optical frame
+  is on the lens axis, with the stock axis convention.
 
 ## Checks
 
