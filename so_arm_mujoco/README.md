@@ -105,7 +105,7 @@ The new yaw actuator uses the existing STS3215 defaults; its dynamics have not b
 identified on the modified hardware.
 
 URDF and MJCF share the wrist envelope in `so101.common.xacro`: yaw ±70°, roll ±150°,
-and wrist flex at most +80°. The MJCF's optional `wrist_yaw_lower`/`upper`,
+and wrist flex −1.65806 to +80°. The MJCF's optional `wrist_yaw_lower`/`upper`,
 `wrist_roll_lower`/`upper` and `wrist_flex_upper` arguments can narrow these bounds.
 See the [mesh clearance notes](../so_arm_description/meshes/so101/6dof/README.md)
 for the sampled geometry checks and their scope. MuJoCo uses convex mesh hulls for

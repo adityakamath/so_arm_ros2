@@ -12,7 +12,7 @@
   gripper zero instead of copying the upstream jaw/roll calibration offset (~0.00365 rad).
   Yaw positive: right-hand about joint-frame +Z; roll retains existing -Z sign.
   Mesh poses and inertials are upstream CAD values; collisions use the full meshes.
-  Six-DOF caps: yaw +/-70deg, roll +/-150deg, wrist flex upper +80deg.
+  Six-DOF caps: yaw +/-70deg, roll +/-150deg, wrist flex -1.65806 to +80deg.
   Shared with MJCF through so101.common.xacro; mesh sweep and scope: meshes/so101/6dof/README.md.
   Calibration may narrow these caps. Verify servo direction on the modified hardware.
 
@@ -22,7 +22,8 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
 
-  <!-- Optional wrist envelope, shared by URDF and MJCF. See meshes/so101/6dof/README.md. -->
+  <!-- Optional wrist envelope (6dof wrist yaw, wrist flex and wrist roll), shared by URDF and MJCF. See
+       meshes/so101/6dof/README.md. The gripper is the normal SO-101 gripper and keeps the normal limits. -->
   <xacro:property name="wrist_yaw_safe_lower" value="${-70*pi/180}"/>
   <xacro:property name="wrist_yaw_safe_upper" value="${70*pi/180}"/>
   <xacro:property name="wrist_roll_6dof_safe_lower" value="${-150*pi/180}"/>
@@ -45,7 +46,10 @@
   <xacro:property name="wrist_roll_limit_lower" value="${max(float('$(arg wrist_roll_lower)'), wrist_roll_6dof_safe_lower) if '$(arg 6dof)' == 'true' else float('$(arg wrist_roll_lower)')}"/>
   <xacro:property name="wrist_roll_limit_upper" value="${min(float('$(arg wrist_roll_upper)'), wrist_roll_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_roll_upper)')}"/>
 
-  <!-- The new yaw-servo body hits the forearm near +90 degrees of wrist flex. -->
+  <!-- The new yaw-servo body hits the forearm near +90 degrees of wrist flex. Only the 6dof wrist flex (its lower limit
+       here, its upper limit below), the wrist yaw and the wrist roll are specific to the 6dof arm: every other joint
+       has the normal SO-101 limits. -->
+  <xacro:property name="limit_wrist_flex_lower" value="${-1.65806 if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_lower)')}"/>
   <xacro:property name="wrist_flex_6dof_safe_upper" value="${80*pi/180}"/>
   <xacro:property name="wrist_flex_limit_upper" value="${min(float('$(arg wrist_flex_upper)'), wrist_flex_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_upper)')}"/>
 

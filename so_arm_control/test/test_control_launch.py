@@ -200,22 +200,23 @@ class TestJointTrajectoryBridgeIntegration(unittest.TestCase):
         self.assertTrue(messages, 'no /so_arm_controller/joint_trajectory published')
 
     def test_self_colliding_target_is_not_forwarded_unclamped(self):
-        """A real self-collision: elbow_flex_joint at -1.69 (see test_self_collision_checker)."""
+        """A real self-collision: shoulder_lift -1.5, elbow_flex -1.57 (see the checker tests)."""
         messages = _collect_messages(
             self._node,
             '/so_arm_controller/joint_trajectory',
             JointTrajectory,
             duration=3.0,
-            after_subscribed=lambda: self._publish_target(elbow_flex_joint=-1.69),
+            after_subscribed=lambda: self._publish_target(
+                shoulder_lift_joint=-1.5, elbow_flex_joint=-1.57
+            ),
         )
         for msg in messages:
-            idx = list(msg.joint_names).index('elbow_flex_joint')
-            elbow = msg.points[-1].positions[idx]
-            self.assertGreater(
-                elbow,
-                -1.65,
-                f'elbow_flex_joint={elbow} was forwarded essentially unclamped into a '
-                'known self-collision pose',
+            positions = dict(zip(msg.joint_names, msg.points[-1].positions))
+            lift, elbow = positions['shoulder_lift_joint'], positions['elbow_flex_joint']
+            self.assertTrue(
+                lift > -1.48 or elbow > -1.55,
+                f'shoulder_lift_joint={lift}, elbow_flex_joint={elbow} were forwarded essentially '
+                'unclamped into a known self-collision pose',
             )
 
 

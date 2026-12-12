@@ -322,7 +322,7 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
     )
     collision = dict.fromkeys(ARM_JOINTS, 0.0)
     if model == 'so101':
-        collision['elbow_flex_joint'] = -1.69
+        collision.update(shoulder_lift_joint=-1.5, elbow_flex_joint=-1.57)
     else:
         collision.update(
             shoulder_pan_joint=-1.37,
@@ -552,7 +552,11 @@ def benchmark_planning(node):
     goals = {
         'forward': dict(JOINT_GOAL),
         'left': {**JOINT_GOAL, 'shoulder_pan_joint': -0.4, 'wrist_roll_joint': 0.4},
-        'self_collision': {**dict.fromkeys(ARM_JOINTS, 0.0), 'elbow_flex_joint': -1.69},
+        'self_collision': {
+            **dict.fromkeys(ARM_JOINTS, 0.0),
+            'shoulder_lift_joint': -1.5,
+            'elbow_flex_joint': -1.57,
+        },
     }
 
     def apply_box(add):

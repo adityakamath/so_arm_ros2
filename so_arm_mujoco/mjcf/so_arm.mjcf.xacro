@@ -25,9 +25,9 @@
   <xacro:arg name="so_arm_config" default="so101"/>
   <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
   <xacro:arg name="wrist_yaw_upper" default="${wrist_yaw_safe_upper}"/>
-  <xacro:arg name="wrist_roll_lower" default="-2.74385"/>
-  <xacro:arg name="wrist_roll_upper" default="2.84121"/>
-  <xacro:arg name="wrist_flex_upper" default="1.65806"/>
+  <xacro:arg name="wrist_roll_lower" default="-2.85"/>
+  <xacro:arg name="wrist_roll_upper" default="2.85"/>
+  <xacro:arg name="wrist_flex_upper" default="1.745"/>
   <!-- flat (skybox+floor, the default), arena (flat + graspable cubes/tray, see
        mjcf/scenes/), or none (omit entirely, e.g. to compose into an external scene). -->
   <xacro:arg name="scene" default="flat"/>
@@ -333,7 +333,7 @@
         <xacro:unless value="$(arg pgripper)">
         <!-- Recomputed from our own gripper_rpy (no pitch offset), unlike ros2_so_arm's macro. -->
         <body name="moving_jaw_link" pos="0.0202 0.0188 -0.0234" quat="0.707105 0.707108 0 0">
-          <joint axis="0 0 -1" name="gripper_joint" range="-1.74533 0.174533" class="sts3215"/>
+          <joint axis="0 0 -1" name="gripper_joint" range="-1.95 0.225" class="sts3215"/>
           <inertial pos="-0.00157495 -0.0300244 0.0192755" mass="0.012"
                     fullinertia="6.61427e-06 1.89032e-06 5.28738e-06 -3.19807e-07 -5.90717e-09 -1.09945e-07"/>
           <geom class="visual" pos="0 0 0.0189" quat="1 0 0 0"
@@ -416,7 +416,7 @@
                 mesh="rotation_pitch_so101_v1" material="light_grey"/>
 
           <body name="upper_arm_link" pos="-0.0303992 -0.0182778 -0.0542" quat="0.5 -0.5 -0.5 -0.5">
-            <joint axis="0 0 -1" name="shoulder_lift_joint" range="-1.74533 1.74533" class="sts3215"
+            <joint axis="0 0 -1" name="shoulder_lift_joint" range="-1.73 1.82" class="sts3215"
                    damping="${round(sts3215_damping * kscale['shoulder_lift'] * tune['shoulder_lift']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['shoulder_lift'], fl_floor), 4)}"
                    armature="${round(sts3215_armature * kscale['shoulder_lift'] * tune['shoulder_lift']['armature'], 5)}"/>
             <inertial pos="-0.0898471 -0.00838224 0.0184089" mass="0.103"
@@ -431,7 +431,7 @@
                   mesh="upper_arm_so101_v1" material="light_grey"/>
 
             <body name="lower_arm_link" pos="-0.11257 -0.028 0" quat="0.707107 0 0 0.707107">
-              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.69 1.69" class="sts3215"
+              <joint axis="0 0 -1" name="elbow_flex_joint" range="-1.57 1.55" class="sts3215"
                      damping="${round(sts3215_damping * kscale['elbow_flex'] * tune['elbow_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['elbow_flex'], fl_floor), 4)}"
                      armature="${round(sts3215_armature * kscale['elbow_flex'] * tune['elbow_flex']['armature'], 5)}"/>
               <inertial pos="-0.0980701 0.00324376 0.0182831" mass="0.104"
@@ -450,7 +450,7 @@
                     mesh="sts3215_03a_v1" material="charcoal"/>
 
               <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-                <joint axis="0 0 -1" name="wrist_flex_joint" range="-1.65806 ${wrist_flex_limit_upper}" class="sts3215"
+                <joint axis="0 0 -1" name="wrist_flex_joint" range="${'-1.65806' if '$(arg 6dof)' == 'true' else '-1.72'} ${wrist_flex_limit_upper}" class="sts3215"
                        damping="${round(sts3215_damping * kscale['wrist_flex'] * tune['wrist_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['wrist_flex'], fl_floor), 4)}"
                        armature="${round(sts3215_armature * kscale['wrist_flex'] * tune['wrist_flex']['armature'], 5)}"/>
                 <xacro:unless value="$(arg 6dof)">
@@ -472,7 +472,7 @@
                   <geom class="collision" mesh="wrist_yaw_back" pos="0 0 0.0183" quat="-0.499998418352 0.500000254953 0.500001581647 -0.499999745042" material="light_grey"/>
                 </xacro:if>
                 <xacro:unless value="$(arg 6dof)">
-                  <xacro:so101_gripper pos="0 -0.0611 0.0181" quat="${'0.706897 -0.706897 -0.017209 -0.017209' if pg else '0.0172091 -0.0172091 0.706897 0.706897'}" roll_range="-2.74385 2.84121"/>
+                  <xacro:so101_gripper pos="0 -0.0611 0.0181" quat="${'0.706897 -0.706897 -0.017209 -0.017209' if pg else '0.0172091 -0.0172091 0.706897 0.706897'}" roll_range="-2.85 2.85"/>
                 </xacro:unless>
                 <xacro:if value="$(arg 6dof)">
                   <xacro:so101_yaw/>
