@@ -136,7 +136,7 @@
       <parent link="wrist_yaw_link"/>
       <child link="gripper_link"/>
       <!-- Source joint6 composed with Rz(pi) to retain our stock gripper frame. -->
-      <origin xyz="-0.0615 0 0.037543" rpy="0 ${pi/2} 0"/>
+      <origin xyz="-0.0615 0 0.037543" rpy="${pgripper_roll_rpy_6dof if '$(arg pgripper)' == 'true' else '0 %r 0' % (pi/2)}"/>
       <axis xyz="0 0 -1"/>
       <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
     </joint>

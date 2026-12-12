@@ -482,6 +482,51 @@ def test_so101_pgripper_camera_sits_on_the_mount_and_looks_along_the_tool():
     assert _xyz(root.find("joint[@name='wrist_camera_body_joint']/origin"))[1] > 0.05
 
 
+@pytest.mark.parametrize('six_dof', ['false', 'true'])
+@pytest.mark.parametrize(
+    'pose',
+    [
+        {},
+        {'shoulder_lift_joint': 1.72, 'elbow_flex_joint': -1.55, 'wrist_flex_joint': -0.99},
+    ],
+    ids=['zeros', 'rest'],
+)
+def test_so101_pgripper_at_roll_zero_has_horizontal_jaws_and_the_camera_on_top(six_dof, pose):
+    """At roll 0, the centre of the roll range, the jaws open sideways and the camera is on top."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    root = _process_urdf('so101', pgripper='true', **{'6dof': six_dof})
+    by_child = {j.find('child').get('link'): j for j in root.findall('joint')}
+
+    def world(link):
+        chain = []
+        while link != 'base_link':
+            chain.append(by_child[link])
+            link = by_child[link].find('parent').get('link')
+        transform = np.eye(4)
+        for joint in reversed(chain):
+            origin = joint.find('origin')
+            step = np.eye(4)
+            step[:3, :3] = Rotation.from_euler(
+                'xyz', [float(v) for v in origin.get('rpy', '0 0 0').split()]
+            ).as_matrix()
+            step[:3, 3] = [float(v) for v in origin.get('xyz', '0 0 0').split()]
+            if joint.get('type') == 'revolute' and joint.get('name') in pose:
+                axis = [float(v) for v in joint.find('axis').get('xyz').split()]
+                step[:3, :3] = step[:3, :3] @ Rotation.from_rotvec(
+                    np.array(axis) * pose[joint.get('name')]
+                ).as_matrix()
+            transform = transform @ step
+        return transform
+
+    gripper = world('gripper_link')
+    jaw_axis = gripper[:3, :3] @ [1, 0, 0]  # the jaws slide along gripper_link X
+    to_camera = world('wrist_camera_body_link')[:3, 3] - gripper[:3, 3]
+    assert abs(jaw_axis[2]) < 0.1, jaw_axis  # horizontal
+    assert to_camera[2] > 0.03, to_camera  # the camera is above the roll axis
+
+
 def test_so101_pgripper_meshes_carry_their_licence_and_provenance():
     folder = os.path.join(_SHARE, 'meshes', 'so101', 'pgripper')
     for name in ('LICENSE.txt', 'README.md'):

@@ -506,7 +506,7 @@
     <joint name="wrist_roll_joint" type="revolute">
       <parent link="wrist_link"/>
       <child link="gripper_link"/>
-      <origin xyz="${wrist_roll_xyz}" rpy="${wrist_roll_rpy}"/>
+      <origin xyz="${wrist_roll_xyz}" rpy="${pgripper_roll_rpy if '$(arg pgripper)' == 'true' else wrist_roll_rpy}"/>
       <axis xyz="0 0 -1"/>
       <limit lower="${wrist_roll_limit_lower}" upper="${wrist_roll_limit_upper}" effort="${max_torque_nm}" velocity="1e6"/>
     </joint>

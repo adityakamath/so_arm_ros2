@@ -483,7 +483,7 @@
     <parent link="wrist_yaw_link"/>
     <child link="gripper_link"/>
     <!-- Source joint6 composed with Rz(pi) to retain our stock gripper frame. -->
-    <origin rpy="0 1.5707963267948966 0" xyz="-0.0615 0 0.037543"/>
+    <origin rpy="-1.570796 0 -1.570796" xyz="-0.0615 0 0.037543"/>
     <axis xyz="0 0 -1"/>
     <limit effort="2.942" lower="-2.6179938779914944" upper="2.6179938779914944" velocity="1e6"/>
   </joint>
