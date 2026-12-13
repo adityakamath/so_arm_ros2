@@ -358,6 +358,16 @@ TEST_F(DroopCompensatorTest, AnUnsetReferenceLeavesTheHardwareCommandUntouched)
   for (size_t i = 0; i < hardware_.size(); ++i) {EXPECT_TRUE(std::isnan(hardware_[i])) << i;}
 }
 
+TEST_F(DroopCompensatorTest, AnUpdateAfterTheInterfacesAreReleasedDoesNotIndexThem)
+{
+  // At shutdown the controller manager releases the interfaces; a late update must not abort.
+  ASSERT_TRUE(configure());
+  controller_.release_interfaces();
+  now_ = now_ + rclcpp::Duration::from_seconds(kDt);
+  (void)controller_.trigger_update(now_, rclcpp::Duration::from_seconds(kDt));
+  SUCCEED();
+}
+
 TEST_F(DroopCompensatorTest, ConfigureRejectsBadParameters)
 {
   Options bad_k; bad_k.k_eff = {20.0, 0.0, 20.0};

@@ -20,11 +20,9 @@
   <!-- Maximum allowable torque for each motor (STS3215, 12 V) -->
   <xacro:property name="max_torque_nm" value="2.942"/>  <!-- N⋅m (30 kgf⋅cm for STS3215) -->
 
-  <!-- Motor specs of the standard SO-101: STS3215, 12 V, 30 kgf⋅cm stall torque, 45 rpm no load. They are set per joint
-       (arguments <joint>_max_velocity_steps and <joint>_stall_torque, in urdf_config.yaml), so that other STS models can
-       share the bus. See sts_hardware_interface's README, "Mixed motor types on one bus". -->
-  <xacro:property name="motor_max_velocity_steps" value="3072"/>  <!-- steps/s = 45 rpm x 4096 / 60 -->
-  <xacro:property name="motor_stall_torque" value="${max_torque_nm}"/>  <!-- stall torque, N⋅m -->
+  <!-- Speed cap per joint (argument <joint>_max_velocity_steps, set in urdf_config.yaml). 65535 steps/s is the protocol maximum:
+       no software cap, the servo runs at its own speed. -->
+  <xacro:property name="motor_max_velocity_steps" value="65535"/>  <!-- steps/s: the protocol maximum, i.e. no software speed cap -->
 
   <!-- Position-mode (Mode 0) internal servo PID, written to EEPROM on activate -->
   <xacro:property name="shoulder_pan_p_coefficient" value="14"/>

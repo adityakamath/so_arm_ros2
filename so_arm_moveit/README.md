@@ -63,7 +63,7 @@ Replace the serial port with the arm's device path. Add `wrist_camera:=false` to
 
 On the SO101 the control stack's [droop compensator](../so_arm_control/README.md#droop-compensator) corrects every planned trajectory, so poses land closer to their goals. Its shipped values were fitted on one arm and only apply between the `rest` and `ready` poses; refit them for yours or set `enabled: false`.
 
-The configured MoveIt velocity and acceleration limits are model-derived. The default planning scaling factors are 0.3; change them in RViz or in a planning request as appropriate for the move.
+The configured MoveIt velocity and acceleration limits are model-derived. The default planning scaling factors are 0.1; change them in RViz or in a planning request as appropriate for the move.
 
 ## MoveIt with a leader arm or your own node
 

@@ -533,17 +533,16 @@ def test_so101_pgripper_at_roll_zero_has_vertical_plane_jaws_and_the_camera_on_t
 # ── per-joint motor specs ────────────────────────────────────────────────────
 
 
-def _motor_specs(root):
-    """Return {joint: (max_velocity_steps, stall_torque)} from the ros2_control block."""
-    specs = {}
+def _speed_caps(root):
+    """Return {joint: max_velocity_steps} from the ros2_control block."""
+    caps = {}
     for joint in root.findall('ros2_control/joint'):
         params = {p.get('name'): p.text for p in joint.findall('param')}
         if 'max_velocity_steps' in params:
-            specs[joint.get('name')] = (
-                int(params['max_velocity_steps']),
-                float(params['stall_torque']),
-            )
-    return specs
+            # torque numbers only identify the motor: they are not a parameter
+            assert 'stall_torque' not in params, joint.get('name')
+            caps[joint.get('name')] = int(params['max_velocity_steps'])
+    return caps
 
 
 def _effort_limit(root, joint):
@@ -551,31 +550,29 @@ def _effort_limit(root, joint):
 
 
 @pytest.mark.parametrize('six_dof', ['false', 'true'])
-def test_so101_motor_specs_default_to_the_sts3215_at_12v(six_dof):
-    """30 kgf.cm stall torque (2.942 N.m) and 45 rpm (3072 steps/s), on every joint."""
+def test_so101_speed_is_not_capped_by_default(six_dof):
+    """65535 steps/s is the protocol maximum: no cap. The effort limit stays the one constant."""
     root = _process_urdf('so101', **{'6dof': six_dof})
-    specs = _motor_specs(root)
+    caps = _speed_caps(root)
     expected = {'shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint',
                 'wrist_flex_joint', 'wrist_roll_joint', 'gripper_joint'}
     if six_dof == 'true':
         expected.add('wrist_yaw_joint')
-    assert set(specs) == expected
-    for joint, (steps, torque) in specs.items():
-        assert (steps, torque) == (3072, pytest.approx(2.942)), joint
+    assert set(caps) == expected
+    for joint, steps in caps.items():
+        assert steps == 65535, joint
         assert _effort_limit(root, joint) == pytest.approx(2.942), joint
 
 
-def test_so101_motor_specs_can_differ_per_joint():
-    """Different STS models on one bus: an STS3250 elbow changes only the elbow."""
-    root = _process_urdf(
-        'so101', elbow_flex_max_velocity_steps=5120, elbow_flex_stall_torque=4.903
-    )
-    specs = _motor_specs(root)
-    assert specs['elbow_flex_joint'] == (5120, pytest.approx(4.903))
-    assert _effort_limit(root, 'elbow_flex_joint') == pytest.approx(4.903)
+def test_so101_speed_cap_can_differ_per_joint():
+    """Different STS models on one bus: capping the elbow changes only the elbow."""
+    root = _process_urdf('so101', elbow_flex_max_velocity_steps=5120)
+    caps = _speed_caps(root)
+    assert caps['elbow_flex_joint'] == 5120
     for joint in ('shoulder_pan_joint', 'shoulder_lift_joint', 'wrist_flex_joint',
                   'wrist_roll_joint', 'gripper_joint'):
-        assert specs[joint] == (3072, pytest.approx(2.942)), joint
+        assert caps[joint] == 65535, joint
+    for joint in caps:
         assert _effort_limit(root, joint) == pytest.approx(2.942), joint
     elbow = {
         p.get('name'): p.text
