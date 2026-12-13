@@ -225,7 +225,7 @@
       <child link="gripper_pinion_link"/>
       <origin xyz="${pgripper_pinion_xyz}" rpy="0 0 0"/>
       <axis xyz="0 0 -1"/>
-      <limit lower="$(arg gripper_lower)" upper="$(arg gripper_upper)" effort="${max_torque_nm}" velocity="1e6"/>
+      <limit lower="$(arg gripper_lower)" upper="$(arg gripper_upper)" effort="$(arg gripper_stall_torque)" velocity="1e6"/>
     </joint>
     <!-- Both jaws close with the pinion: the left one (x = -14 mm) slides +X, the right one -X. -->
     <joint name="left_jaw_joint" type="prismatic">
