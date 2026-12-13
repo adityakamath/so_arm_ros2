@@ -12,7 +12,7 @@
 <robot name="so101">
   <!-- Gripper joint 6: 0=Position, 1=Velocity, 2=PWM/Effort -->
   <!-- N⋅m (30 kgf⋅cm for STS3215) -->
-  <!-- stall torque, N⋅m -->
+  <!-- steps/s: the protocol maximum, i.e. no software speed cap -->
   <material name="light_grey">
     <color rgba="0.8 0.8 0.8 1.0"/>
   </material>
@@ -509,9 +509,8 @@
       <param name="min_position">-1.91986</param>
       <param name="max_position">1.91986</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">3072</param>
-      <param name="max_velocity">4.71238898038469</param>
-      <param name="stall_torque">2.942</param>
+      <param name="max_velocity_steps">65535</param>
+      <param name="max_velocity">100.5294309340855</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -533,9 +532,8 @@
       <param name="min_position">-1.73</param>
       <param name="max_position">1.82</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">3072</param>
-      <param name="max_velocity">4.71238898038469</param>
-      <param name="stall_torque">2.942</param>
+      <param name="max_velocity_steps">65535</param>
+      <param name="max_velocity">100.5294309340855</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -557,9 +555,8 @@
       <param name="min_position">-1.57</param>
       <param name="max_position">1.55</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">3072</param>
-      <param name="max_velocity">4.71238898038469</param>
-      <param name="stall_torque">2.942</param>
+      <param name="max_velocity_steps">65535</param>
+      <param name="max_velocity">100.5294309340855</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -581,9 +578,8 @@
       <param name="min_position">-1.72</param>
       <param name="max_position">1.745</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">3072</param>
-      <param name="max_velocity">4.71238898038469</param>
-      <param name="stall_torque">2.942</param>
+      <param name="max_velocity_steps">65535</param>
+      <param name="max_velocity">100.5294309340855</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -605,9 +601,8 @@
       <param name="min_position">-2.85</param>
       <param name="max_position">2.85</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">3072</param>
-      <param name="max_velocity">4.71238898038469</param>
-      <param name="stall_torque">2.942</param>
+      <param name="max_velocity_steps">65535</param>
+      <param name="max_velocity">100.5294309340855</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
@@ -629,9 +624,8 @@
       <param name="min_position">0</param>
       <param name="max_position">2.17</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">3072</param>
-      <param name="max_velocity">4.71238898038469</param>
-      <param name="stall_torque">2.942</param>
+      <param name="max_velocity_steps">65535</param>
+      <param name="max_velocity">100.5294309340855</param>
       <param name="position_center_steps">2048</param>
       <param name="p_coefficient">14</param>
       <param name="d_coefficient">24</param>
