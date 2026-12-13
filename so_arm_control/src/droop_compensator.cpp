@@ -265,6 +265,9 @@ return_type DroopCompensator::update_reference_from_subscribers(
 return_type DroopCompensator::update_and_write_commands(
   const rclcpp::Time &, const rclcpp::Duration & period)
 {
+  // At shutdown the controller manager releases the command interfaces; an update that still runs
+  // then must not index them (that aborts the node on a checked standard library).
+  if (command_interfaces_.size() < joints_.size() * interfaces_.size()) {return return_type::OK;}
   const double dt = period.seconds();
   const bool enabled = enabled_;
   for (size_t k = 0; k < reference_handles_.size(); ++k) {
@@ -322,6 +325,7 @@ return_type DroopCompensator::update_and_write_commands(
           if (c.joint_index == j) {value += c.offset;}
         }
       }
+      if (index >= command_interfaces_.size()) {return return_type::OK;}
       (void)command_interfaces_[index].set_value(value);
     }
   }
