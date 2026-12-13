@@ -539,7 +539,8 @@ def _speed_caps(root):
     for joint in root.findall('ros2_control/joint'):
         params = {p.get('name'): p.text for p in joint.findall('param')}
         if 'max_velocity_steps' in params:
-            assert 'stall_torque' not in params, joint.get('name')  # torque numbers are not arguments
+            # torque numbers only identify the motor: they are not a parameter
+            assert 'stall_torque' not in params, joint.get('name')
             caps[joint.get('name')] = int(params['max_velocity_steps'])
     return caps
 
