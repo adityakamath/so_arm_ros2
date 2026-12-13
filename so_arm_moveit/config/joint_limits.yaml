@@ -1,7 +1,8 @@
 # MoveIt's velocity/acceleration limits. Position limits are not repeated here - MoveIt reads
 # them from the URDF. The URDF's own <limit velocity> is a deliberate 1e6 placeholder and its
-# ros2_control max_velocity is the 100 rad/s protocol ceiling (the servo firmware sets the real
-# cap), so neither is usable for planning; these come from the repo's MuJoCo motor model instead.
+# ros2_control max_velocity is the motor's no-load speed (4.71 rad/s for the STS3215 at 12 V, set per
+# joint in urdf_config.yaml), a cap and not a planning limit, so neither is used for planning; these come from
+# the repo's MuJoCo motor model instead.
 #
 # max_velocity: 8.07 rad/s = forcerange / damping of so_arm_mujoco's sts3215.mjcf.xacro
 #   (8.537717 / 1.057835) - the speed at which the identified STS3215 12 V model saturates,

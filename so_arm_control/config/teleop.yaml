@@ -115,7 +115,9 @@
     max_acceleration: 400.0  # rad/s^2 - caps velocity change tick to tick, see _kinematic_limit
     # meters - caps ik_target distance from base; 0 disables.
     max_target_reach: 0.45
-    # rad per unit of normalized gripper load - compliant setpoint-shaping, disabled by default.
+    # rad per unit of gripper load as `joint_states` reports it (N.m when sts_hardware_interface has the
+    # gripper's stall_torque, which urdf_config.yaml sets; else a fraction of full load) - compliant
+    # setpoint-shaping, disabled by default.
     # Tune empirically (sign included) starting from 0 if enabling - see README's Gripper
     # Compliance.
     effort_gain: 0.0
