@@ -11,9 +11,10 @@ ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO1
 
 ## ⚠️ Safety
 
-**This is a real, motorized robot arm with no hardwired physical emergency stop.** `/emergency_stop` is a software service call (toggled via joystick button) that tells the hardware interface to stop issuing motor commands. It is not a hardware kill switch, and it will not help if the software stack itself has hung, crashed, or lost connection to the joystick. Self-collision checking in `joint_trajectory_bridge` rejects self-colliding targets before they reach the controller, but it is not a substitute for supervision.
-
-On real hardware, `/emergency_stop` is created by `sts_hardware_interface`, which releases torque so the arm goes limp, like cutting power to the servos. While e-stopped, `teleop_ik_node` tracks the arm's live pose, so releasing e-stop holds the arm where it was left instead of snapping back. `ros2_control_hardware_type:=mujoco` serves a simulated `/emergency_stop` that cuts actuation the same way (via [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins)), and `use_mock:=true` loads `sts_hardware_interface` with its `/emergency_stop` and faked servo I/O.
+**This arm has no hardwired emergency stop.** `/emergency_stop` is a software service and
+cannot protect against a hung or crashed stack or a lost joystick connection. On real hardware
+it releases torque, so the arm goes limp. Self-collision checking, when available, does not
+replace supervision.
 
 This repository is a work in progress and includes experimental and AI-generated content. Expect breaking changes and incomplete safety coverage. No warranty, express or implied — see [LICENSE](LICENSE).
 
@@ -248,11 +249,24 @@ flowchart LR
     S["move_group.launch.py"] -->|"servo:=true launch_control:=true"| SM
 ```
 
-Each launch starts the control stack in its own controller mode: `teleop.launch.py` in `teleop`, `follower.launch.py` in `moveit`, and `move_group.launch.py servo:=true launch_control:=true` in `servo`. Only `follower.launch.py` switches modes while it runs: the `tracking` service swaps `moveit` for `teleop` (tracking a leader or an external client), and back. `follower.launch.py` has no joystick teleop or record/replay (use `teleop.launch.py` for those). To run `move_group` on its own next to a control stack you start yourself, start that stack in the matching mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). It takes the same `namespace` option, so `namespace:=arm1` on both targets a namespaced arm.
+Each launch starts the control stack in its own controller mode:
+
+- `teleop.launch.py`: `teleop`, with joystick teleop and record/replay.
+- `follower.launch.py`: `moveit` by default. Its `tracking` service switches between `moveit` and
+  `teleop` for a leader or external client; it has no joystick teleop or record/replay.
+- `move_group.launch.py servo:=true launch_control:=true`: `servo`.
+
+To run `move_group` next to a separately started control stack, start the stack in the matching
+mode (`ros2 launch so_arm_control control.launch.py controller_mode:=moveit`). Set the same
+`namespace` on both, for example `namespace:=arm1`.
 
 ## Leader arm and external control
 
-`follower.launch.py` starts with MoveIt in control (`tracking:=false`, the default); `tracking:=true` at launch, or the `tracking` service, hands the arm to *tracking* a stream of joint positions instead. The stream is either a leader arm (`use_leader`, true by default) or your own node. The follower always starts at the rest pose.
+`follower.launch.py` starts the follower at rest:
+
+- `tracking:=false` (default): MoveIt is in control.
+- `tracking:=true`, or the `tracking` service: follow joint positions from a leader
+  (`use_leader:=true` by default) or your own node.
 
 ```bash
 ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true   # leader arm on this PC, tracked at start-up
@@ -273,10 +287,30 @@ flowchart LR
     S["Tracking<br/>tracking:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
 ```
 
-- **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source once tracking starts. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.
-- **Your own node** (visual servoing, a learned policy): publish `sensor_msgs/JointState` positions, any subset of the joints, to `joint_commands_ext` at 10-60 Hz (with `use_leader:=false`, or switch with the `use_leader` service). With a leader attached, `use_leader false` (while tracking) makes the follower take your node's commands instead of the leader's; `use_leader true` goes back. Commands pass joint limits and, when available, a model-based self-collision check, with a default speed cap of 1.5 rad/s per joint for both sources. Read `/joint_states` and `/robot_description` (for pinocchio or your own kinematics) from outside this repository; nothing needs to be edited here. `tracking_config:=<yaml>` overrides the defaults.
-- **Stale external input:** after a valid command has been received, 1 s of silence defaults to holding the measured pose. Configure `ext_on_stale` for `hold`, `rest`, `estop` or `none`; `tracking_status` and `fallback_active` report the guard state. An e-stop request can take effect late and does not prove torque-off; the watchdog never releases it.
-- **Starting to track** is refused while the e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in control. The e-stop works in every mode: `/emergency_stop` (`SetBool`) or the `/emergency_stop_toggle` trigger. The latched `tracking_active` and `use_leader_active` topics say what is in control.
+- **Leader arm** (`leader:=local|remote`):
+  - Runs read-only under `/leader`, with torque off, so it can be moved by hand.
+  - After 1 s without leader messages, the follower returns to rest without moving the gripper.
+    It follows again once the leader publishes steadily.
+- **Your own node** (visual servoing, a learned policy):
+  - Publish `sensor_msgs/JointState` positions for any subset of joints to `joint_commands_ext`
+    at 10-60 Hz. Select it with `use_leader:=false` or the `use_leader` service.
+  - Read `/joint_states` and `/robot_description` for your own kinematics; no repository edits
+    are needed. `tracking_config:=<yaml>` overrides tracking defaults.
+- **Both sources:** commands pass joint limits and, when available, a model-based self-collision
+  check. Each has a default command speed cap of 1.5 rad/s per joint; this does not guarantee
+  the arm's physical speed.
+- **Stale external input:**
+  - After a valid command, 1 s of silence defaults to holding the measured pose.
+    `ext_on_stale` also supports `rest`, `estop` and `none`.
+  - `tracking_status` and `fallback_active` report the guard state.
+  - An e-stop request can take effect late and does not prove torque-off; the watchdog never
+    releases it.
+- **Control and e-stop:**
+  - Starting tracking is refused while the e-stop is active or MoveIt is executing.
+    `use_leader` is refused while MoveIt is in control.
+  - The e-stop works in every mode: `/emergency_stop` (`SetBool`) or the
+    `/emergency_stop_toggle` trigger.
+  - The latched `tracking_active` and `use_leader_active` topics report who is in control.
 - Joystick teleop (`teleop.launch.py`) is separate and has no leader option. The follower can be real or mocked; the leader is always real.
 
 See [`so_arm_bringup`'s README](so_arm_bringup/README.md#who-commands-the-follower-tracking) for the interface, the parameters, and leader and external-input failure behaviour.

@@ -128,7 +128,16 @@ flowchart LR
     A["always active"] --> A1["joint_state_broadcaster<br/>state_interfaces_broadcaster<br/>droop_compensator"]
 ```
 
-Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.launch.py` passes `teleop`, `follower.launch.py` passes `moveit`, and `move_group.launch.py servo:=true launch_control:=true` passes `servo`. Only `follower.launch.py` switches modes while it runs: its `tracking_manager_node` swaps the `moveit` and `teleop` controllers when `tracking` changes (see so_arm_bringup's README). A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
+- `teleop.launch.py` starts in `teleop`; `follower.launch.py` starts in `moveit`;
+  `move_group.launch.py servo:=true launch_control:=true` starts in `servo`.
+- Only `follower.launch.py` switches modes at runtime: `tracking_manager_node` swaps `moveit`
+  and `teleop` controllers when `tracking` changes. See the
+  [bringup README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
+- A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started
+  with `controller_mode:=moveit` (or `servo`).
+- `forward_position_controller` streams positions directly without the bridge's velocity
+  shaping or self-collision check. Use it only with a source that makes its own commands safe
+  (Servo or a learned policy), not for teleop.
 
 ## Configuration
 
@@ -140,12 +149,19 @@ Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.la
 
 **`teleop.yaml`** maps the joystick (a Steam Deck; see the [repository README](../README.md#joystick) for the buttons), and configures `teleop_ik_node` (end effector link, publish rate, `max_acceleration`, `max_target_reach`, and the experimental `effort_gain` — see the [repository README](../README.md#gripper-compliance-experimental-untested)).
 
-**`joint_trajectory_bridge.yaml`** is the single point every control path (teleop, GUI sliders, replay) funnels through on its way to the controller. `enable_self_collision_check`, `collision_margin` and `intersection_margin` control the FCL-based check; a target that would self-collide is first clamped back to a collision-free boundary, and only dropped outright if no clamp resolves it. A command may leave joints out (an external client's arm model has no gripper, say): those hold their measured position.
+**`joint_trajectory_bridge.yaml`** configures the bridge used by tracking, teleop, GUI sliders
+and replay:
 
-The bridge publishes `bridge_adjustment_status` (`diagnostic_msgs/DiagnosticStatus`) for each
-processed command. Its `limit_clamped`, `collision_adjusted` and `collision_rejected` values are
-`true`, `false` or `unknown`; collision results are unknown when the checker is unavailable.
-Limit clamping is unknown when a joint limit is missing and no clamp was applied.
+- `enable_self_collision_check`, `collision_margin` and `intersection_margin` control the
+  FCL-based check. A self-colliding target is clamped to a collision-free boundary, or dropped
+  if no clamp resolves it.
+- Joints omitted from a command hold their measured positions, for example when an external
+  client's arm model has no gripper.
+- The bridge publishes `bridge_adjustment_status` (`diagnostic_msgs/DiagnosticStatus`) for each
+  processed command:
+  - `limit_clamped`, `collision_adjusted` and `collision_rejected` are `true`, `false` or `unknown`.
+  - Collision results are unknown when the checker is unavailable. Limit clamping is unknown
+    when a joint limit is missing and no clamp was applied.
 
 ### Droop compensator
 
@@ -271,7 +287,17 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 
 ## Design
 
-**Command path.** Joint commands take one route regardless of source: `teleop_ik_node` (Cartesian IK from the joystick or a GUI), GUI sliders and replay publish to `joint_commands_*` topics, `joint_state_switch_node` selects one by priority (`replay` > `gui` > `ik`) and ramps to it at the joint velocity limits (`<input>.max_velocity` caps one input lower; `joint_states_topic` makes a newly active input ramp from the arm's measured pose), and `joint_trajectory_bridge_node` self-collision-checks the result against the SRDF exclusions before publishing the `JointTrajectory` to `so_arm_controller`. The small support nodes run together in one process (`teleop_support_node`):
+**Command path:**
+
+- `teleop_ik_node` (joystick or GUI Cartesian IK), GUI sliders and replay publish to
+  `joint_commands_*` topics.
+- `joint_state_switch_node` selects one by priority (`replay` > `gui` > `ik`) and ramps to it:
+  - Joint velocity limits apply; `<input>.max_velocity` can cap an input lower.
+  - `joint_states_topic` makes a newly selected input ramp from the measured pose.
+- `joint_trajectory_bridge_node` checks self-collision against the SRDF exclusions before
+  publishing a `JointTrajectory` to `so_arm_controller`.
+
+The small support nodes run together in `teleop_support_node`:
 
 | Node | What it does |
 |------|--------------|

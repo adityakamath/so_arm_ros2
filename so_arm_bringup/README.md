@@ -147,11 +147,22 @@ The rest of the system is configured in the packages that own it — see `so_arm
 
 ## Leader arm
 
-`follower.launch.py leader:=local` adds a second, read-only arm that drives the follower; `leader:=remote` expects `leader.launch.py` to run elsewhere. `leader.launch.py` builds the follower's URDF with every `<command_interface>` stripped, which `sts_hardware_interface` treats as read-only joints: torque stays off, the servos are only read, and you move the arm by hand. It runs `robot_state_publisher`, `controller_manager` and `joint_state_broadcaster` under `/leader` — no motion controllers, `droop_compensator` or `joint_trajectory_bridge`, since nothing is commanded.
+- `follower.launch.py leader:=local` starts a second, read-only arm; `leader:=remote` expects
+  `leader.launch.py` to run elsewhere.
+- The leader's URDF has no `<command_interface>` entries. `sts_hardware_interface` reads the
+  joints with torque off, so the leader can be moved by hand.
+- The leader runs `robot_state_publisher`, `controller_manager` and `joint_state_broadcaster`
+  under `/leader`. It has no motion controllers, `droop_compensator` or
+  `joint_trajectory_bridge`, since nothing is commanded.
 
 ## Who commands the follower (tracking)
 
-`follower.launch.py` always starts at the rest pose and always runs the tracking path. Two `std_srvs/SetBool` services decide who commands the arm, and each has a launch argument with the same name for the start-up choice: `tracking` (MoveIt or tracking) and, nested inside it, `use_leader` (the leader or your node). The latched `tracking_active` and `use_leader_active` topics (`std_msgs/Bool`) report the current state.
+`follower.launch.py` starts at the rest pose and always runs the tracking path:
+
+- The `std_srvs/SetBool` services `tracking` and `use_leader` choose the mode and tracking
+  source. Launch arguments of the same names set the start-up choices.
+- The latched `tracking_active` and `use_leader_active` topics (`std_msgs/Bool`) report the
+  current state.
 
 ```mermaid
 flowchart LR
@@ -165,7 +176,14 @@ flowchart LR
 | `tracking` | Who commands the arm |
 |---|---|
 | `false` (default) | MoveIt: Plan & Execute in RViz or from your own code |
-| `true` | Tracking: the arm follows one of two sources. Your own node's `sensor_msgs/JointState` on `joint_commands_ext` (joint names + positions at about 10-60 Hz; send any subset of the joints, the rest hold their position), or with `leader:=local\|remote` the leader's `/leader/joint_states`. With a leader, the leader is the source once tracking starts (`use_leader:=true`, the default); the `use_leader` service switches between the two while tracking |
+| `true` | Tracking: follows the leader or your node, as described below |
+
+Tracking sources:
+
+- **Your node:** publish `sensor_msgs/JointState` names and positions on `joint_commands_ext`
+  at about 10-60 Hz. Send any subset of joints; the rest hold their position.
+- **Leader:** with `leader:=local|remote`, follow `/leader/joint_states`. The leader is selected
+  by default (`use_leader:=true`); the `use_leader` service switches sources while tracking.
 
 ```bash
 ros2 service call /tracking std_srvs/srv/SetBool "{data: true}"     # start tracking
@@ -173,9 +191,21 @@ ros2 service call /use_leader std_srvs/srv/SetBool "{data: false}" # while track
 ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to MoveIt
 ```
 
-Both sources stay subscribed, so switching is immediate (the ramp starts from the arm's measured pose). Choosing a source is refused while MoveIt is in control: tracking starts with the source selected last, so it can't be changed behind your back.
-
-Starting to track stops MoveIt's controllers and starts `so_arm_controller` (they claim the same joints, so only one set is active); stopping reverses it. Starting is refused while the e-stop is active and while MoveIt is executing a trajectory (the goal would be aborted). Tracking goes through `joint_state_switch_node` (a speed-limited ramp that starts from the arm's measured pose, freezing while the e-stop is on) and `joint_trajectory_bridge` (joint limits and, when available, model-based self-collision checking). These checks do not cover the environment or replace independent physical safeguards. The external and leader inputs are each capped at 1.5 rad/s per joint by default, on top of the joint limits. Their `ext.max_velocity` and `leader.max_velocity` settings apply throughout tracking, not only during handovers.
+- **Switching sources:** both remain subscribed, so selection is immediate and the ramp starts
+  from the measured pose. Source changes are refused while MoveIt is in control; tracking
+  resumes with the last selected source.
+- **Switching modes:**
+  - Starting tracking stops MoveIt's controllers and starts `so_arm_controller`; stopping
+    tracking reverses this, since the controllers claim the same joints.
+  - Starting tracking is refused while the e-stop is active or MoveIt is executing a trajectory.
+- **Tracking command path:**
+  - `joint_state_switch_node` ramps from the measured pose and freezes while the e-stop is on.
+    The leader and external inputs are each capped at 1.5 rad/s per joint by default, on top of
+    joint limits. `leader.max_velocity` and `ext.max_velocity` apply throughout tracking, not
+    just during handovers. These caps limit the command ramp, not the arm's physical speed.
+  - `joint_trajectory_bridge` applies joint limits and, when available, model-based
+    self-collision checks. These do not cover the environment or replace independent physical
+    safeguards.
 
 | Name (relative to the follower's namespace) | Type | Use |
 |---|---|---|
@@ -190,7 +220,10 @@ Starting to track stops MoveIt's controllers and starts `so_arm_controller` (the
 | `robot_description` | `std_msgs/String`, transient-local | The URDF of the running model |
 | `emergency_stop` | `std_srvs/SetBool` | The hardware e-stop (`emergency_stop_toggle` is a `Trigger` that flips it); `emergency_stop_active` is the latched `Bool` status |
 
-Read the arm's state from `joint_states` and the URDF from `robot_description` (that is what pinocchio needs; it works for every model and for `6dof:=true`, since you read the joint names from it). Anything that records a dataset can use the same topics: `joint_states` (observation), `/leader/joint_states` or `joint_commands` (action), `tracking_active`.
+- Read the measured state from `joint_states` and the URDF from `robot_description`. The URDF
+  provides the joint names for pinocchio and works with each model and `6dof:=true`.
+- Dataset recording can use `joint_states` for observations, `/leader/joint_states` or
+  `joint_commands` for actions, and `tracking_active`.
 
 `tracking_config:=<yaml>` passes your own parameter file for the switch node, the tracking manager and the leader watchdog; it is loaded after `config/tracking.yaml` and `config/leader_watchdog.yaml`, so it only needs the keys it changes, for example:
 
@@ -205,39 +238,84 @@ Read the arm's state from `joint_states` and the URDF from `robot_description` (
     ext_topic: my_joint_targets    # watch the same input
 ```
 
-`move_group` keeps running while tracking, but MoveIt can't execute until `tracking` is false again. `move_group.launch.py` has a separate `servo:=true` option for MoveIt Servo; `follower.launch.py` does not use it.
+- `move_group` keeps running while tracking, but cannot execute until `tracking` is false.
+  MoveIt Servo is a separate `move_group.launch.py servo:=true` option, not used by
+  `follower.launch.py`.
+- The follower can be real or mocked (`use_mock:=true`); the leader is always real.
+  Joystick teleop (`teleop.launch.py`) is separate and has no leader option.
 
-**E-stop.** The hardware's `/emergency_stop` service (`SetBool`) works in every mode; the launch also starts a `bool_toggle_node` with just the e-stop toggle (`ros2 service call /emergency_stop_toggle std_srvs/srv/Trigger` flips it). It publishes `emergency_stop_active`; while that is true the switch freezes, the bridge drops every command, and starting to track is refused. On release, tracking goes to wherever its input is. The follower can be real or mocked (`use_mock:=true`, e.g. to watch it in Foxglove); the leader is always real. Joystick teleop (`teleop.launch.py`) is separate and has no leader option.
+**E-stop:**
 
-**Start-up.** The follower always starts at the rest pose (`urdf_config.yaml`'s start pose) with MoveIt in control. With `tracking:=true` and a leader, it follows the leader as soon as the leader publishes. The move from rest to the leader's pose goes through the switch's leader speed cap and the bridge's joint limits and self-collision check.
+- `/emergency_stop` (`SetBool`) works in every mode. The launch also provides
+  `/emergency_stop_toggle` (`Trigger`) to flip it.
+- While `emergency_stop_active` is true, the switch freezes, the bridge drops commands and
+  starting tracking is refused. On release, tracking goes to wherever its input is.
 
-**If the leader stops.** While tracking, `leader_watchdog_node` watches `/leader/joint_states` (while MoveIt is in control the leader may be off or unplugged, so it isn't watched). After `timeout` seconds (default 1) of silence it publishes `leader_lost`, a higher-priority `rest` input of the switch takes over, and the follower goes back to the rest pose, still through the bridge's collision and joint limits (the move is as fast as the servos). The gripper stays where the leader last had it. The follower follows the leader again once it has published steadily for `resume_after` seconds (default 2), so a flapping link doesn't make the arm jump. Both values, and the topic names, are in `config/leader_watchdog.yaml`, which `follower.launch.py` loads into the node. A closed or killed leader, a lost network link, an unplugged or powered-off leader arm and a crashed leader control stack all show up as silence. After an unplug or power loss the leader's hardware stays in error even when the arm is back: restart `leader.launch.py` (the follower then follows again after `resume_after`). With a held object the gripper command is not changed, so the object stays held while the arm returns to rest.
+**Start-up:**
 
-**If your own node stops.** While your node is the source (no leader, or `use_leader` off), the same node watches `joint_commands_ext`. After the first valid command, `ext_timeout` seconds (default 1) of silence makes `ext_on_stale` decide: `hold` (default) keeps the arm at the pose it measured at that moment; `rest` goes to the rest pose; `estop` calls `/emergency_stop` (never released automatically); `none` does nothing. `hold` and `rest` end once your node has published steadily for `ext_resume_after` seconds (default 2). The gripper is never moved. Set them in `tracking_config:=<yaml>` under `/**/leader_watchdog_node`. `tracking_status` (`diagnostic_msgs/DiagnosticStatus`) reports whether the arm is tracking, which source, whether it is stale and whether the e-stop is on; `fallback_active` is the latched `Bool` that says the rest input is in control.
+- The follower starts at the rest pose (`urdf_config.yaml`'s start pose), with MoveIt in control
+  by default.
+- With `tracking:=true` and a leader, it follows the leader as soon as the leader publishes.
+  The move from rest goes through the leader speed cap and the bridge's joint limits and
+  self-collision check.
 
-The watchdog's rest pose uses the bridge's configured joints, including wrist yaw on `6dof:=true`.
+**If the leader stops:**
 
-`tracking_status` also includes `estop_request` (`not_requested`, `pending`, `accepted`, or
-`failed`) and `estop_error`. An unavailable service is checked again once per second while the
-external input remains stale and selected, until the service is found or an active e-stop is
-observed. The service name is relative to the follower namespace. A sent request times out after
-5 s; a late response updates its status. It is not resent for the same continuous loss, including
-after a rejection, error, timeout, mode switch, or observed e-stop release. An unresolved request
-also prevents another request on a subsequent loss; ROS cannot cancel a request already delivered
-to the server. It may still activate after a timeout, recovery, or manual release. The guard
-never releases the e-stop.
+- While tracking, `leader_watchdog_node` watches `/leader/joint_states`; it does not watch
+  the leader while MoveIt is in control.
+- After `timeout` seconds of silence (default 1), it publishes `leader_lost` and the switch's
+  higher-priority `rest` input takes over:
+  - The arm returns to rest through the bridge's collision and joint limits, as fast as the
+    servos. The gripper command stays unchanged.
+  - The watchdog uses the bridge's configured joints for rest, including wrist yaw with
+    `6dof:=true`.
+- The follower follows again after `resume_after` seconds of steady messages (default 2).
+  Both timings and topic names are in `config/leader_watchdog.yaml`.
+- A stopped leader, lost network link, unplugged or powered-off arm, or crashed leader stack
+  appears as silence. After an unplug or power loss, restart `leader.launch.py`: its hardware
+  remains in error even after the arm is back.
 
-`accepted` and `emergency_stop_active` reflect successful service calls, not independently
-verified torque-off. A failed or timed-out request does not mean the arm stopped: use independent
-physical safeguards. Once valid input has been seen, malformed or non-finite messages do not
-refresh the guard. If no gripper position is available, the fallback omits the gripper rather
-than inventing a target; the bridge uses feedback or waits for it.
+**If your own node stops:**
 
-The `limit_clamped`, `collision_adjusted`, and `collision_rejected` status values describe the
-latest command processed by the bridge, after the switch's ramp, not necessarily the original
-external target. They are `true`, `false`, or `unknown`: collision fields are unknown if the
-checker is unavailable, limit clamping is unknown if a joint limit is missing and no clamp was
-applied, and all three are unknown if bridge status is missing for over 1 s.
+- While your node is selected (no leader, or `use_leader` off), the watchdog monitors
+  `joint_commands_ext`. After the first valid command, malformed or non-finite messages do not
+  refresh it.
+- After `ext_timeout` seconds of silence (default 1), `ext_on_stale` selects:
+  - `hold` (default): hold the measured pose at loss.
+  - `rest`: go to rest.
+  - `estop`: call `/emergency_stop`; never release it automatically.
+  - `none`: do nothing.
+- `hold` and `rest` end after `ext_resume_after` seconds of steady messages (default 2).
+  The guard does not intentionally move the gripper. If no gripper position is available, the
+  fallback omits it; the bridge uses feedback or waits for it.
+- Set these parameters in `tracking_config:=<yaml>` under `/**/leader_watchdog_node`.
+  `tracking_status` reports tracking, source, stale and e-stop state; the latched
+  `fallback_active` says whether the fallback input is in control.
+
+**E-stop requests from the watchdog:**
+
+- `tracking_status` includes `estop_request` (`not_requested`, `pending`, `accepted`, or
+  `failed`) and `estop_error`. The service name is relative to the follower namespace.
+- If the service is unavailable, it is checked again once per second while the external input
+  remains stale and selected, until the service is found or an active e-stop is observed.
+- A sent request times out after 5 s; a late response updates its status. It is not resent for
+  the same continuous loss, including after rejection, error, timeout, mode switch or observed
+  e-stop release.
+- An unresolved request also prevents another request on a subsequent loss. ROS cannot cancel
+  one already delivered to the server: it may activate after timeout, recovery or manual
+  release. The guard never releases the e-stop.
+- `accepted` and `emergency_stop_active` reflect successful service calls, not independently
+  verified torque-off. A failed or timed-out request does not mean the arm stopped; use
+  independent physical safeguards.
+
+**Bridge status in `tracking_status`:**
+
+- `limit_clamped`, `collision_adjusted` and `collision_rejected` describe the latest command
+  processed after the switch's ramp, not necessarily the original external target.
+- Each value is `true`, `false` or `unknown`:
+  - Collision fields are unknown if the checker is unavailable.
+  - Limit clamping is unknown if a joint limit is missing and no clamp was applied.
+  - All three are unknown if bridge status is missing for over 1 s.
 
 ## Wrist camera
 
@@ -283,7 +361,11 @@ reported as a skipped process-exit check; motion checks still run.
 
 `teleop.launch.py` includes `so_arm_control`'s `control.launch.py` and `teleop.launch.py`, then adds `record_replay.launch.py` (always) and `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`, and mock mode disabled). `follower.launch.py` starts `control.launch.py` directly in the `moveit` mode and `so_arm_moveit`'s `move_group.launch.py` alongside it; each controller manager sequences its own spawners, and MoveIt waits for the action servers.
 
-With `leader:=local`, `follower.launch.py` includes `leader.launch.py`. `tracking_manager_node` starts tracking (the `tracking` argument) once the control stack is up. The tracking nodes (`joint_state_switch_node`, `tracking_manager_node`, `bool_toggle_node`, and with a leader `leader_watchdog_node`) are always started, so `tracking` works with `leader:=false` too.
+- With `leader:=local`, `follower.launch.py` includes `leader.launch.py`.
+- The tracking nodes (`joint_state_switch_node`, `tracking_manager_node`, `bool_toggle_node`
+  and `leader_watchdog_node`) always start, including with `leader:=false`.
+- `tracking_manager_node` starts tracking according to the `tracking` argument once the
+  control stack is up.
 
 Teach-and-repeat records the realized joint states rather than the commanded targets, so a replay reproduces what the arm actually did.
 
