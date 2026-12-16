@@ -269,16 +269,17 @@ flowchart LR
     M["MoveIt<br/>tracking:=false"] --> C1["MoveIt controllers<br/>arm_trajectory_controller<br/>gripper_controller"]
     L["Leader arm<br/>/leader/joint_states"] -->|"use_leader:=true"| S
     E["Your node<br/>joint_commands_ext"] -->|"use_leader:=false"| S
-    W["Leader watchdog<br/>rest pose when the leader is silent"] --> S
+    W["Watchdog<br/>leader loss / external input stale"] --> S
     S["Tracking<br/>tracking:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
 ```
 
 - **Leader arm** (`leader:=local|remote`): read-only under `/leader` (torque off, moved by hand), the source once tracking starts. If it stops publishing for a second the follower returns to the rest pose (the gripper keeps its position, so a held object stays held) and follows again once it publishes steadily.
-- **Your own node** (visual servoing, a learned policy): publish `sensor_msgs/JointState` positions, any subset of the joints, to `joint_commands_ext` at 10-60 Hz (with `use_leader:=false`, or switch with the `use_leader` service). With a leader attached, `use_leader false` (while tracking) makes the follower take your node's commands instead of the leader's; `use_leader true` goes back. Commands pass the same joint limits and self-collision check, with a speed cap of 1.5 rad/s per joint on your node's commands. Read `/joint_states` and `/robot_description` (for pinocchio or your own kinematics) from outside this repository; nothing needs to be edited here. `tracking_config:=<yaml>` overrides the defaults.
+- **Your own node** (visual servoing, a learned policy): publish `sensor_msgs/JointState` positions, any subset of the joints, to `joint_commands_ext` at 10-60 Hz (with `use_leader:=false`, or switch with the `use_leader` service). With a leader attached, `use_leader false` (while tracking) makes the follower take your node's commands instead of the leader's; `use_leader true` goes back. Commands pass joint limits and, when available, a model-based self-collision check, with a default speed cap of 1.5 rad/s per joint for both sources. Read `/joint_states` and `/robot_description` (for pinocchio or your own kinematics) from outside this repository; nothing needs to be edited here. `tracking_config:=<yaml>` overrides the defaults.
+- **Stale external input:** after a valid command has been received, 1 s of silence defaults to holding the measured pose. Configure `ext_on_stale` for `hold`, `rest`, `estop` or `none`; `tracking_status` and `fallback_active` report the guard state. An e-stop request can take effect late and does not prove torque-off; the watchdog never releases it.
 - **Starting to track** is refused while the e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in control. The e-stop works in every mode: `/emergency_stop` (`SetBool`) or the `/emergency_stop_toggle` trigger. The latched `tracking_active` and `use_leader_active` topics say what is in control.
 - Joystick teleop (`teleop.launch.py`) is separate and has no leader option. The follower can be real or mocked; the leader is always real.
 
-See [`so_arm_bringup`'s README](so_arm_bringup/README.md#who-commands-the-follower-tracking) for the interface, the parameters and the leader's failure behaviour.
+See [`so_arm_bringup`'s README](so_arm_bringup/README.md#who-commands-the-follower-tracking) for the interface, the parameters, and leader and external-input failure behaviour.
 
 ## Tests
 

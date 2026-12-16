@@ -19,3 +19,22 @@
     # a leader that is not in use may be switched off or unplugged.
     tracking_topic: tracking_active
     selected_topic: use_leader_active
+
+    # Your own node's joint_commands_ext (used while it is the selected source: no leader arm, or
+    # `use_leader` off). If it goes silent for `ext_timeout` seconds, `ext_on_stale` decides:
+    #   hold  - stay at the measured pose (default)
+    #   rest  - go to the rest pose, gripper where it is
+    #   estop - call /emergency_stop (not released here)
+    #   none  - do nothing
+    # `hold` and `rest` end after `ext_resume_after` seconds of steady messages.
+    ext_topic: joint_commands_ext
+    ext_on_stale: hold
+    ext_timeout: 1.0
+    ext_resume_after: 2.0
+    fallback_topic: fallback_active  # latched Bool that activates the switch's rest input
+    status_topic: tracking_status  # diagnostic_msgs/DiagnosticStatus
+    measured_topic: joint_states  # the pose `hold` captures
+    estop_service: emergency_stop  # relative to the follower's namespace
+    estop_status_topic: emergency_stop_active
+    bridge_status_topic: bridge_adjustment_status
+    leader_enabled: true  # follower.launch.py sets false when there is no leader arm

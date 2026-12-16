@@ -142,6 +142,11 @@ Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.la
 
 **`joint_trajectory_bridge.yaml`** is the single point every control path (teleop, GUI sliders, replay) funnels through on its way to the controller. `enable_self_collision_check`, `collision_margin` and `intersection_margin` control the FCL-based check; a target that would self-collide is first clamped back to a collision-free boundary, and only dropped outright if no clamp resolves it. A command may leave joints out (an external client's arm model has no gripper, say): those hold their measured position.
 
+The bridge publishes `bridge_adjustment_status` (`diagnostic_msgs/DiagnosticStatus`) for each
+processed command. Its `limit_clamped`, `collision_adjusted` and `collision_rejected` values are
+`true`, `false` or `unknown`; collision results are unknown when the checker is unavailable.
+Limit clamping is unknown when a joint limit is missing and no clamp was applied.
+
 ### Droop compensator
 
 The SO101's shoulder, elbow and wrist servos droop under the arm's weight and settle a little differently depending on the direction of the last move. `droop_compensator` is a chained controller in front of the hardware that adds the expected offset to every arm position command, so MoveIt, Servo, teleop and replay all benefit. The gripper is commanded directly.

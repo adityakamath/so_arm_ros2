@@ -8,9 +8,9 @@
     # Where your own node publishes joint positions: sensor_msgs/JointState with joint names and
     # positions, any subset of the arm's joints (the rest hold their position).
     ext.topic: joint_commands_ext
-    # rad/s cap per joint on your node's commands, on top of the joint limits. 0 = no cap. The
-    # leader is not capped.
+    # rad/s cap per joint for both sources, on top of joint limits. 0 = no additional cap.
     ext.max_velocity: 1.5
+    leader.max_velocity: 1.5
 
 /**/tracking_manager_node:
   ros__parameters:

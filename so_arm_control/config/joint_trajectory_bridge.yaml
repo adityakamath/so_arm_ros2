@@ -4,6 +4,7 @@
     output_topic: so_arm_controller/joint_trajectory
     robot_description_topic: robot_description
     joint_states_topic: joint_states
+    adjustment_status_topic: bridge_adjustment_status
     joint_names:
       - shoulder_pan_joint
       - shoulder_lift_joint

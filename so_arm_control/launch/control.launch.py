@@ -27,7 +27,7 @@ from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
-from so_arm_control.utilities import VALID_MODELS
+from so_arm_control.utilities import joint_names_for_variant, VALID_MODELS
 import yaml
 
 # Order of the stiffness coefficients in droop_compensator.yaml.
@@ -235,8 +235,7 @@ def launch_setup(context):
             if 'wrist_roll_joint' in constraints:
                 constraints['wrist_yaw_joint'] = dict(constraints['wrist_roll_joint'])
 
-        names = bridge_params['joint_names']
-        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
+    bridge_params['joint_names'] = joint_names_for_variant(bridge_params['joint_names'], six_dof)
 
     droop_profile = 'mujoco' if hardware_type == 'mujoco' else 'mock' if mock_enabled else 'real'
     droop_params = controllers['/**/droop_compensator']['ros__parameters']

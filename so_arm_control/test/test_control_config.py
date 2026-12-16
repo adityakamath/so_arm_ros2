@@ -7,6 +7,7 @@ Launch tests: validate argument declarations using `ros2 launch --show-arguments
 """
 
 import os
+from pathlib import Path
 import subprocess
 
 import yaml
@@ -166,6 +167,20 @@ class TestJointTrajectoryBridgeYaml:
         names = self.params['joint_names']
         assert isinstance(names, list) and len(names) == 6
         assert 'gripper_joint' in names
+
+    def test_bridge_controller_and_moveit_joint_lists_agree(self):
+        controllers = _load('control.yaml')
+        bridge = self.params['joint_names']
+        assert bridge == controllers['so_arm_controller']['ros__parameters']['joints']
+        moveit_path = (
+            Path(_PKG_SRC).parent / 'so_arm_moveit' / 'config' / 'moveit_controllers.yaml'
+        )
+        moveit = yaml.safe_load(moveit_path.read_text(encoding='utf-8'))
+        moveit_controllers = moveit['moveit_simple_controller_manager']
+        assert bridge == (
+            moveit_controllers['arm_trajectory_controller']['joints']
+            + moveit_controllers['gripper_controller']['joints']
+        )
 
     def test_self_collision_check_enabled_by_default(self):
         """Safety default: collision checking must be on unless explicitly overridden."""

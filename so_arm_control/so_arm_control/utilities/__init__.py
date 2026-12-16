@@ -6,6 +6,14 @@ import xml.etree.ElementTree as ElementTree
 VALID_MODELS = ('so100', 'so101')
 
 
+def joint_names_for_variant(joint_names: list[str], six_dof: bool) -> list[str]:
+    """Return the configured bridge joints, including the optional wrist yaw."""
+    names = list(joint_names)
+    if six_dof and 'wrist_yaw_joint' not in names:
+        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
+    return names
+
+
 def joint_positions(message) -> dict[str, float]:
     """Return a position map, rejecting truncated, ambiguous or non-finite messages."""
     names, positions = message.name, message.position

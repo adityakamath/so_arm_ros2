@@ -240,7 +240,7 @@ class JointStateSwitchNode(Node):
         for inp in self._inputs:
             if inp['name'] == name:
                 inp['active'] = active
-        if active and self._measured and self._active_input_name() != was_active:
+        if self._measured and self._active_input_name() != was_active:
             # A different input takes over: ramp from where the arm really is.
             self._last_output = dict(self._measured)
         new_active = self._active_input_name()
