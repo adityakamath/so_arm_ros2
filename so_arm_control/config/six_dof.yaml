@@ -1,0 +1,44 @@
+# SO101 with the 6-DoF wrist (`6dof:=true`): what differs from the stock wrist. Each top-level key
+# is a file in this folder. control.launch.py and follower.launch.py merge that section over the
+# file (maps merge, lists are replaced), so the file itself stays the stock-wrist version.
+# The lists below are the stock ones with `wrist_yaw_joint` before `wrist_roll_joint`; a test
+# checks that they stay in step.
+control.yaml:
+  /**/so_arm_controller:
+    ros__parameters:
+      joints:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint, gripper_joint]
+      command_joints:
+        [droop_compensator/shoulder_pan_joint, droop_compensator/shoulder_lift_joint,
+         droop_compensator/elbow_flex_joint, droop_compensator/wrist_flex_joint,
+         droop_compensator/wrist_yaw_joint, droop_compensator/wrist_roll_joint, gripper_joint]
+  /**/arm_trajectory_controller:
+    ros__parameters:
+      joints:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint]
+      command_joints:
+        [droop_compensator/shoulder_pan_joint, droop_compensator/shoulder_lift_joint,
+         droop_compensator/elbow_flex_joint, droop_compensator/wrist_flex_joint,
+         droop_compensator/wrist_yaw_joint, droop_compensator/wrist_roll_joint]
+      constraints:
+        wrist_yaw_joint: {goal: 0.08}  # same as wrist_roll_joint
+  /**/joint_state_broadcaster:
+    ros__parameters:
+      joints:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint, gripper_joint]
+  /**/droop_compensator:
+    ros__parameters:
+      # Only shoulder lift, elbow flex and wrist flex are compensated; yaw passes through.
+      joints:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint]
+
+joint_trajectory_bridge.yaml:
+  /**/joint_trajectory_bridge:
+    ros__parameters:
+      joint_names:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint, gripper_joint]

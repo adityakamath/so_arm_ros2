@@ -11,8 +11,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.substitutions import FindPackageShare
-from so_arm_control.utilities import joint_names_for_variant
-import yaml
+from so_arm_control.utilities import load_config
 
 
 def launch_setup(context):
@@ -30,9 +29,8 @@ def launch_setup(context):
     pkg_bringup = FindPackageShare('so_arm_bringup').perform(context)
     config = f'{pkg_bringup}/config/record_replay.yaml'
 
-    with open(config) as config_file:
-        params = yaml.safe_load(config_file)['/**/record_replay_node']['ros__parameters']
-    overrides = {'joint_names': joint_names_for_variant(params['joint_names'], six_dof)}
+    params = load_config(config, six_dof)['/**/record_replay_node']['ros__parameters']
+    overrides = {'joint_names': params['joint_names']}
     if recordings_dir:
         overrides['recordings_dir'] = recordings_dir
     if output_topic:

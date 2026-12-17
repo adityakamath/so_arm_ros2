@@ -43,7 +43,10 @@ planning limits and every named arm state include yaw (zero in the named states)
 The six-DOF variant gives `pick_ik` equal position/orientation weights; KDL remains
 available. Its arm acceleration bounds use a chosen commissioning cap of 20 rad/s²,
 rather than reusing the original wrist's sampled acceleration fit. Position caps come
-from the shared URDF envelope.
+from the shared URDF envelope. These differences are in `config/six_dof.yaml`, which
+`move_group.launch.py` merges over `joint_limits.yaml`, `kinematics_pick_ik.yaml` and
+`moveit_controllers.yaml` when `6dof:=true` (see
+[`so_arm_control`](../so_arm_control/README.md#optional-so101-six-dof-wrist)).
 
 The collision matrix is regenerated for the selected geometry. Harmful whole-arm collision
 pairs remain enabled.

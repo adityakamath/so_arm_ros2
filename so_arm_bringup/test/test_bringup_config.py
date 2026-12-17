@@ -51,6 +51,14 @@ def _show_arguments(package, launch_file):
 # ── record_replay.yaml ─────────────────────────────────────────────────────────
 
 
+def test_six_dof_record_replay_joints_are_the_stock_ones_with_yaw():
+    stock = _load('record_replay.yaml')['record_replay_node']['ros__parameters']['joint_names']
+    overlay = _load('six_dof.yaml')['record_replay.yaml']['/**/record_replay_node']
+    names = overlay['ros__parameters']['joint_names']
+    roll = stock.index('wrist_roll_joint')
+    assert names == [*stock[:roll], 'wrist_yaw_joint', *stock[roll:]]
+
+
 class TestRecordReplayYaml:
 
     def setup_method(self):

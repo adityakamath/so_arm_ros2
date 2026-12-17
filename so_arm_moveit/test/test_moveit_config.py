@@ -357,3 +357,45 @@ def test_pgripper_open_and_closed_hold_no_enabled_contact_below_the_fingertip_to
 def test_pgripper_rejects_so100():
     with pytest.raises(ValueError, match='pgripper is supported only for so101'):
         Case('so100', 'true', pgripper='true')
+
+
+def _stock_config(name):
+    import yaml
+
+    path = pathlib.Path(__file__).resolve().parents[1] / 'config' / name
+    return yaml.safe_load(path.read_text(encoding='utf-8')), path.parent
+
+
+def test_six_dof_overlay_matches_the_stock_wrist():
+    """six_dof.yaml repeats parts of the stock files; keep it in step with them."""
+    import yaml
+
+    from so_arm_control.utilities import load_config
+
+    config = pathlib.Path(__file__).resolve().parents[1] / 'config'
+    overlay = yaml.safe_load((config / 'six_dof.yaml').read_text(encoding='utf-8'))
+    assert all((config / name).exists() for name in overlay)
+    stock, _ = _stock_config('joint_limits.yaml')
+    merged = load_config(config / 'joint_limits.yaml', six_dof=True)['joint_limits']
+    # Yaw is the roll joint's entry, and every arm joint has the 20 rad/s^2 commissioning cap.
+    roll = stock['joint_limits']['wrist_roll_joint']
+    assert merged['wrist_yaw_joint'] == {**roll, 'max_acceleration': 20.0}
+    for name, limits in stock['joint_limits'].items():
+        if name != 'gripper_joint':
+            assert limits['max_acceleration'] >= 20.0, name
+            assert merged[name]['max_acceleration'] == 20.0, name
+    assert merged['gripper_joint'] == stock['joint_limits']['gripper_joint']
+    # The arm joint list is the stock one with yaw before roll.
+    controllers, _ = _stock_config('moveit_controllers.yaml')
+    arm = controllers['moveit_simple_controller_manager']['arm_trajectory_controller']['joints']
+    expected = [*arm[:-1], 'wrist_yaw_joint', arm[-1]]
+    assert arm[-1] == 'wrist_roll_joint'
+    merged_controllers = load_config(config / 'moveit_controllers.yaml', six_dof=True)
+    manager = merged_controllers['moveit_simple_controller_manager']
+    assert manager['arm_trajectory_controller']['joints'] == expected
+    # Only pick_ik changes: position and orientation get equal weight.
+    kdl = load_config(config / 'kinematics_kdl.yaml', six_dof=True)
+    assert kdl == _stock_config('kinematics_kdl.yaml')[0]
+    assert load_config(config / 'kinematics_pick_ik.yaml', six_dof=True)['manipulator'][
+        'rotation_scale'
+    ] == 1.0
