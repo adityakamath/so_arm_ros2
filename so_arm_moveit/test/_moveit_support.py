@@ -423,7 +423,7 @@ def mock_planning_samples(node):
                         'wrist_roll_joint': 84.0,
                     }
                     for point in trajectory.points:
-                        assert all(abs(v) <= 8.07 * scaling + 0.02 for v in point.velocities)
+                        assert all(abs(v) <= 4.71 * scaling + 0.02 for v in point.velocities)
                         for name, value in zip(trajectory.joint_names, point.accelerations):
                             if abs(value) > acceleration_limits[name] * scaling + 0.1:
                                 acceleration_excesses.append((name, value, scaling))
