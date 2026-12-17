@@ -1,0 +1,136 @@
+<?xml version="1.0"?>
+<!--
+  Macros shared by the SO100 and SO101 URDFs (and the SO101 6-DoF and parallel-gripper modules).
+  Include it after the model's own *.common.xacro and *.control.xacro files.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <material name="light_grey">
+    <color rgba="${light_grey_rgba}"/>
+  </material>
+  <material name="charcoal">
+    <color rgba="${charcoal_rgba}"/>
+  </material>
+
+  <!-- One mesh as a link's visual. `xyz`/`rpy`: the mesh's pose in the link frame. -->
+  <xacro:macro name="so_arm_visual" params="mesh xyz rpy material">
+    <visual>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+      <geometry>
+        <mesh filename="package://so_arm_description/meshes/${mesh}"/>
+      </geometry>
+      <material name="${material}"/>
+    </visual>
+  </xacro:macro>
+
+  <!-- One mesh as a link's collision shape. -->
+  <xacro:macro name="so_arm_collision" params="mesh xyz rpy">
+    <collision>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+      <geometry>
+        <mesh filename="package://so_arm_description/meshes/${mesh}"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <!-- A revolute joint. velocity="1e6" (unreachable) disables JointSaturationLimiter's clipping;
+       the real ceiling comes from max_velocity in the <ros2_control> block. `rpy` empty = omitted. -->
+  <xacro:macro name="so_arm_revolute_joint"
+               params="name parent child xyz rpy:='' axis:='0 0 1' lower upper effort velocity:='1e6'">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <xacro:if value="${rpy == ''}">
+        <origin xyz="${xyz}"/>
+      </xacro:if>
+      <xacro:unless value="${rpy == ''}">
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+      </xacro:unless>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}" effort="${effort}" velocity="${velocity}"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- The <hardware> block: STS serial plugin, MuJoCo, or the mock GenericSystem, chosen by the
+       ros2_control_hardware_type arg. -->
+  <xacro:macro name="sts_ros2_control_hardware">
+    <hardware>
+      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+        <plugin>mujoco_ros2_control/MujocoSystemInterface</plugin>
+        <param name="mujoco_model">$(arg mujoco_model)</param>
+        <param name="headless">$(arg mujoco_headless)</param>
+      </xacro:if>
+      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mock_components'}">
+        <plugin>mock_components/GenericSystem</plugin>
+      </xacro:if>
+      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
+        <plugin>sts_hardware_interface/STSHardwareInterface</plugin>
+        <param name="serial_port">$(arg serial_port)</param>
+        <param name="baud_rate">$(arg baud_rate)</param>
+        <param name="communication_timeout_ms">100</param>
+        <param name="use_sync_write">$(arg use_sync_write)</param>
+        <param name="enable_mock_mode">$(arg use_mock)</param>
+        <param name="reset_states_on_activate">true</param>
+      </xacro:if>
+    </hardware>
+  </xacro:macro>
+
+  <!-- One STS servo joint of the <ros2_control> block. Command interfaces follow
+       `operating_mode` (2 = effort, else position and, off MuJoCo, velocity). `initial_position`
+       (rad, empty = omitted) is the start pose sent to the servo. `initial_value` (empty =
+       none) is the position MuJoCo starts the joint at.
+       Undocumented STS3215 EEPROM tuning registers (community-discovered) can be enabled per
+       joint: internal_max_vel, internal_max_acc, internal_acc_coeff in [0,254] and
+       internal_control_period in [1,254]. -->
+  <xacro:macro name="sts_ros2_control_joint"
+               params="name motor_id operating_mode lower upper max_velocity_steps max_velocity p d i initial_position:='' initial_value:=''">
+    <joint name="${name}">
+      <param name="motor_id">${motor_id}</param>
+      <param name="operating_mode">${operating_mode}</param>
+      <param name="min_position">${lower}</param>
+      <param name="max_position">${upper}</param>
+      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
+      <param name="max_velocity_steps">${max_velocity_steps}</param>
+      <param name="max_velocity">${max_velocity}</param>
+      <param name="position_center_steps">2048</param>
+      <xacro:unless value="${str(initial_position) == ''}">
+        <param name="initial_position">${initial_position}</param>
+      </xacro:unless>
+      <param name="p_coefficient">${p}</param>
+      <param name="d_coefficient">${d}</param>
+      <param name="i_coefficient">${i}</param>
+      <param name="deadband">$(arg deadband)</param>
+      <xacro:if value="${str(operating_mode) == '2'}">
+        <command_interface name="effort"/>
+      </xacro:if>
+      <xacro:unless value="${str(operating_mode) == '2'}">
+        <command_interface name="position"/>
+        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+          <command_interface name="velocity"/>
+        </xacro:unless>
+      </xacro:unless>
+      <xacro:if value="${str(initial_value) == ''}">
+        <state_interface name="position"/>
+      </xacro:if>
+      <xacro:unless value="${str(initial_value) == ''}">
+        <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
+             Real hardware reads its actual position; mock mode keeps its zero start. -->
+        <state_interface name="position">
+          <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
+            <param name="initial_value">${initial_value}</param>
+          </xacro:if>
+        </state_interface>
+      </xacro:unless>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+      <!-- real hardware only -->
+      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
+        <state_interface name="voltage"/>
+        <state_interface name="temperature"/>
+        <state_interface name="current"/>
+        <state_interface name="is_moving"/>
+      </xacro:if>
+    </joint>
+  </xacro:macro>
+
+</robot>

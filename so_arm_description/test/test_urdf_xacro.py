@@ -194,8 +194,9 @@ def test_every_urdf_config_key_is_a_declared_xacro_argument():
         keys = set(yaml.safe_load(f))
     declared = set()
     for path in (
-        os.path.join(_SHARE, 'urdf', 'so101', f)
-        for f in os.listdir(os.path.join(_SHARE, 'urdf', 'so101'))
+        os.path.join(_SHARE, 'urdf', folder, f)
+        for folder in ('so101', 'common')
+        for f in os.listdir(os.path.join(_SHARE, 'urdf', folder))
         if f.endswith('.xacro')
     ):
         with open(path) as f:

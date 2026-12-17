@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<!--
+  xacro args shared by the SO100 and SO101 URDFs. Each default reads a property that the model's own
+  *.control.xacro defines, so include this file after it.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="serial_port"    default="${serial_port}"/>
+  <xacro:arg name="baud_rate"      default="${baud_rate}"/>
+  <xacro:arg name="use_mock"       default="${use_mock}"/>
+  <xacro:arg name="use_sync_write" default="${use_sync_write}"/>
+  <xacro:arg name="arm_operating_mode"     default="${arm_operating_mode}"/>     <!-- 0=Position 1=Velocity 2=PWM; arm joints 1-5; baked at startup -->
+  <xacro:arg name="gripper_operating_mode" default="${gripper_operating_mode}"/> <!-- 0=Position 1=Velocity 2=PWM; gripper joint 6; baked at startup -->
+  <xacro:arg name="shoulder_pan_motor_id" default="${shoulder_pan_motor_id}"/>
+  <xacro:arg name="shoulder_lift_motor_id" default="${shoulder_lift_motor_id}"/>
+  <xacro:arg name="elbow_flex_motor_id" default="${elbow_flex_motor_id}"/>
+  <xacro:arg name="wrist_flex_motor_id" default="${wrist_flex_motor_id}"/>
+  <xacro:arg name="shoulder_pan_p_coefficient" default="${shoulder_pan_p_coefficient}"/>
+  <xacro:arg name="shoulder_pan_d_coefficient" default="${shoulder_pan_d_coefficient}"/>
+  <xacro:arg name="shoulder_pan_i_coefficient" default="${shoulder_pan_i_coefficient}"/>
+  <xacro:arg name="shoulder_lift_p_coefficient" default="${shoulder_lift_p_coefficient}"/>
+  <xacro:arg name="shoulder_lift_d_coefficient" default="${shoulder_lift_d_coefficient}"/>
+  <xacro:arg name="shoulder_lift_i_coefficient" default="${shoulder_lift_i_coefficient}"/>
+  <xacro:arg name="elbow_flex_p_coefficient" default="${elbow_flex_p_coefficient}"/>
+  <xacro:arg name="elbow_flex_d_coefficient" default="${elbow_flex_d_coefficient}"/>
+  <xacro:arg name="elbow_flex_i_coefficient" default="${elbow_flex_i_coefficient}"/>
+  <xacro:arg name="wrist_flex_p_coefficient" default="${wrist_flex_p_coefficient}"/>
+  <xacro:arg name="wrist_flex_d_coefficient" default="${wrist_flex_d_coefficient}"/>
+  <xacro:arg name="wrist_flex_i_coefficient" default="${wrist_flex_i_coefficient}"/>
+  <xacro:arg name="wrist_roll_p_coefficient" default="${wrist_roll_p_coefficient}"/>
+  <xacro:arg name="wrist_roll_d_coefficient" default="${wrist_roll_d_coefficient}"/>
+  <xacro:arg name="wrist_roll_i_coefficient" default="${wrist_roll_i_coefficient}"/>
+  <xacro:arg name="gripper_p_coefficient" default="${gripper_p_coefficient}"/>
+  <xacro:arg name="gripper_d_coefficient" default="${gripper_d_coefficient}"/>
+  <xacro:arg name="gripper_i_coefficient" default="${gripper_i_coefficient}"/>
+  <xacro:arg name="deadband" default="${deadband}"/>
+  <xacro:arg name="ros2_control_hardware_type" default="real"/>
+  <xacro:arg name="mujoco_model" default=""/>
+  <xacro:arg name="mujoco_headless" default="false"/>
+
+</robot>
