@@ -1,12 +1,13 @@
 # MoveIt's velocity/acceleration limits. Position limits are not repeated here - MoveIt reads
 # them from the URDF. The URDF's own <limit velocity> is a deliberate 1e6 placeholder and its
 # ros2_control max_velocity is the motor's no-load speed (4.71 rad/s for the STS3215 at 12 V, set per
-# joint in urdf_config.yaml), a cap and not a planning limit, so neither is used for planning; these come from
-# the repo's MuJoCo motor model instead.
+# joint in urdf_config.yaml). The velocity limit below repeats that speed; the acceleration limits
+# come from the repo's MuJoCo motor model.
 #
-# max_velocity: 8.07 rad/s = forcerange / damping of so_arm_mujoco's sts3215.mjcf.xacro
-#   (8.537717 / 1.057835) - the speed at which the identified STS3215 12 V model saturates,
-#   which matches the motor's no-load spec.
+# max_velocity: 4.71 rad/s = the STS3215 no-load speed at 12 V, the same cap the URDF's ros2_control
+#   max_velocity uses (urdf_config.yaml). The MuJoCo motor model saturates higher (8.07 rad/s =
+#   forcerange / damping, 8.537717 / 1.057835), so it is not used here: the real motor cannot
+#   reach it, and a plan above 4.71 rad/s would only lag.
 # max_acceleration: per joint, (effort - gravity torque - friction loss) / the joint's diagonal
 #   mass-matrix entry, taken as the 5th percentile over 3000 random poses within the joint
 #   limits of so_arm_mujoco's so101 model, using the URDF's effort (max_torque_nm = 2.942 N*m,
@@ -17,49 +18,49 @@
 # Recompute if the MuJoCo identification or the URDF effort changes.
 #
 # These are the robot's limits; the scaling factors below are what planning actually uses
-# (0.1 -> about 0.8 rad/s). Raise them in the MotionPlanning panel or per request.
+# (0.1 -> about 0.47 rad/s). Raise them in the MotionPlanning panel or per request.
 default_velocity_scaling_factor: 0.1
 default_acceleration_scaling_factor: 0.1
 
 joint_limits:
   shoulder_pan_joint:
     has_velocity_limits: true
-    max_velocity: 8.07
+    max_velocity: 4.71
     has_acceleration_limits: true
     max_acceleration: 48.0
     has_jerk_limits: true
     max_jerk: 200.0
   shoulder_lift_joint:
     has_velocity_limits: true
-    max_velocity: 8.07
+    max_velocity: 4.71
     has_acceleration_limits: true
     max_acceleration: 36.0
     has_jerk_limits: true
     max_jerk: 200.0
   elbow_flex_joint:
     has_velocity_limits: true
-    max_velocity: 8.07
+    max_velocity: 4.71
     has_acceleration_limits: true
     max_acceleration: 56.0
     has_jerk_limits: true
     max_jerk: 200.0
   wrist_flex_joint:
     has_velocity_limits: true
-    max_velocity: 8.07
+    max_velocity: 4.71
     has_acceleration_limits: true
     max_acceleration: 78.0
     has_jerk_limits: true
     max_jerk: 200.0
   wrist_roll_joint:
     has_velocity_limits: true
-    max_velocity: 8.07
+    max_velocity: 4.71
     has_acceleration_limits: true
     max_acceleration: 84.0
     has_jerk_limits: true
     max_jerk: 200.0
   gripper_joint:
     has_velocity_limits: true
-    max_velocity: 8.07
+    max_velocity: 4.71
     has_acceleration_limits: true
     max_acceleration: 84.0
     has_jerk_limits: true
