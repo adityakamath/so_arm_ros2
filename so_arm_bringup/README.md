@@ -103,6 +103,7 @@ Both `teleop.launch.py` and `follower.launch.py` share `model`, `serial_port`, `
 | `tracking` | `false` | `false` starts with MoveIt in control; `true` starts with the arm tracking joint positions. The `tracking` service changes it while running |
 | `use_leader` | `true` | Tracking source at start-up: the leader (with `leader:=local\|remote`; ignored without one) or, when `false`, your node on `joint_commands_ext`. The `use_leader` service changes it while tracking |
 | `leader` | `false` | `local` also starts `leader.launch.py`; `remote` expects it to be started separately, on this computer or another one on the same network — see [Leader arm](#leader-arm) |
+| `skills` | `false` | Start the skill server (pick, place, move_to_pose, gripper) — see [Skill server](#skill-server) |
 | `tracking_config` | `""` | Path of a parameters YAML for the tracking stack (the external input, the tracking manager, the leader watchdog), loaded after the shipped defaults — see [Who commands the follower](#who-commands-the-follower-tracking) |
 | `leader_serial_port` | `""` | `leader:=local` only: the leader's serial port; empty uses the xacro default. The leader is always real hardware — `use_mock` applies to the follower only |
 
@@ -316,6 +317,26 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
   - Collision fields are unknown if the checker is unavailable.
   - Limit clamping is unknown if a joint limit is missing and no clamp was applied.
   - All three are unknown if bridge status is missing for over 1 s.
+
+## Skill server
+
+`follower.launch.py skills:=true` starts `skill_server_node`, for a vision or AI client that knows where the object is. The poses you send are runtime data in any TF frame (they are transformed to `base_link`). The node switches `tracking` off while it runs a request and puts it back afterwards; one request runs at a time, cancelling stops the arm where it is, and the e-stop always wins. Interfaces are in `so_arm_interfaces`:
+
+| Name | Type | Does |
+|---|---|---|
+| `pick` | action | Open the gripper, go to the pre-grasp pose, straight line to the grasp pose, close, check the jaw, straight-line retreat |
+| `place` | action | Pre-place pose, straight line to the place pose, open (unless `release` is false), retreat |
+| `move_to_pose` | action | Plan and execute to a pose (`position_only` ignores the orientation) |
+| `gripper` | action | `open`, `close` or `position` |
+| `check_pose` | service | Whether MoveIt can plan to a pose from here; nothing moves |
+| `add_object`, `remove_object` | services | A box or cylinder in the planning scene (the table, an obstacle) |
+
+`approach` is the direction the gripper moves towards the object (default straight down); the pre-grasp pose is `pre_grasp_distance` back along it. The arm has five joints, so it cannot reach every orientation: by default only the position is planned and the straight lines keep the orientation reached at the pre-grasp pose; `constrain_orientation` also constrains it (to `orientation_tolerance`). If `object_id` and `object_size` are given to `pick`, the object is attached to the gripper after a good grasp and removed from the scene by `place`. Every result has a `code` (`ResultCode`: `OK`, `UNREACHABLE`, `PLANNING_FAILED`, `COLLISION`, `EXECUTION_FAILED`, `GRASP_FAILED`, `ESTOP`, `CANCELED`, `INVALID_REQUEST`, `BUSY`) and a `message`. A grasp counts as held when the jaw stops at least `grasp_min_gap` short of fully closed. Parameters (jaw positions, distances, scaling) are in `config/skills.yaml`; check `gripper_open` and `gripper_closed` on your gripper first.
+
+```
+ros2 action send_goal /pick so_arm_interfaces/action/Pick "{grasp_pose: {header: {frame_id: base_link}, pose: {position: {x: 0.2, y: 0.0, z: 0.03}, orientation: {w: 1.0}}}}"
+ros2 action send_goal /place so_arm_interfaces/action/Place "{place_pose: {header: {frame_id: base_link}, pose: {position: {x: 0.0, y: 0.2, z: 0.05}, orientation: {w: 1.0}}}, release: true}"
+```
 
 ## Wrist camera
 

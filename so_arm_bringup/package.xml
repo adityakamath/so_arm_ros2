@@ -32,6 +32,12 @@
   <exec_depend>python3-yaml</exec_depend>
 
   <exec_depend>so_arm_control</exec_depend>
+  <exec_depend>so_arm_interfaces</exec_depend>
+  <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>shape_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>tf2_geometry_msgs</exec_depend>
   <exec_depend>so_arm_description</exec_depend>
 
   <test_depend>ament_flake8</test_depend>

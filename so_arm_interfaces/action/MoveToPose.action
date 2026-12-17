@@ -1,0 +1,9 @@
+# Plan and execute to a pose with MoveIt. position_only ignores the orientation.
+geometry_msgs/PoseStamped pose
+bool position_only
+float64 speed_scale  # 0 = server default (MoveIt's velocity and acceleration scaling), else 0..1
+---
+uint8 code
+string message
+---
+string step  # planning, executing

@@ -1,0 +1,5 @@
+# Remove an object from the planning scene (detaching it first if it is held).
+string id
+---
+bool success
+string message

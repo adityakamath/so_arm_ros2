@@ -1,0 +1,7 @@
+# Is the pose reachable (inverse kinematics, with collision checking)? Nothing moves.
+geometry_msgs/PoseStamped pose
+bool position_only
+---
+bool reachable
+uint8 code
+string message

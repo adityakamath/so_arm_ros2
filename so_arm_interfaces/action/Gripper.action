@@ -1,0 +1,10 @@
+# Move the gripper: command is "open", "close" or "position" (then `position` is the joint value).
+string command
+float64 position
+---
+uint8 code
+string message
+float64 position  # where the jaw stopped
+bool stalled      # the jaw stopped on something before reaching the goal
+---
+string step

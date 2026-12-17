@@ -1,0 +1,26 @@
+# skill_server_node (follower.launch.py skills:=true): pick, place, move_to_pose and gripper actions.
+/**/skill_server_node:
+  ros__parameters:
+    base_frame: base_link
+    group: manipulator            # MoveIt planning group
+    ee_link: end_effector_link    # the link that reaches the poses you send
+    gripper_joint: gripper_joint
+    # Jaw positions (rad). The stock claw is open at the middle of its range and closed at the
+    # upper limit; check them on your gripper before using pick. The ElRobot parallel gripper
+    # (pgripper) is open at 0 and closed at 2.17.
+    gripper_open: -0.86
+    gripper_closed: 0.225
+    gripper_lower: -1.95
+    gripper_upper: 0.225
+    # A jaw that stops less than this (rad) short of fully closed counts as closed on nothing.
+    grasp_min_gap: 0.1
+    pre_distance: 0.08            # m, back off along the approach direction before a grasp/place
+    retreat_distance: 0.08        # m, straight-line retreat afterwards
+    velocity_scale: 0.1           # MoveIt velocity and acceleration scaling
+    min_path_fraction: 0.95       # a straight line shorter than this is refused
+    min_z: -0.01                  # m, base frame: poses below this are refused (the table)
+    planning_time: 5.0
+    position_tolerance: 0.005     # m
+    orientation_tolerance: 0.3    # rad, with constrain_orientation
+    call_timeout: 30.0            # s to wait for a MoveIt service or the scene
+    touch_links: [gripper_link, moving_jaw_link, end_effector_link]  # may touch a held object

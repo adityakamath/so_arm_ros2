@@ -1,0 +1,8 @@
+# Add a box or a cylinder to the planning scene. kind: "box" (size x y z) or "cylinder" (size x = radius, z = height).
+string id
+string kind
+geometry_msgs/PoseStamped pose
+geometry_msgs/Vector3 size
+---
+bool success
+string message

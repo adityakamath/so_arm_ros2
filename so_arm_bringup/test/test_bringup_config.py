@@ -214,6 +214,7 @@ def _follower_leader_actions(leader, **arguments):
 class TestFollowerLaunchArgs:
     EXPECTED_ARGS = [
         'leader',
+        'skills',
         'leader_serial_port',
         'model',
         '6dof',

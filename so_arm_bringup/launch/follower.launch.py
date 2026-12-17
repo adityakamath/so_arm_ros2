@@ -36,6 +36,8 @@ that has published steadily for `resume_after` seconds (default 2). Set `trackin
 use MoveIt again. Your own node's joint_commands_ext is guarded the same way: if it goes silent,
 `ext_on_stale` (hold by default, or rest, estop, none) decides what the arm does, and
 `tracking_status` reports it.
+`skills:=true` also starts the skill server (config/skills.yaml): pick, place, move_to_pose and
+gripper actions for a vision client.
 `tracking_config:=<yaml>` overrides the defaults in config/tracking.yaml and leader_watchdog.yaml.
 
 Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it, so
@@ -231,6 +233,20 @@ def launch_setup(context):
         return nodes
 
     actions = [control(), moveit, *tracking_nodes()]
+    if cfg('skills') == 'true':
+        actions.append(
+            Node(
+                package='so_arm_bringup',
+                executable='skill_server_node',
+                name='skill_server_node',
+                namespace=namespace,
+                output='screen',
+                parameters=[
+                    share('so_arm_bringup', 'config', 'skills.yaml'),
+                    {'use_sim_time': use_sim_time.lower() in ('true', '1')},
+                ],
+            )
+        )
     if leader == 'local':
         # Scoped (GroupAction) so the leader's serial_port/model don't leak back to this arm.
         actions.append(
@@ -325,6 +341,16 @@ def generate_launch_description():
                     'tracking manager, the leader watchdog); loaded after '
                     'config/tracking.yaml and config/leader_watchdog.yaml, so it only needs '
                     'the keys it changes.'
+                ),
+            ),
+            DeclareLaunchArgument(
+                'skills',
+                default_value='false',
+                choices=['true', 'false'],
+                description=(
+                    'Start the skill server: the pick, place, move_to_pose and gripper actions '
+                    'and the check_pose, add_object and remove_object services '
+                    '(so_arm_interfaces). It switches `tracking` off while it runs a request.'
                 ),
             ),
             DeclareLaunchArgument(

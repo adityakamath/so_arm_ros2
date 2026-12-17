@@ -1,0 +1,12 @@
+# Place the held object: go to the pre-place pose, move in a straight line down, open, retreat.
+geometry_msgs/PoseStamped place_pose
+geometry_msgs/Vector3 approach  # default (0 0 0) = straight down
+float64 pre_place_distance      # m, 0 = server default
+float64 retreat_distance        # m, 0 = server default
+bool constrain_orientation
+bool release                    # false: stay holding the object at the place pose
+---
+uint8 code
+string message
+---
+string step  # pre_place, approach, opening, retreat
