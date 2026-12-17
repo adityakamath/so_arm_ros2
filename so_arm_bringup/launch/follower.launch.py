@@ -33,7 +33,10 @@ The follower always starts at the rest pose. While the leader is tracked and sto
 `timeout` seconds (config/leader_watchdog.yaml, default 1), leader_watchdog_node sends the
 follower back to the rest pose (the gripper stays where it was); it follows the leader again once
 that has published steadily for `resume_after` seconds (default 2). Set `tracking` to false to
-use MoveIt again.
+use MoveIt again. Your own node's joint_commands_ext is guarded the same way: if it goes silent,
+`ext_on_stale` (hold by default, or rest, none) decides what the arm does, and
+the tracking diagnostic on `/diagnostics` reports it
+(`diagnostic_aggregator:=true` also starts diagnostic_aggregator).
 `tracking_config:=<yaml>` overrides the defaults in config/tracking.yaml and leader_watchdog.yaml.
 
 Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it, so
@@ -53,7 +56,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
-from so_arm_control.utilities import VALID_MODELS
+from so_arm_control.utilities import joint_names_for_variant, VALID_MODELS
 import yaml
 
 LEADERS = ('', 'false', 'local', 'remote')  # '' and 'false' both mean no leader
@@ -128,12 +131,15 @@ def launch_setup(context):
     # self-collisions. tracking_manager_node's `tracking` service decides who is in control: MoveIt
     # or tracking. With a leader, leader_watchdog_node sends the
     # arm back to the rest pose (the switch's higher-priority `rest` input) while the leader is
-    # tracked and stops publishing. Everything else in the switch's teleop.yaml config (the
-    # joystick inputs) is unused, since `inputs` lists only these. bool_toggle_node is the e-stop:
+    # tracked and stops publishing. The switch and bool_toggle_node take their parameters from
+    # config/tracking.yaml only (no joystick inputs). bool_toggle_node is the e-stop:
     # it wraps the hardware's /emergency_stop service in an emergency_stop_toggle Trigger and
     # publishes emergency_stop_active, which the switch and the bridge both obey.
     with open(share('so_arm_control', 'config', 'controller_modes.yaml')) as stream:
         controller_modes = yaml.safe_load(stream)['modes']
+    with open(share('so_arm_control', 'config', 'joint_trajectory_bridge.yaml')) as stream:
+        bridge_params = yaml.safe_load(stream)['/**/joint_trajectory_bridge']['ros__parameters']
+    bridge_joints = joint_names_for_variant(bridge_params['joint_names'], six_dof == 'true')
     user_config = [cfg('tracking_config')] if cfg('tracking_config') else []
 
     def tracking_nodes() -> list:
@@ -142,13 +148,15 @@ def launch_setup(context):
         # `ext` (joint_commands_ext) is the fallback; with a leader, `leader` (selected with the
         # `use_leader` service, on at start-up) outranks it, and `rest`, while the watchdog says
         # the leader is lost, outranks both.
-        switch_inputs = {'enabled_topic': 'tracking_active'}
-        inputs = ['ext']
+        switch_inputs = {
+            'enabled_topic': 'tracking_active',
+            'rest.topic': 'leader_rest_pose',
+            'rest.status_topic': 'fallback_active',
+        }
+        inputs = ['rest', 'ext']
         if leader != 'false':
             switch_inputs.update(
                 {
-                    'rest.topic': 'leader_rest_pose',
-                    'rest.status_topic': 'leader_lost',
                     'leader.topic': '/leader/joint_states',
                     'leader.own_service': 'use_leader',
                     'initially_active': ['leader'] if use_leader else [''],
@@ -163,7 +171,6 @@ def launch_setup(context):
                 namespace=namespace,
                 output='screen',
                 parameters=[
-                    share('so_arm_control', 'config', 'teleop.yaml'),
                     share('so_arm_bringup', 'config', 'tracking.yaml'),
                     {
                         'inputs': inputs,
@@ -198,23 +205,39 @@ def launch_setup(context):
                 namespace=namespace,
                 output='screen',
                 parameters=[
-                    share('so_arm_control', 'config', 'teleop.yaml'),
+                    share('so_arm_bringup', 'config', 'tracking.yaml'),
                     {'toggles': ['emergency_stop'], 'use_sim_time': use_sim},
                 ],
             ),
         ]
-        if leader != 'false':
+        nodes.append(
+            Node(
+                package='so_arm_bringup',
+                executable='leader_watchdog_node',
+                name='leader_watchdog_node',
+                namespace=namespace,
+                output='screen',
+                parameters=[
+                    share('so_arm_bringup', 'config', 'leader_watchdog.yaml'),
+                    {
+                        'use_sim_time': use_sim,
+                        'hardware_id': namespace.strip('/') or cfg('model'),
+                        'leader_enabled': leader != 'false',
+                        'joint_names': bridge_joints,
+                    },
+                    *user_config,
+                ],
+            )
+        )
+        if cfg('diagnostic_aggregator') == 'true':
             nodes.append(
                 Node(
-                    package='so_arm_bringup',
-                    executable='leader_watchdog_node',
-                    name='leader_watchdog_node',
-                    namespace=namespace,
+                    package='diagnostic_aggregator',
+                    executable='aggregator_node',
                     output='screen',
                     parameters=[
-                        share('so_arm_bringup', 'config', 'leader_watchdog.yaml'),
+                        share('so_arm_bringup', 'config', 'diagnostic_aggregator.yaml'),
                         {'use_sim_time': use_sim},
-                        *user_config,
                     ],
                 )
             )
@@ -358,17 +381,6 @@ def generate_launch_description():
                 description='true/false; empty uses xacro default (false)',
             ),
             DeclareLaunchArgument(
-                'use_sim_time',
-                default_value=PythonExpression(
-                    [
-                        "'",
-                        LaunchConfiguration('ros2_control_hardware_type', default='real'),
-                        "' == 'mujoco'",
-                    ]
-                ),
-                description='Use /clock; defaults to true for MuJoCo and false for real/mock.',
-            ),
-            DeclareLaunchArgument(
                 'ros2_control_hardware_type',
                 default_value='real',
                 description='real or mujoco',
@@ -396,20 +408,40 @@ def generate_launch_description():
                 ),
             ),
             DeclareLaunchArgument(
-                'wrist_camera',
-                default_value='true',
-                description=(
-                    'Launch wrist_camera_node (real hardware only). Forced off when '
-                    'wrist_camera_urdf is false.'
-                ),
-            ),
-            DeclareLaunchArgument(
                 'wrist_camera_urdf',
                 default_value='true',
                 description=(
                     'so101 only: false omits the wrist camera mount/links/joints from '
                     'robot_description (for both control and the MoveIt planning model), and '
                     'also disables wrist_camera_node.'
+                ),
+            ),
+            DeclareLaunchArgument(
+                'use_sim_time',
+                default_value=PythonExpression(
+                    [
+                        "'",
+                        LaunchConfiguration('ros2_control_hardware_type', default='real'),
+                        "' == 'mujoco'",
+                    ]
+                ),
+                description='Use /clock; defaults to true for MuJoCo and false for real/mock.',
+            ),
+            DeclareLaunchArgument(
+                'diagnostic_aggregator',
+                default_value='false',
+                choices=['true', 'false'],
+                description=(
+                    'Also start diagnostic_aggregator for the tracking diagnostics on '
+                    '/diagnostics (needs the ROS package diagnostic_aggregator).'
+                ),
+            ),
+            DeclareLaunchArgument(
+                'wrist_camera',
+                default_value='true',
+                description=(
+                    'Launch wrist_camera_node (real hardware only). Forced off when '
+                    'wrist_camera_urdf is false.'
                 ),
             ),
             DeclareLaunchArgument(

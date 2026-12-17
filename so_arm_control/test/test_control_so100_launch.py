@@ -20,7 +20,6 @@ TELEOP_MODE = {
     'joint_state_broadcaster': 'active',
     'so_arm_controller': 'active',
     'arm_trajectory_controller': 'inactive',
-    'forward_position_controller': 'inactive',
     'gripper_controller': 'inactive',
 }
 SO100_JOINTS = {

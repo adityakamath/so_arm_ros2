@@ -67,9 +67,6 @@ def test_joint_lists_match_the_selected_urdf(model, enabled):
         assert set(params[controller]['joints']) == movable
     assert set(params['droop_compensator']['joints']) == arm
     assert set(params['arm_trajectory_controller']['joints']) == arm
-    assert set(params['forward_position_controller']['joints']) == {
-        f'droop_compensator/{name}' for name in arm
-    }
     assert set(params['so_arm_controller']['command_joints']) == {
         *(f'droop_compensator/{name}' for name in arm),
         'gripper_joint',

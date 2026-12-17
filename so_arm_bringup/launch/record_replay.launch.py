@@ -11,6 +11,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.substitutions import FindPackageShare
+from so_arm_control.utilities import joint_names_for_variant
 import yaml
 
 
@@ -31,10 +32,7 @@ def launch_setup(context):
 
     with open(config) as config_file:
         params = yaml.safe_load(config_file)['/**/record_replay_node']['ros__parameters']
-    if six_dof:
-        names = params['joint_names']
-        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
-    overrides = {'joint_names': params['joint_names']}
+    overrides = {'joint_names': joint_names_for_variant(params['joint_names'], six_dof)}
     if recordings_dir:
         overrides['recordings_dir'] = recordings_dir
     if output_topic:
@@ -65,6 +63,9 @@ def generate_launch_description():
     declared_arguments = [
         DeclareLaunchArgument('model', default_value='so101', choices=['so100', 'so101']),
         DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument(
+            'namespace', default_value='', description='ROS namespace for this arm'
+        ),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument(
             'recordings_dir',
@@ -90,9 +91,6 @@ def generate_launch_description():
                 "Override record_replay_node's replay_loops (0 = loop forever, N>0 = exactly "
                 'N total passes); empty uses yaml value.'
             ),
-        ),
-        DeclareLaunchArgument(
-            'namespace', default_value='', description='ROS namespace for this arm'
         ),
     ]
 

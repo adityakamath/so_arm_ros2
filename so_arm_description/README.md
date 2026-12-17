@@ -17,7 +17,9 @@ flowchart LR
 
 | Path | Purpose |
 |------|---------|
-| `urdf/so100/so100.urdf.xacro`, `urdf/so101/so101.urdf.xacro` | Links, joints and the `<ros2_control>` block, plus the xacro arguments below |
+| `urdf/so100/so100.urdf.xacro`, `urdf/so101/so101.urdf.xacro` | Links, joints and the `<ros2_control>` block (built from the shared macros), plus the xacro arguments below |
+| `urdf/common/so_arm.macros.xacro` | Macros shared by both models and the SO101 modules: mesh visual/collision, revolute joint, the STS `<hardware>` block and one STS `<ros2_control>` joint, and the two materials |
+| `urdf/common/sts.args.xacro` | The xacro arguments both models share (serial port, motor IDs, PID, deadband, hardware type, MuJoCo options) |
 | `config/urdf_config.yaml` | The values for the arguments below for your arm: serial port, motor IDs, PID coefficients, deadband, SO101 joint limits, optional start pose. The one file to edit for a different arm |
 | `urdf/*/*.control.xacro` | Hardware parameter defaults: serial port, motor IDs, PID coefficients, joint limits (what the arguments below fall back to) |
 | `urdf/*/*.common.xacro` | Geometry constants: colours and joint origins (from onshape-to-robot calibration) |
@@ -52,7 +54,7 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `shoulder_pan_motor_id` … `gripper_motor_id` | `1`–`6` | Per-joint servo IDs, in kinematic order |
 | `arm_operating_mode`, `gripper_operating_mode` | `0`, `0` | Servo mode: `0` Position, `1` Velocity, `2` PWM/Effort |
 | `<joint>_p_coefficient`, `_d_coefficient`, `_i_coefficient` | `14`, `24`, `0` | Per-joint Mode 0 PID, written to EEPROM on activate |
-| `<joint>_max_velocity_steps` (SO101: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, and `wrist_yaw` with `6dof`) | `65535` | Speed cap for the motor on that joint in steps/s (rpm × 4096 / 60). 65535 is the protocol maximum, so by default nothing is capped and the servo runs at its own speed. Type a lower value (for example 3072 = 45 rpm, the STS3215 at 12 V) only to cap a joint; it then caps every speed command to the servo, in position mode too. See [Motor specs](#motor-specs-per-joint) |
+| `<joint>_max_velocity_steps` (SO101: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, and `wrist_yaw` with `6dof`) | `65535` | Speed cap for the motor on that joint in steps/s (rpm × 4096 / 60). 65535 is the protocol maximum, so by default nothing is capped and the servo runs at its own speed. Type a lower value (for example 3072 = 45 rpm, the STS3215 at 12 V) only to cap a joint; it then caps every speed command to the servo, in position mode too. See [Speed cap per joint](#speed-cap-per-joint) |
 | `deadband` | `10` | Position insensitive-area (steps, one step is 0.088°); `urdf_config.yaml` sets 4, which held the SO101 without hunting. Raise it if a joint wobbles at rest |
 | `shoulder_pan_lower`, `_upper`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…`, `gripper_…` (SO101) | the calibrated limits in `*.control.xacro` | Joint limits in rad: the URDF's own and, through `sts_hardware_interface`, the angle limits written to each servo's EEPROM at startup. Set them to what your calibration allows; a limit that is too tight stops a joint short of its target |
 | `shoulder_pan_initial_position`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…` (SO101) | *(empty: omitted)* | Start pose in rad: the arm is sent there at startup instead of to zero (position mode only). Supplied by this package's `config/urdf_config.yaml` when its entries are uncommented; empty means zero |
@@ -61,6 +63,16 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `wrist_camera_urdf` | `true` | SO101 only: `false` omits the wrist camera mount/links/joints entirely |
 
 Joint origins and colours are not arguments; they live in `*.common.xacro`. Edit that file to change them.
+
+### Stable device names (udev)
+
+Real hardware (not `ros2_control_hardware_type:=mujoco`) expects the servo bus at a fixed `/dev/ttySERVO`, matching `serial_port`'s xacro default — not whatever `/dev/ttyUSB*`/`/dev/ttyACM*` name the kernel assigns on that boot. This repo doesn't bundle a udev rule; identify the adapter's vendor/product ID with `udevadm info -a -n /dev/ttyUSB0` (or `ttyACM0`) and add a rule like:
+
+```
+KERNEL=="ttyACM*", ATTRS{idVendor}=="xxxx", ATTRS{idProduct}=="xxxx", SYMLINK+="ttySERVO"
+```
+
+to `/etc/udev/rules.d/`, then `sudo udevadm control --reload-rules && sudo udevadm trigger` and reconnect the device.
 
 ### Speed cap per joint
 

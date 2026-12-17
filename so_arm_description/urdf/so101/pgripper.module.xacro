@@ -70,45 +70,12 @@
         <mass value="0.084689"/>
         <inertia ixx="3.7442e-05" ixy="-5.4011e-08" ixz="-6.3887e-08" iyy="4.0341e-05" iyz="1.6804e-06" izz="4.1904e-05"/>
       </inertial>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_base.stl"/>
-        </geometry>
-        <material name="light_grey"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_base.stl"/>
-        </geometry>
-      </collision>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_covers.stl"/>
-        </geometry>
-        <material name="light_grey"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_covers.stl"/>
-        </geometry>
-      </collision>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_servo.stl"/>
-        </geometry>
-        <material name="charcoal"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_servo.stl"/>
-        </geometry>
-      </collision>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_base.stl" xyz="0 0 0" rpy="0 0 0" material="light_grey"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_base.stl" xyz="0 0 0" rpy="0 0 0"/>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_covers.stl" xyz="0 0 0" rpy="0 0 0" material="light_grey"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_covers.stl" xyz="0 0 0" rpy="0 0 0"/>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_servo.stl" xyz="0 0 0" rpy="0 0 0" material="charcoal"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_servo.stl" xyz="0 0 0" rpy="0 0 0"/>
     </link>
     <link name="gripper_pinion_link">
       <inertial>
@@ -116,19 +83,8 @@
         <mass value="0.00247908"/>
         <inertia ixx="1.1667e-07" ixy="4.2779e-18" ixz="-5.4555e-19" iyy="1.1667e-07" iyz="5.8847e-15" izz="2.2034e-07"/>
       </inertial>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_gear.stl"/>
-        </geometry>
-        <material name="light_grey"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_gear.stl"/>
-        </geometry>
-      </collision>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_gear.stl" xyz="0 0 0" rpy="0 0 0" material="light_grey"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_gear.stl" xyz="0 0 0" rpy="0 0 0"/>
     </link>
     <link name="left_jaw_link">
       <inertial>
@@ -136,19 +92,8 @@
         <mass value="0.0124922"/>
         <inertia ixx="5.5834e-06" ixy="-3.4705e-07" ixz="-1.1496e-07" iyy="3.1999e-06" iyz="-3.3986e-07" izz="4.1425e-06"/>
       </inertial>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_jaw_a.stl"/>
-        </geometry>
-        <material name="light_grey"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_jaw_a.stl"/>
-        </geometry>
-      </collision>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_jaw_a.stl" xyz="0 0 0" rpy="0 0 0" material="light_grey"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_jaw_a.stl" xyz="0 0 0" rpy="0 0 0"/>
     </link>
     <link name="right_jaw_link">
       <inertial>
@@ -156,19 +101,8 @@
         <mass value="0.0124922"/>
         <inertia ixx="5.5834e-06" ixy="-3.4705e-07" ixz="1.1496e-07" iyy="3.1999e-06" iyz="3.3986e-07" izz="4.1425e-06"/>
       </inertial>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_jaw_b.stl"/>
-        </geometry>
-        <material name="light_grey"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_jaw_b.stl"/>
-        </geometry>
-      </collision>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_jaw_b.stl" xyz="0 0 0" rpy="0 0 0" material="light_grey"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_jaw_b.stl" xyz="0 0 0" rpy="0 0 0"/>
     </link>
   </xacro:macro>
 
@@ -180,19 +114,8 @@
         <mass value="0.00839867"/>
         <inertia ixx="2.4008e-06" ixy="2.3424e-23" ixz="1.8026e-23" iyy="8.5238e-07" iyz="-9.505e-08" izz="2.8042e-06"/>
       </inertial>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_camera_mount.stl"/>
-        </geometry>
-        <material name="light_grey"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_camera_mount.stl"/>
-        </geometry>
-      </collision>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_camera_mount.stl" xyz="0 0 0" rpy="0 0 0" material="light_grey"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_camera_mount.stl" xyz="0 0 0" rpy="0 0 0"/>
     </link>
     <link name="wrist_camera_body_link">
       <inertial>
@@ -200,19 +123,8 @@
         <mass value="0.015"/>
         <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
       </inertial>
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_camera.stl"/>
-        </geometry>
-        <material name="charcoal"/>
-      </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="package://so_arm_description/meshes/so101/pgripper/pgripper_camera.stl"/>
-        </geometry>
-      </collision>
+      <xacro:so_arm_visual mesh="so101/pgripper/pgripper_camera.stl" xyz="0 0 0" rpy="0 0 0" material="charcoal"/>
+      <xacro:so_arm_collision mesh="so101/pgripper/pgripper_camera.stl" xyz="0 0 0" rpy="0 0 0"/>
     </link>
     <link name="wrist_camera_frame"/>
     <link name="wrist_camera_optical_frame"/>
@@ -220,13 +132,15 @@
 
   <!-- gripper_joint (the pinion), the two jaw joints and the end effector frame -->
   <xacro:macro name="so101_pgripper_joints">
-    <joint name="gripper_joint" type="revolute">
-      <parent link="gripper_link"/>
-      <child link="gripper_pinion_link"/>
-      <origin xyz="${pgripper_pinion_xyz}" rpy="0 0 0"/>
-      <axis xyz="0 0 -1"/>
-      <limit lower="$(arg gripper_lower)" upper="$(arg gripper_upper)" effort="${max_torque_nm}" velocity="1e6"/>
-    </joint>
+    <xacro:so_arm_revolute_joint name="gripper_joint"
+        parent="gripper_link"
+        child="gripper_pinion_link"
+        xyz="${pgripper_pinion_xyz}"
+        rpy="0 0 0"
+        axis="0 0 -1"
+        lower="$(arg gripper_lower)"
+        upper="$(arg gripper_upper)"
+        effort="${max_torque_nm}"/>
     <!-- Both jaws close with the pinion: the left one (x = -14 mm) slides +X, the right one -X. -->
     <joint name="left_jaw_joint" type="prismatic">
       <parent link="gripper_link"/>

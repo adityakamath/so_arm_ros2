@@ -1,7 +1,7 @@
 // Chainable ros2_control controller that adds the arm's gravity droop to position commands.
 //
-// It sits between the motion controllers (arm_trajectory_controller, so_arm_controller,
-// forward_position_controller) and the hardware: they write to this controller's reference
+// It sits between the motion controllers (arm_trajectory_controller, so_arm_controller)
+// and the hardware: they write to this controller's reference
 // interfaces, and it writes position + feedforward offset to the hardware command interfaces.
 // The offset model:
 //

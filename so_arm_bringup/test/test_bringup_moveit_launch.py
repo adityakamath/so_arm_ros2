@@ -6,7 +6,7 @@ launch_testing integration test for follower.launch.py, the single-command MoveI
 control stack comes up directly in the `moveit` controller mode (no teleop controller active), no
 teleop or record/replay nodes run, and move_group serves /move_action. Uses use_mock:=true, so it
 needs sts_hardware_interface built, and is skipped without MoveIt installed. The planning,
-namespacing and Servo behaviour themselves are covered by so_arm_moveit's own launch tests.
+namespacing behaviour themselves are covered by so_arm_moveit's own launch tests.
 """
 
 import unittest
@@ -43,7 +43,6 @@ MODES = {
         'arm_trajectory_controller': 'active',
         'gripper_controller': 'active',
         'so_arm_controller': 'inactive',
-        'forward_position_controller': 'inactive',
     },
 }
 

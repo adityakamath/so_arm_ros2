@@ -242,8 +242,6 @@ class TestFollowerLaunchArgs:
         # Joystick teleop and record/replay are the separate teleop.launch.py.
         output = _show_arguments('so_arm_bringup', 'follower.launch.py')
         assert 'replay_loops' not in output
-        # MoveIt Servo is too slow for tracking; it is only a move_group.launch.py option now.
-        assert "'servo':" not in output
         assert "'mode':" not in output
 
     def test_leader_modes_start_in_moveit_mode_and_track_at_start(self):
@@ -259,7 +257,7 @@ class TestFollowerLaunchArgs:
         assert _follower_leader_actions('local')['starts_leader']
         assert not _follower_leader_actions('remote')['starts_leader']
 
-    def test_no_leader_still_offers_tracking_but_no_leader_nodes(self):
+    def test_no_leader_still_offers_tracking_and_guards_the_ext_input(self):
         for leader in ('', 'false'):
             result = _follower_leader_actions(leader)
             assert result['modes'] == ['moveit']
@@ -267,7 +265,19 @@ class TestFollowerLaunchArgs:
             assert 'joint_state_switch_node' in result['nodes']  # your own tracking input
             assert 'tracking_manager_node' in result['nodes']
             assert 'bool_toggle_node' in result['nodes']
-            assert 'leader_watchdog_node' not in result['nodes']
+            assert 'leader_watchdog_node' in result['nodes']  # guards your own input
+
+    @pytest.mark.parametrize('six_dof', [False, True])
+    def test_watchdog_receives_the_bridge_joint_list(self, six_dof):
+        result = _follower_leader_actions('false', **{'6dof': str(six_dof).lower()})
+        overrides = result['parameters']['leader_watchdog_node']
+        watchdog_joints = next(item['joint_names'] for item in overrides
+                               if isinstance(item, dict) and 'joint_names' in item)
+        bridge = _load('joint_trajectory_bridge.yaml', _CTRL_CFG)
+        expected = list(bridge['joint_trajectory_bridge']['ros__parameters']['joint_names'])
+        if six_dof:
+            expected.insert(expected.index('wrist_roll_joint'), 'wrist_yaw_joint')
+        assert watchdog_joints == expected
 
     def test_the_follower_always_starts_at_rest(self):
         output = _show_arguments('so_arm_bringup', 'follower.launch.py')
@@ -390,6 +400,10 @@ class TestTrackingConfig:
         assert switch['ext.topic'] == 'joint_commands_ext'
         assert switch['ext.max_velocity'] >= 0.0
         assert '/**/tracking_manager_node' in config
+
+    def test_leader_and_external_default_speed_caps_match(self):
+        config = _load('tracking.yaml')['joint_state_switch_node']['ros__parameters']
+        assert config['leader.max_velocity'] == config['ext.max_velocity'] > 0.0
 
     def test_tracking_config_argument_exists(self):
         assert 'tracking_config' in _show_arguments('so_arm_bringup', 'follower.launch.py')

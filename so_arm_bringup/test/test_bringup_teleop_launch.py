@@ -99,7 +99,6 @@ class TestRecordingIntegration(unittest.TestCase):
             'so_arm_controller': 'active',
             'droop_compensator': 'active',
             'arm_trajectory_controller': 'inactive',
-            'forward_position_controller': 'inactive',
             'gripper_controller': 'inactive',
         }
         states = controller_states(cls._node, cls._controllers, timeout=90.0)
