@@ -42,9 +42,6 @@ class TestControlYaml:
     def setup_method(self):
         self.cfg = _load('control.yaml')
 
-    def test_controller_manager_present(self):
-        assert 'controller_manager' in self.cfg
-
     def test_update_rate_positive(self):
         rate = self.cfg['controller_manager']['ros__parameters']['update_rate']
         assert isinstance(rate, (int, float)) and rate > 0
@@ -125,8 +122,7 @@ class TestControllerModes:
                     claimed[joint] = name
 
     def test_moveit_modes_leave_so_arm_controller_inactive(self):
-        for mode in ('moveit', 'servo'):
-            assert 'so_arm_controller' not in self.modes['modes'][mode]
+        assert 'so_arm_controller' not in self.modes['modes']['moveit']
 
 
 class TestJointTrajectoryBridgeYaml:
@@ -198,14 +194,6 @@ class TestTeleopYaml:
     def setup_method(self):
         self.cfg = _load('teleop.yaml')
 
-    def test_joy_teleop_present(self):
-        assert 'joy_teleop' in self.cfg
-
-    def test_teleop_and_gripper_teleop_actions_present(self):
-        actions = self.cfg['joy_teleop']['ros__parameters']
-        assert 'teleop' in actions
-        assert 'gripper_teleop' in actions
-
     def test_deadman_buttons_defined_and_shared(self):
         """Cartesian and gripper teleop must share a deadman - else one moves unsafely alone."""
         params = self.cfg['joy_teleop']['ros__parameters']
@@ -218,9 +206,6 @@ class TestTeleopYaml:
         actions = self.cfg['joy_teleop']['ros__parameters']
         for svc in ('estop_toggle', 'joint_state_switch_toggle'):
             assert svc in actions, f"Missing toggle service '{svc}' in teleop.yaml"
-
-    def test_bool_toggle_node_present(self):
-        assert 'bool_toggle_node' in self.cfg
 
     def test_bool_toggle_node_has_emergency_stop(self):
         toggles = self.cfg['bool_toggle_node']['ros__parameters']['toggles']

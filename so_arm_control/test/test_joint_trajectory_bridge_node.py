@@ -79,6 +79,8 @@ def _make_bridge(joint_names=('j1',), collision_checker=None):
     published = []
     bridge._pub = type('P', (), {'publish': staticmethod(published.append)})()
     bridge._published = published
+    bridge._adjustments_sent, bridge._adjustments_time = None, 0.0
+    bridge._hardware_id = 'so_arm'
     adjustments = []
     bridge._adjustment_pub = type('P', (), {'publish': staticmethod(adjustments.append)})()
     bridge._adjustments = adjustments
@@ -141,7 +143,7 @@ class TestOnJointState:
         self._publish(bridge, ['j1'], [5.0])  # way past the upper limit
         assert len(bridge._published) == 1
         assert bridge._published[0].points[0].positions[0] == pytest.approx(1.0)
-        values = {v.key: v.value for v in bridge._adjustments[-1].values}
+        values = {v.key: v.value for v in bridge._adjustments[-1].status[0].values}
         assert values == {
             'limit_clamped': 'true',
             'collision_adjusted': 'unknown',
@@ -151,7 +153,7 @@ class TestOnJointState:
     def test_limit_status_is_false_when_all_limits_are_known_and_not_exceeded(self, bridge):
         bridge._limits = {'j1': (-1.0, 1.0)}
         self._publish(bridge, ['j1'], [0.2])
-        values = {v.key: v.value for v in bridge._adjustments[-1].values}
+        values = {v.key: v.value for v in bridge._adjustments[-1].status[0].values}
         assert values['limit_clamped'] == 'false'
 
     def test_collision_adjustment_is_reported(self, bridge):
@@ -162,7 +164,7 @@ class TestOnJointState:
         bridge._collision_resolver = CollisionResolver(checker, ['j1'], bridge.get_logger())
         bridge._current_position = {'j1': 0.0}
         self._publish(bridge, ['j1'], [0.8])
-        values = {v.key: v.value for v in bridge._adjustments[-1].values}
+        values = {v.key: v.value for v in bridge._adjustments[-1].status[0].values}
         assert values == {
             'limit_clamped': 'unknown',
             'collision_adjusted': 'true',
@@ -174,7 +176,7 @@ class TestOnJointState:
         bridge._limits = {'j1': (-1.0, 1.0)}
         self._publish(bridge, ['j1'], [5.0])
         self._publish(bridge, ['j1'], [float('nan')])
-        assert all(value.value == 'unknown' for value in bridge._adjustments[-1].values)
+        assert all(value.value == 'unknown' for value in bridge._adjustments[-1].status[0].values)
 
     def test_velocity_derived_time_from_start_respects_max_velocity(self, bridge):
         bridge._joint_names = ['j1']
@@ -194,7 +196,7 @@ class TestOnJointState:
         bridge._collision_resolver = CollisionResolver(checker, ['j1'], bridge.get_logger())
         self._publish(bridge, ['j1'], [1.0])
         assert bridge._published == []
-        values = {v.key: v.value for v in bridge._adjustments[-1].values}
+        values = {v.key: v.value for v in bridge._adjustments[-1].status[0].values}
         assert values['collision_rejected'] == 'true'
         assert values['collision_adjusted'] == 'false'
 

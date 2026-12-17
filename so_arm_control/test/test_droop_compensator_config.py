@@ -92,4 +92,3 @@ def test_motion_controllers_command_the_arm_through_the_compensator_but_not_the_
         'gripper_joint'
     ]
     assert control['/**/arm_trajectory_controller']['ros__parameters']['command_joints'] == arm
-    assert control['/**/forward_position_controller']['ros__parameters']['joints'] == arm

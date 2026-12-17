@@ -226,23 +226,7 @@ class RecordReplayNode(Node):
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('record_replay_node', parameter_overrides=parameter_overrides)
 
-        # src:// resolves via ament_index (see _resolve_package_uri) - stable regardless of
-        # CWD or username, unlike a bare relative/absolute path.
-        self.declare_parameter('recordings_dir', 'src://so_arm_ros2/so_arm_bringup/recordings')
-        self.declare_parameter('joint_states_topic', 'joint_states')
-        # Name of the state_interfaces_broadcaster controller; its <name>/names and
-        # <name>/values are recorded.
-        self.declare_parameter('state_interfaces_topic', 'state_interfaces_broadcaster')
-        self.declare_parameter('tf_topic', 'tf')
-        self.declare_parameter('estop_status_topic', 'emergency_stop_active')
-        self.declare_parameter('output_topic', 'joint_commands_replay')
-        self.declare_parameter('joint_names', Parameter.Type.STRING_ARRAY)
-        self.declare_parameter('publish_rate', 50.0)
-        # 0 = loop forever (until paused or e-stopped), N>0 = exactly N total passes. Read once
-        # at startup - not a live-settable parameter.
-        self.declare_parameter('replay_loops', 1)
-        self.declare_parameter('record_active_topic', 'record_active')
-        self.declare_parameter('replay_active_topic', 'replay_active')
+        self._declare_parameters()
 
         self._recordings_dir = _resolve_package_uri(self.get_parameter('recordings_dir').value)
         self._joint_states_topic = self.get_parameter('joint_states_topic').value
@@ -340,6 +324,25 @@ class RecordReplayNode(Node):
             f"record_replay_node ready: '/record' -> {self._recordings_dir}/<timestamp>/, "
             f"'/replay' -> '{output_topic}'"
         )
+
+    def _declare_parameters(self) -> None:
+        # src:// resolves via ament_index (see _resolve_package_uri) - stable regardless of
+        # CWD or username, unlike a bare relative/absolute path.
+        self.declare_parameter('recordings_dir', 'src://so_arm_ros2/so_arm_bringup/recordings')
+        self.declare_parameter('joint_states_topic', 'joint_states')
+        # Name of the state_interfaces_broadcaster controller; its <name>/names and
+        # <name>/values are recorded.
+        self.declare_parameter('state_interfaces_topic', 'state_interfaces_broadcaster')
+        self.declare_parameter('tf_topic', 'tf')
+        self.declare_parameter('estop_status_topic', 'emergency_stop_active')
+        self.declare_parameter('output_topic', 'joint_commands_replay')
+        self.declare_parameter('joint_names', Parameter.Type.STRING_ARRAY)
+        self.declare_parameter('publish_rate', 50.0)
+        # 0 = loop forever (until paused or e-stopped), N>0 = exactly N total passes. Read once
+        # at startup - not a live-settable parameter.
+        self.declare_parameter('replay_loops', 1)
+        self.declare_parameter('record_active_topic', 'record_active')
+        self.declare_parameter('replay_active_topic', 'replay_active')
 
     def _on_estop_change(self, value: bool) -> None:
         self._estop_active = value

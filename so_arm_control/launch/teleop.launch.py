@@ -102,7 +102,6 @@ def generate_launch_description():
         DeclareLaunchArgument('model', default_value='so101', choices=['so100', 'so101']),
         DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('pgripper', default_value='false', choices=['true', 'false']),
-        DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument(
             'frame_prefix',
             default_value='',
@@ -114,6 +113,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'namespace', default_value='', description='ROS namespace for this arm'
         ),
+        DeclareLaunchArgument('use_sim_time', default_value='false'),
     ]
 
     return LaunchDescription(declared_arguments + [OpaqueFunction(function=launch_setup)])

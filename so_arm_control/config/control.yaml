@@ -24,10 +24,6 @@
     # so_arm_controller, so control.launch.py loads them inactive unless their mode is selected.
     arm_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController
-    # The generic forward_command_controller (interface_name: position below), not
-    # position_controllers/JointGroupPositionController - that package is gone on Lyrical.
-    forward_position_controller:
-      type: forward_command_controller/ForwardCommandController
     gripper_controller:
       type: parallel_gripper_action_controller/GripperActionController
 
@@ -104,18 +100,6 @@
       elbow_flex_joint: {goal: 0.08}
       wrist_flex_joint: {goal: 0.08}
       wrist_roll_joint: {goal: 0.08}
-
-# Streams positions straight to the arm joints (MoveIt Servo's output). No interpolation,
-# velocity shaping or self-collision check - that is what the bridge adds on the teleop path.
-/**/forward_position_controller:
-  ros__parameters:
-    joints:  # chained through droop_compensator
-      - droop_compensator/shoulder_pan_joint
-      - droop_compensator/shoulder_lift_joint
-      - droop_compensator/elbow_flex_joint
-      - droop_compensator/wrist_flex_joint
-      - droop_compensator/wrist_roll_joint
-    interface_name: position
 
 # Adds the gravity droop to the arm joints' position commands (gripper not included: gripper_controller
 # commands it directly). The hardware-specific part (enabled, k_eff, friction_offset, bias) comes from

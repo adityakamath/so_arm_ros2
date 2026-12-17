@@ -82,19 +82,6 @@ def generate_launch_description():
             description='true/false; empty uses xacro default (false)',
         ),
         DeclareLaunchArgument(
-            'use_sim_time',
-            default_value=PythonExpression(
-                [
-                    "'",
-                    LaunchConfiguration('ros2_control_hardware_type', default='real'),
-                    "' == 'mujoco'",
-                ]
-            ),
-            description=(
-                'Use /clock; defaults to true for MuJoCo ' 'and false for real/mock hardware.'
-            ),
-        ),
-        DeclareLaunchArgument(
             'ros2_control_hardware_type',
             default_value='real',
             description='real or mujoco',
@@ -122,6 +109,31 @@ def generate_launch_description():
             ),
         ),
         DeclareLaunchArgument(
+            'wrist_camera_urdf',
+            default_value='true',
+            description=(
+                'so101 only: false omits the wrist camera mount/links/joints from '
+                'robot_description, and also disables wrist_camera_node - no mount means no '
+                'camera to talk to.'
+            ),
+        ),
+        DeclareLaunchArgument(
+                'namespace', default_value='', description='ROS namespace for this arm'
+            ),
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value=PythonExpression(
+                [
+                    "'",
+                    LaunchConfiguration('ros2_control_hardware_type', default='real'),
+                    "' == 'mujoco'",
+                ]
+            ),
+            description=(
+                'Use /clock; defaults to true for MuJoCo ' 'and false for real/mock hardware.'
+            ),
+        ),
+        DeclareLaunchArgument(
             'replay_loops',
             default_value='',
             description=(
@@ -136,15 +148,6 @@ def generate_launch_description():
                 'Launch wrist_camera_node (real hardware only). Set false if this arm has no '
                 'wrist camera fitted, to skip it entirely rather than rely on its own '
                 'no-camera-detected graceful exit. Forced off when wrist_camera_urdf is false.'
-            ),
-        ),
-        DeclareLaunchArgument(
-            'wrist_camera_urdf',
-            default_value='true',
-            description=(
-                'so101 only: false omits the wrist camera mount/links/joints from '
-                'robot_description, and also disables wrist_camera_node - no mount means no '
-                'camera to talk to.'
             ),
         ),
     ]
@@ -215,9 +218,6 @@ def generate_launch_description():
     return LaunchDescription(
         [
             *declared_arguments,
-            DeclareLaunchArgument(
-                'namespace', default_value='', description='ROS namespace for this arm'
-            ),
             control,
             teleop,
             record_replay,
