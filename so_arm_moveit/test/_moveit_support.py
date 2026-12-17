@@ -85,7 +85,7 @@ def known_moveit_shutdown_issue(returncode, output=''):
 
 
 def description(
-    namespace='', servo=False, wrist_camera_urdf='true', model='so101', kinematics_solver='pick_ik'
+    namespace='', wrist_camera_urdf='true', model='so101', kinematics_solver='pick_ik'
 ):
     """
     Control (mock hardware) and MoveIt start together in the matching controller mode.
@@ -114,7 +114,7 @@ def description(
             'use_mock': 'true',
             'namespace': namespace,
             'wrist_camera_urdf': wrist_camera_urdf,
-            'controller_mode': 'servo' if servo else 'moveit',
+            'controller_mode': 'moveit',
         }.items(),
     )
     moveit = launch.actions.IncludeLaunchDescription(
@@ -123,7 +123,6 @@ def description(
             'model': model,
             'rviz': 'false',
             'namespace': namespace,
-            'servo': 'true' if servo else 'false',
             'wrist_camera_urdf': wrist_camera_urdf,
             'kinematics_solver': kinematics_solver,
         }.items(),

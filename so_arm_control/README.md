@@ -9,9 +9,8 @@ flowchart LR
     BR --> SO["so_arm_controller"]
     SO --> DROOP["droop_compensator<br/>gravity offset, arm joints"]
     MI["arm_trajectory_controller<br/>MoveIt"] --> DROOP
-    FP["forward_position_controller<br/>MoveIt Servo"] --> DROOP
     DROOP --> HW["sts_hardware_interface<br/>servos"]
-    GR["gripper_controller<br/>MoveIt, Servo"] --> HW
+    GR["gripper_controller<br/>MoveIt"] --> HW
 ```
 
 ## Contents
@@ -20,7 +19,7 @@ flowchart LR
 |------|---------|
 | `launch/control.launch.py` | The control stack: `robot_state_publisher`, controller manager, `droop_compensator`, `so_arm_controller`, `joint_trajectory_bridge` |
 | `launch/teleop.launch.py` | Joystick/GUI Cartesian IK teleop, gripper control, and the support nodes below |
-| `config/control.yaml` | Controller manager (50 Hz), `so_arm_controller` (joint trajectory), the MoveIt-mode controllers (`arm_trajectory_controller`, `forward_position_controller`, `gripper_controller`), the `droop_compensator` controller |
+| `config/control.yaml` | Controller manager (50 Hz), `so_arm_controller` (joint trajectory), the MoveIt-mode controllers (`arm_trajectory_controller`, `gripper_controller`), the `droop_compensator` controller |
 | `config/controller_modes.yaml` | Which motion controllers are active in each [controller mode](#controller-modes) |
 | `config/droop_compensator.yaml` | The arm-specific values of the [droop compensator](#droop-compensator): the file to edit for your own arm |
 | `config/teleop.yaml` | Joystick buttons/axes, `teleop_ik_node` parameters, toggle and target-visualizer wiring |
@@ -56,6 +55,14 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 ros2 launch so_arm_control teleop.launch.py                                         # joystick/GUI teleop, on top of control
 ```
 
+To restart teleop without restarting control, launch the `so_arm_control` ones separately instead:
+
+```bash
+ros2 launch so_arm_control control.launch.py
+# in a separate terminal, once that's up:
+ros2 launch so_arm_control teleop.launch.py
+```
+
 `so_arm_bringup` normally starts both together. The `joy` node is not started for you — run `ros2 run joy joy_node` on whichever machine has the controller plugged in.
 
 ### Launch arguments
@@ -75,7 +82,7 @@ ros2 launch so_arm_control teleop.launch.py                                     
 | `namespace` | `""` | ROS namespace for every node (e.g. `leader`); empty for the single-arm default. Also sets `frame_prefix` to `<namespace>/` unless that is given explicitly |
 | `frame_prefix` | `""` | Prefix for every published TF `frame_id` (e.g. `leader/`); empty derives it from `namespace`, or none |
 | `wrist_camera_urdf` | `true` | SO101 only: `false` omits the wrist camera mount/links/joints from `robot_description` |
-| `controller_mode` | `""` | Which motion controllers start active - `teleop` (the default), `moveit` or `servo`; see [Controller modes](#controller-modes) |
+| `controller_mode` | `""` | Which motion controllers start active - `teleop` (the default) or `moveit`; see [Controller modes](#controller-modes) |
 
 `teleop.launch.py` takes `model`, `6dof`, `frame_prefix` and `namespace`, which must match whatever `control.launch.py` was given. For example, a namespaced arm:
 
@@ -118,17 +125,35 @@ Two `ros2_control` controllers can't command the same joint at once, so `control
 |------|---------------------------|---------|
 | `teleop` (default) | `so_arm_controller` (arm + gripper) | teleop, record/replay, the bridge |
 | `moveit` | `arm_trajectory_controller` (arm only) + `gripper_controller` (`gripper_cmd` action) | MoveIt planned execution |
-| `servo` | `forward_position_controller` (arm only) + `gripper_controller` | MoveIt Servo (`move_group.launch.py servo:=true launch_control:=true`) |
 
 ```mermaid
 flowchart LR
     T["controller_mode:=teleop"] --> T1["so_arm_controller"]
     M["controller_mode:=moveit"] --> M1["arm_trajectory_controller<br/>gripper_controller"]
-    V["controller_mode:=servo"] --> V1["forward_position_controller<br/>gripper_controller"]
     A["always active"] --> A1["joint_state_broadcaster<br/>state_interfaces_broadcaster<br/>droop_compensator"]
 ```
 
-Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.launch.py` passes `teleop`, `follower.launch.py` passes `moveit`, and `move_group.launch.py servo:=true launch_control:=true` passes `servo`. Only `follower.launch.py` switches modes while it runs: its `tracking_manager_node` swaps the `moveit` and `teleop` controllers when `tracking` changes (see so_arm_bringup's README). A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started with `controller_mode:=moveit` (or `servo`). `forward_position_controller` streams positions straight to the joints with none of the bridge's velocity shaping or self-collision check, so use it only for something that makes its own commands safe (Servo, a learned policy), not for teleop.
+- `teleop.launch.py` starts in `teleop`; `follower.launch.py` starts in `moveit`;
+  `move_group.launch.py launch_control:=true` starts in `moveit`.
+- Only `follower.launch.py` switches modes at runtime: `tracking_manager_node` swaps `moveit`
+  and `teleop` controllers when `tracking` changes. See the
+  [bringup README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
+- A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started
+  with `controller_mode:=moveit`.
+
+Which launch file starts which mode:
+
+```mermaid
+flowchart LR
+    subgraph modes["Controller modes, one active at a time"]
+        TM["Teleop mode, default<br/>so_arm_controller"]
+        MM["MoveIt mode<br/>arm_trajectory_controller<br/>gripper_controller"]
+    end
+    T["teleop.launch.py"] -->|"starts in"| TM
+    F["follower.launch.py"] -->|"tracking:=true"| TM
+    F -->|"tracking:=false"| MM
+    S["move_group.launch.py"] -->|"launch_control:=true"| MM
+```
 
 ## Configuration
 
@@ -136,15 +161,47 @@ Each launch path starts the stack in its own mode: `so_arm_bringup`'s `teleop.la
 
 **Start pose.** By default the arm starts at zero. Uncomment the `<joint>_initial_position` entries in `urdf_config.yaml` (rad, SO101 only) to send it to that pose instead (the mock arm starts there too). They hold the same values as MoveIt's `rest` named state, a separate copy in `so_arm_moveit`'s `so101_srdf_extras.xml`, so change both together. The IK teleop seeds its target from the arm's joint states, so it begins from whatever pose the arm starts in. **Untested on hardware:** the mock arm starting at the pose is verified, the real arm being sent there at startup is not.
 
-**`control.yaml`** sets the controller manager (50 Hz) and `so_arm_controller` (a `JointTrajectoryController` driving six joints, or seven with the optional wrist, through position + velocity interfaces). It also declares the MoveIt-mode controllers - `arm_trajectory_controller` (the same controller, arm joints only), `forward_position_controller` (a `forward_command_controller` on the `position` interface) and `gripper_controller` (the stock gripper action controller, `allow_stalling` on) - and `droop_compensator`. **`controller_modes.yaml`** defines which of them each mode activates.
+**`control.yaml`** sets the controller manager (50 Hz) and `so_arm_controller` (a `JointTrajectoryController` driving six joints, or seven with the optional wrist, through position + velocity interfaces). It also declares the MoveIt-mode controllers - `arm_trajectory_controller` (the same controller, arm joints only), and `gripper_controller` (the stock gripper action controller, `allow_stalling` on) - and `droop_compensator`. **`controller_modes.yaml`** defines which of them each mode activates.
 
-**`teleop.yaml`** maps the joystick (a Steam Deck; see the [repository README](../README.md#joystick) for the buttons), and configures `teleop_ik_node` (end effector link, publish rate, `max_acceleration`, `max_target_reach`, and the experimental `effort_gain` — see the [repository README](../README.md#gripper-compliance-experimental-untested)).
+**`teleop.yaml`** maps the joystick (a Steam Deck; see [Joystick](#joystick) for the buttons), and configures `teleop_ik_node` (end effector link, publish rate, `max_acceleration`, `max_target_reach`, and the experimental `effort_gain` — see [Gripper compliance](#gripper-compliance-experimental-untested)).
 
-**`joint_trajectory_bridge.yaml`** is the single point every control path (teleop, GUI sliders, replay) funnels through on its way to the controller. `enable_self_collision_check`, `collision_margin` and `intersection_margin` control the FCL-based check; a target that would self-collide is first clamped back to a collision-free boundary, and only dropped outright if no clamp resolves it. A command may leave joints out (an external client's arm model has no gripper, say): those hold their measured position.
+**`joint_trajectory_bridge.yaml`** configures the bridge used by tracking, teleop, GUI sliders
+and replay:
+
+- `enable_self_collision_check`, `collision_margin` and `intersection_margin` control the
+  FCL-based check. A self-colliding target is clamped to a collision-free boundary, or dropped
+  if no clamp resolves it.
+- Joints omitted from a command hold their measured positions, for example when an external
+  client's arm model has no gripper.
+- The bridge adds a `joint_trajectory_bridge: adjustments` status to `/diagnostics`
+  (`diagnostic_msgs/DiagnosticArray`, `hardware_id` is the namespace, else the model) for the
+  processed commands: a change at once, an unchanged status twice a second:
+  - `limit_clamped`, `collision_adjusted` and `collision_rejected` are `true`, `false` or `unknown`.
+  - Collision results are unknown when the checker is unavailable. Limit clamping is unknown
+    when a joint limit is missing and no clamp was applied.
+
+### Joystick
+
+Teleoperation is configured for a **Steam Deck** used as a generic joystick, not through Steam Input, so the button and axis numbers are specific to that interface.
+
+| Control | Action |
+|---------|--------|
+| L1 (hold) | Deadman: teleop commands are only sent while it is held |
+| Left stick | Linear X / Y |
+| Right stick | Linear Z / wrist roll |
+| Axis 5 | Gripper open/close (also needs L1) |
+| B | Toggle emergency stop |
+| X | Toggle between GUI and joystick IK control |
+| Y | Toggle recording (teach-and-repeat) |
+| A | Toggle replay of the latest recording |
+
+### Gripper compliance (experimental, untested)
+
+`teleop_ik_node`'s `effort_gain` parameter (`so_arm_control/config/teleop.yaml`, default `0.0`) shifts the commanded gripper position away from the raw joystick/GUI target in proportion to `gripper_joint`'s sensed load, so closing on an object yields instead of driving through it — a software approximation of impedance control that stays entirely in Mode 0 (Position): the onboard servo PID remains the fast inner loop, so a stalled host still just holds position rather than pushing indefinitely. Sign and magnitude are uncalibrated — start at `0.0` and raise gradually.
 
 ### Droop compensator
 
-The SO101's shoulder, elbow and wrist servos droop under the arm's weight and settle a little differently depending on the direction of the last move. `droop_compensator` is a chained controller in front of the hardware that adds the expected offset to every arm position command, so MoveIt, Servo, teleop and replay all benefit. The gripper is commanded directly.
+The SO101's shoulder, elbow and wrist servos droop under the arm's weight and settle a little differently depending on the direction of the last move. `droop_compensator` is a chained controller in front of the hardware that adds the expected offset to every arm position command, so MoveIt, teleop and replay all benefit. The gripper is commanded directly.
 
 `config/droop_compensator.yaml` holds the values that belong to one particular arm, keyed by model (`so101`, `so100`) and then by hardware type (`real`, `mujoco`, `mock`); `control.launch.py` picks the block for the running stack. Per joint (`shoulder_lift`, `elbow_flex`, `wrist_flex`, in that order):
 
@@ -179,7 +236,7 @@ If the arm buzzes under streamed teleop, set the three `friction_offset` values 
 
 **Run this first on a new arm, with the arm fully set up** (servos calibrated, serial port set, and the gripper, 6-DoF wrist or parallel gripper, wrist camera and payload mounted as you will use them), so that you can update your `droop_compensator.yaml`. The fit measures the weight on the arm: change the mechanics or the payload later, and you fit again. Mock hardware has no droop, so it cannot be calibrated (use `apply:=false` only to try the procedure).
 
-One command fits the compensator to your arm, writes the result into its config and checks it worked. It automates the manual [steps below](#fitting-your-arm). The launch file lives in `so_arm_bringup` (it starts the MoveIt stack); the node (`droop_calibration_node`) and its numeric half (`utilities/droop_fit.py`) live here:
+One command fits the compensator to your arm, writes the result into its config and checks it worked. The launch file lives in `so_arm_bringup` (it starts the MoveIt stack); the node (`droop_calibration_node`) and its numeric half (`utilities/droop_fit.py`) live here:
 
 ```mermaid
 flowchart LR
@@ -226,29 +283,6 @@ Things to know:
 - **Needs** MoveIt (like `follower.launch.py`'s moveit mode; this package cannot declare it, as `so_arm_moveit` depends on it) and a build with runtime retuning, which the node checks for. After a calibration the new values are in both the installed config and the workspace copy, so later launches use them without a rebuild, and a rebuild keeps them. If the workspace copy cannot be found the node says so, and only the installed copy changes.
 - Single arm, no namespace.
 
-#### Fitting your arm
-
-The steps below are what [Automated fitting](#automated-fitting) does, and the way to do it by hand.
-
-Keep every commanded pose between your `rest` and `ready`, never move the pan joint, and land the arm at `rest` before stopping the stack.
-
-1. Start the real stack with the compensator off: `ros2 param set /droop_compensator enabled false` (or `enabled: false` in your `real` block).
-2. Through MoveIt, move the arm along a chain of poses between `rest` and `ready` (for example rest, 25%, 50%, 75%, ready, then back down), several rounds, so each pose is reached from both directions.
-3. For every move, wait 3 s, then record the mean of `/joint_states` over the next 1 s for the three joints. The error is `achieved - target`.
-4. Compute the gravity torque at the *achieved* pose from your URDF, for example with Pinocchio:
-
-   ```python
-   import pinocchio as pin
-   model = pin.buildModelFromXML(urdf_xml); data = model.createData()
-   g = pin.computeGeneralizedGravity(model, data, q)       # q: joint angles in model order
-   tau = g[model.joints[model.getJointId('elbow_flex_joint')].idx_v]
-   ```
-5. Per joint, solve the least-squares problem `error = -tau * a - dir * w + b` over all moves, with `dir` the sign of that joint's move (target minus the previous target: +1 or -1). Then `k_eff = 1 / a`, `friction_offset = w`, `bias = b`. You need both approach directions and at least six poses, or the three unknowns cannot be separated.
-6. Put the three lists into the `real` block of your model, set `command_min`/`command_max` to the range you tested in, set `enabled: true` and rebuild.
-7. Check: toggle it with `ros2 param set /droop_compensator enabled true|false` and repeat the moves. Interior poses should land much closer to their targets with it on (on the SO101 above, the end-effector error over interior poses dropped from about 8 mm to about 2 mm).
-
-Don't apply it to poses outside the range you measured. For the SO100, fit the `so100` blocks the same way; until then they pass commands through, and the simulation uses the default servo model.
-
 ## Using it with another payload or robot
 
 `teleop.yaml` and `control.yaml` assume a single SO-ARM; a host robot embedding this arm (as `so_arm_bringup`'s `leader.launch.py` does for the leader arm) launches `control.launch.py` per arm with a distinct `frame_prefix`, and composes teleop separately. There is no payload macro here — `so_arm_description`'s URDF is the whole robot, not a module meant to mount on something else.
@@ -266,7 +300,28 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 
 ## Design
 
-**Command path.** Joint commands take one route regardless of source: `teleop_ik_node` (Cartesian IK from the joystick or a GUI), GUI sliders and replay publish to `joint_commands_*` topics, `joint_state_switch_node` selects one by priority (`replay` > `gui` > `ik`) and ramps to it at the joint velocity limits (`<input>.max_velocity` caps one input lower; `joint_states_topic` makes a newly active input ramp from the arm's measured pose), and `joint_trajectory_bridge_node` self-collision-checks the result against the SRDF exclusions before publishing the `JointTrajectory` to `so_arm_controller`. The small support nodes run together in one process (`teleop_support_node`):
+**Command path:** every teleop input reaches the arm along one path, and replay always takes priority over manual control while it is active:
+
+```mermaid
+flowchart LR
+    JOY["Joystick"] --> IK["teleop_ik_node<br/>Cartesian IK"]
+    IK -->|"ik"| SW["joint_state_switch_node<br/>priority: replay, gui, ik"]
+    GUI["GUI sliders"] -->|"gui"| SW
+    REP["record_replay_node<br/>teach and repeat"] -->|"replay"| SW
+    SW --> BR["joint_trajectory_bridge_node<br/>joint limits, self-collision check"]
+    BR --> CTL["so_arm_controller"]
+    CTL --> HW["sts_hardware_interface<br/>servos"]
+```
+
+- `teleop_ik_node` (joystick or GUI Cartesian IK), GUI sliders and replay publish to
+  `joint_commands_*` topics.
+- `joint_state_switch_node` selects one by priority (`replay` > `gui` > `ik`) and ramps to it:
+  - Joint velocity limits apply; `<input>.max_velocity` can cap an input lower.
+  - `joint_states_topic` makes a newly selected input ramp from the measured pose.
+- `joint_trajectory_bridge_node` checks self-collision against the SRDF exclusions before
+  publishing a `JointTrajectory` to `so_arm_controller`.
+
+The small support nodes run together in `teleop_support_node`:
 
 | Node | What it does |
 |------|--------------|
@@ -276,11 +331,11 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 
 While e-stopped, `teleop_ik_node` tracks the arm's live pose as its target, so releasing e-stop holds the arm where it was left by hand instead of snapping back. In `mujoco` mode, `mujoco_ros2_control`'s own control node runs the simulation instead of `ros2_control_node`, and loads `so_arm_mujoco`'s `config/mujoco_ros2_control_plugins*.yaml` for the simulated `/emergency_stop` and wrist camera.
 
-**Why a chained controller for droop.** Compensating inside the controller chain, in front of the hardware, lets every command path share one mechanism instead of each path correcting itself: `so_arm_controller`, `arm_trajectory_controller` and `forward_position_controller` list `droop_compensator/<joint>` as their command interfaces. It is C++ because it runs in the real-time update loop, which is why this package builds with `ament_cmake` and installs the Python nodes alongside. The offset is `tau(q) / k_eff + dir * friction_offset - bias`, with `tau(q)` the gravity torque from the URDF (Pinocchio), slew-limited and capped so a bad fit can't throw the arm. The direction term flips with the sign of the commanded motion, which is why streamed teleop can buzz with it on.
+**Why a chained controller for droop.** Compensating inside the controller chain, in front of the hardware, lets every command path share one mechanism instead of each path correcting itself: `so_arm_controller` and `arm_trajectory_controller` list `droop_compensator/<joint>` as their command interfaces. It is C++ because it runs in the real-time update loop, which is why this package builds with `ament_cmake` and installs the Python nodes alongside. The offset is `tau(q) / k_eff + dir * friction_offset - bias`, with `tau(q)` the gravity torque from the URDF (Pinocchio), slew-limited and capped so a bad fit can't throw the arm. The direction term flips with the sign of the commanded motion, which is why streamed teleop can buzz with it on.
 
 **Start-pose margin.** The `rest` values are commanded, not where the arm settles: the elbow overshoots a command by about 0.018 rad, so it is commanded to -1.55 to land near -1.57, where the collision model has clearance.
 
-**Tests.** Unit and config tests cover the collision-checked bridge and the FCL self-collision checker (both models), the IK solver and motion limits, the toggle and mode-colour logic, launch arguments, namespace and TF-prefix behavior in the launch files, and that the yaml configs agree with each other (joint names, topics, every controller mode naming declared, non-conflicting controllers). One file per `pytest` invocation because pinocchio and python-fcl need incompatible numpy ABIs. `launch_testing` tests (`test_control_launch.py`, `test_control_so100_launch.py`, `test_teleop_launch.py`, `test_controller_mode_moveit_launch.py`, `test_controller_mode_servo_launch.py`) check which controllers are active in each mode.
+**Tests.** Unit and config tests cover the collision-checked bridge and the FCL self-collision checker (both models), the IK solver and motion limits, the toggle and mode-colour logic, launch arguments, namespace and TF-prefix behavior in the launch files, and that the yaml configs agree with each other (joint names, topics, every controller mode naming declared, non-conflicting controllers). One file per `pytest` invocation because pinocchio and python-fcl need incompatible numpy ABIs. `launch_testing` tests (`test_control_launch.py`, `test_control_so100_launch.py`, `test_teleop_launch.py`, `test_controller_mode_moveit_launch.py`) check which controllers are active in each mode.
 
 
 Teleop waits for complete joint feedback and holds the seeded joint command until a nonzero

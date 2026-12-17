@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Bridge JointState to JointTrajectory with joint limits and collision resolution."""
 
+import time
 import xml.etree.ElementTree as ElementTree
 
 from builtin_interfaces.msg import Duration
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -34,6 +36,9 @@ class JointTrajectoryBridge(Node):
         self.declare_parameter('output_topic', 'joint_trajectory')
         self.declare_parameter('robot_description_topic', 'robot_description')
         self.declare_parameter('joint_states_topic', 'joint_states')
+        # Absolute: diagnostics are global, so one aggregator serves every namespace.
+        self.declare_parameter('diagnostics_topic', '/diagnostics')
+        self.declare_parameter('hardware_id', 'so_arm')  # identifies this arm in diagnostics
         # No default - must come from a parameters yaml or the command line.
         self.declare_parameter('joint_names', Parameter.Type.STRING_ARRAY)
         self.declare_parameter('min_time_from_start', 0.1)
@@ -74,6 +79,12 @@ class JointTrajectoryBridge(Node):
 
         # Real-time topics: drop a stale backlog rather than work through it if a callback lags.
         self._pub = self.create_publisher(JointTrajectory, output_topic, 10)
+        self._adjustment_pub = self.create_publisher(
+            DiagnosticArray, self.get_parameter('diagnostics_topic').value, 10
+        )
+        self._hardware_id = str(self.get_parameter('hardware_id').value)
+        self._adjustments_sent = None  # (clamped, adjusted, rejected) last published
+        self._adjustments_time = 0.0
         self._sub = self.create_subscription(
             JointState,
             input_topic,
@@ -176,6 +187,7 @@ class JointTrajectoryBridge(Node):
 
     def _on_joint_state(self, msg: JointState) -> None:
         if self._estop_active:
+            self._publish_adjustments(None, None, None)
             return
         # Snapshotted once so this call sees one consistent "current" despite _on_joint_states
         # mutating the live dict concurrently (own callback group/thread - see __init__).
@@ -187,6 +199,7 @@ class JointTrajectoryBridge(Node):
             self.get_logger().warning(
                 f'Ignoring invalid joint command: {exc}', throttle_duration_sec=5.0
             )
+            self._publish_adjustments(None, None, None)
             return
         # A command may leave joints out (an external client's arm model has no gripper, say):
         # those stay where they are. Names that are not this arm's joints are ignored.
@@ -196,9 +209,10 @@ class JointTrajectoryBridge(Node):
                 f'Joint state missing {missing} and no measured position yet - waiting',
                 throttle_duration_sec=5.0,
             )
+            self._publish_adjustments(None, None, None)
             return
         positions = [name_to_position.get(name, current.get(name)) for name in self._joint_names]
-
+        requested = list(positions)
         if self._limits:
             positions = [
                 min(max(pos, self._limits[name][0]), self._limits[name][1])
@@ -206,14 +220,22 @@ class JointTrajectoryBridge(Node):
                 else pos
                 for name, pos in zip(self._joint_names, positions)
             ]
+        clamped = positions != requested
+        if not clamped and any(name not in self._limits for name in self._joint_names):
+            clamped = None
+        adjusted = rejected = None
 
         if self._collision_resolver is not None:
             # Starts from `current` so collision FK sees uncommanded joints' real position, not
             # a phantom 0, then overrides with the actual commanded values.
             joint_values = {**current, **dict(zip(self._joint_names, positions))}
             if not self._collision_resolver.resolve(joint_values, current):
+                self._publish_adjustments(clamped, False, True)
                 return
-            positions = [joint_values[name] for name in self._joint_names]
+            resolved_positions = [joint_values[name] for name in self._joint_names]
+            adjusted = resolved_positions != positions
+            rejected = False
+            positions = resolved_positions
 
         time_from_start = self._min_time_from_start
         for name, target in zip(self._joint_names, positions):
@@ -259,6 +281,33 @@ class JointTrajectoryBridge(Node):
         traj.joint_names = self._joint_names
         traj.points = [point]
         self._pub.publish(traj)
+        self._publish_adjustments(clamped, adjusted, rejected)
+
+    def _publish_adjustments(
+        self, clamped: bool | None, adjusted: bool | None, rejected: bool | None
+    ) -> None:
+        # Commands come at a high rate: publish a change at once, an unchanged status twice a
+        # second, so a reader can tell that the bridge is still alive.
+        values = (clamped, adjusted, rejected)
+        now = time.monotonic()
+        if values == self._adjustments_sent and now - self._adjustments_time < 0.5:
+            return
+        self._adjustments_sent, self._adjustments_time = values, now
+        status = DiagnosticStatus(
+            name=f'{self.get_name()}: adjustments',
+            hardware_id=self._hardware_id,
+        )
+        status.values = [
+            KeyValue(key=key, value='unknown' if value is None else str(value).lower())
+            for key, value in (
+                ('limit_clamped', clamped),
+                ('collision_adjusted', adjusted),
+                ('collision_rejected', rejected),
+            )
+        ]
+        diagnostics = DiagnosticArray(status=[status])
+        diagnostics.header.stamp = self.get_clock().now().to_msg()
+        self._adjustment_pub.publish(diagnostics)
 
 
 def main(args=None):

@@ -3,52 +3,16 @@
 
   <xacro:include filename="$(find so_arm_description)/urdf/so100/so100.common.xacro"/>
   <xacro:include filename="$(find so_arm_description)/urdf/so100/so100.control.xacro"/>
+  <xacro:include filename="$(find so_arm_description)/urdf/common/so_arm.macros.xacro"/>
+  <xacro:include filename="$(find so_arm_description)/urdf/common/sts.args.xacro"/>
 
   <!-- Arguments (externally settable, default to property values in so100.control.xacro) -->
-  <xacro:arg name="serial_port"    default="${serial_port}"/>
-  <xacro:arg name="baud_rate"      default="${baud_rate}"/>
-  <xacro:arg name="use_mock"       default="${use_mock}"/>
-  <xacro:arg name="use_sync_write" default="${use_sync_write}"/>
-  <xacro:arg name="arm_operating_mode"     default="${arm_operating_mode}"/>     <!-- 0=Position 1=Velocity 2=PWM; arm joints 1-5; baked at startup -->
-  <xacro:arg name="gripper_operating_mode" default="${gripper_operating_mode}"/> <!-- 0=Position 1=Velocity 2=PWM; gripper joint 6; baked at startup -->
-  <xacro:arg name="shoulder_pan_motor_id" default="${shoulder_pan_motor_id}"/>
-  <xacro:arg name="shoulder_lift_motor_id" default="${shoulder_lift_motor_id}"/>
-  <xacro:arg name="elbow_flex_motor_id" default="${elbow_flex_motor_id}"/>
-  <xacro:arg name="wrist_flex_motor_id" default="${wrist_flex_motor_id}"/>
   <xacro:arg name="wrist_roll_motor_id" default="${wrist_roll_motor_id}"/>
   <xacro:arg name="gripper_motor_id" default="${gripper_motor_id}"/>
-  <xacro:arg name="shoulder_pan_p_coefficient" default="${shoulder_pan_p_coefficient}"/>
-  <xacro:arg name="shoulder_pan_d_coefficient" default="${shoulder_pan_d_coefficient}"/>
-  <xacro:arg name="shoulder_pan_i_coefficient" default="${shoulder_pan_i_coefficient}"/>
-  <xacro:arg name="shoulder_lift_p_coefficient" default="${shoulder_lift_p_coefficient}"/>
-  <xacro:arg name="shoulder_lift_d_coefficient" default="${shoulder_lift_d_coefficient}"/>
-  <xacro:arg name="shoulder_lift_i_coefficient" default="${shoulder_lift_i_coefficient}"/>
-  <xacro:arg name="elbow_flex_p_coefficient" default="${elbow_flex_p_coefficient}"/>
-  <xacro:arg name="elbow_flex_d_coefficient" default="${elbow_flex_d_coefficient}"/>
-  <xacro:arg name="elbow_flex_i_coefficient" default="${elbow_flex_i_coefficient}"/>
-  <xacro:arg name="wrist_flex_p_coefficient" default="${wrist_flex_p_coefficient}"/>
-  <xacro:arg name="wrist_flex_d_coefficient" default="${wrist_flex_d_coefficient}"/>
-  <xacro:arg name="wrist_flex_i_coefficient" default="${wrist_flex_i_coefficient}"/>
-  <xacro:arg name="wrist_roll_p_coefficient" default="${wrist_roll_p_coefficient}"/>
-  <xacro:arg name="wrist_roll_d_coefficient" default="${wrist_roll_d_coefficient}"/>
-  <xacro:arg name="wrist_roll_i_coefficient" default="${wrist_roll_i_coefficient}"/>
-  <xacro:arg name="gripper_p_coefficient" default="${gripper_p_coefficient}"/>
-  <xacro:arg name="gripper_d_coefficient" default="${gripper_d_coefficient}"/>
-  <xacro:arg name="gripper_i_coefficient" default="${gripper_i_coefficient}"/>
-  <xacro:arg name="deadband" default="${deadband}"/>
 
   <!-- real=STS serial plugin, mujoco=MujocoSystemInterface, mock_components=GenericSystem. -->
-  <xacro:arg name="ros2_control_hardware_type" default="real"/>
   <!-- mujoco only -->
-  <xacro:arg name="mujoco_model" default=""/>
-  <xacro:arg name="mujoco_headless" default="false"/>
 
-  <material name="light_grey">
-    <color rgba="${light_grey_rgba}"/>
-  </material>
-  <material name="charcoal">
-    <color rgba="${charcoal_rgba}"/>
-  </material>
 
   <!-- LINKS -->
 
@@ -67,32 +31,10 @@
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 ${base_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Base.stl"/>
-      </geometry>
-      <material name="light_grey"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 ${base_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Base_Motor.stl"/>
-      </geometry>
-      <material name="charcoal"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 0 ${base_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Base.stl"/>
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 0 ${base_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Base_Motor.stl"/>
-      </geometry>
-    </collision>
+    <xacro:so_arm_visual mesh="so100/Base.stl" xyz="0 0 0" rpy="0 0 ${base_offset_rz}" material="light_grey"/>
+    <xacro:so_arm_visual mesh="so100/Base_Motor.stl" xyz="0 0 0" rpy="0 0 ${base_offset_rz}" material="charcoal"/>
+    <xacro:so_arm_collision mesh="so100/Base.stl" xyz="0 0 0" rpy="0 0 ${base_offset_rz}"/>
+    <xacro:so_arm_collision mesh="so100/Base_Motor.stl" xyz="0 0 0" rpy="0 0 ${base_offset_rz}"/>
   </link>
 
   <!-- Shoulder link -->
@@ -102,32 +44,10 @@
       <origin xyz="-9.07886e-05 -0.031089 0.0590972" rpy="0 0 0"/>
       <inertia ixx="5.94278e-05" ixy="0" ixz="0" iyy="3.13712e-05" iyz="0" izz="5.89975e-05"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Rotation_Pitch.stl"/>
-      </geometry>
-      <material name="light_grey"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Rotation_Pitch_Motor.stl"/>
-      </geometry>
-      <material name="charcoal"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Rotation_Pitch.stl"/>
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Rotation_Pitch_Motor.stl"/>
-      </geometry>
-    </collision>
+    <xacro:so_arm_visual mesh="so100/Rotation_Pitch.stl" xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}" material="light_grey"/>
+    <xacro:so_arm_visual mesh="so100/Rotation_Pitch_Motor.stl" xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}" material="charcoal"/>
+    <xacro:so_arm_collision mesh="so100/Rotation_Pitch.stl" xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}"/>
+    <xacro:so_arm_collision mesh="so100/Rotation_Pitch_Motor.stl" xyz="0 0 0" rpy="${shoulder_offset_rx} 0 ${shoulder_offset_rz}"/>
   </link>
 
   <!-- Upper arm link -->
@@ -137,32 +57,10 @@
       <origin xyz="-0.00310545 0.0701802 -1.72052e-05" rpy="0 0 0"/>
       <inertia ixx="7.01522e-05" ixy="0" ixz="0" iyy="0.000167164" iyz="0" izz="0.000213312"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Upper_Arm.stl"/>
-      </geometry>
-      <material name="light_grey"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Upper_Arm_Motor.stl"/>
-      </geometry>
-      <material name="charcoal"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Upper_Arm.stl"/>
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Upper_Arm_Motor.stl"/>
-      </geometry>
-    </collision>
+    <xacro:so_arm_visual mesh="so100/Upper_Arm.stl" xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0" material="light_grey"/>
+    <xacro:so_arm_visual mesh="so100/Upper_Arm_Motor.stl" xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0" material="charcoal"/>
+    <xacro:so_arm_collision mesh="so100/Upper_Arm.stl" xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0"/>
+    <xacro:so_arm_collision mesh="so100/Upper_Arm_Motor.stl" xyz="0 0 0" rpy="0 ${upper_arm_visual_ry} 0"/>
   </link>
 
   <!-- Lower arm link -->
@@ -172,32 +70,10 @@
       <origin xyz="-0.0768007 0.00137796 -0.00339604" rpy="0 0 0"/>
       <inertia ixx="4.84242e-05" ixy="0" ixz="0" iyy="0.000107748" iyz="0" izz="0.000138803"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Lower_Arm.stl"/>
-      </geometry>
-      <material name="light_grey"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Lower_Arm_Motor.stl"/>
-      </geometry>
-      <material name="charcoal"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Lower_Arm.stl"/>
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Lower_Arm_Motor.stl"/>
-      </geometry>
-    </collision>
+    <xacro:so_arm_visual mesh="so100/Lower_Arm.stl" xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0" material="light_grey"/>
+    <xacro:so_arm_visual mesh="so100/Lower_Arm_Motor.stl" xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0" material="charcoal"/>
+    <xacro:so_arm_collision mesh="so100/Lower_Arm.stl" xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0"/>
+    <xacro:so_arm_collision mesh="so100/Lower_Arm_Motor.stl" xyz="0 0 0" rpy="0 ${lower_arm_visual_ry} 0"/>
   </link>
 
   <!-- Wrist link -->
@@ -207,32 +83,10 @@
       <origin xyz="2.34622e-05 -0.0352279 -0.00852653" rpy="0 0 0"/>
       <inertia ixx="1.94704e-05" ixy="0" ixz="0" iyy="2.39041e-05" iyz="0" izz="3.45403e-05"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Wrist_Pitch_Roll.stl"/>
-      </geometry>
-      <material name="light_grey"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Wrist_Pitch_Roll_Motor.stl"/>
-      </geometry>
-      <material name="charcoal"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Wrist_Pitch_Roll.stl"/>
-      </geometry>
-    </collision>
-    <collision>
-      <origin xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Wrist_Pitch_Roll_Motor.stl"/>
-      </geometry>
-    </collision>
+    <xacro:so_arm_visual mesh="so100/Wrist_Pitch_Roll.stl" xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0" material="light_grey"/>
+    <xacro:so_arm_visual mesh="so100/Wrist_Pitch_Roll_Motor.stl" xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0" material="charcoal"/>
+    <xacro:so_arm_collision mesh="so100/Wrist_Pitch_Roll.stl" xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0"/>
+    <xacro:so_arm_collision mesh="so100/Wrist_Pitch_Roll_Motor.stl" xyz="0 0 0" rpy="0 ${wrist_visual_ry} 0"/>
   </link>
 
   <!-- Gripper link (fixed jaw) -->
@@ -242,32 +96,10 @@
       <origin xyz="0.00552377 -0.000483583 -0.0280167" rpy="0 0 0"/>
       <inertia ixx="5.03136e-05" ixy="0" ixz="0" iyy="2.72961e-05" iyz="0" izz="4.64098e-05"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="${gripper_visual_rx} 0 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Fixed_Jaw.stl"/>
-      </geometry>
-      <material name="light_grey"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="${gripper_visual_rx} 0 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Fixed_Jaw.stl"/>
-      </geometry>
-    </collision>
-    <visual>
-      <origin xyz="0 0 0" rpy="${gripper_visual_rx} 0 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Fixed_Jaw_Motor.stl"/>
-      </geometry>
-      <material name="charcoal"/>
-    </visual>
-    <collision>
-      <origin xyz="0 0 0" rpy="${gripper_visual_rx} 0 0"/>
-      <geometry>
-        <mesh filename="package://so_arm_description/meshes/so100/Fixed_Jaw_Motor.stl"/>
-      </geometry>
-    </collision>
+    <xacro:so_arm_visual mesh="so100/Fixed_Jaw.stl" xyz="0 0 0" rpy="${gripper_visual_rx} 0 0" material="light_grey"/>
+    <xacro:so_arm_collision mesh="so100/Fixed_Jaw.stl" xyz="0 0 0" rpy="${gripper_visual_rx} 0 0"/>
+    <xacro:so_arm_visual mesh="so100/Fixed_Jaw_Motor.stl" xyz="0 0 0" rpy="${gripper_visual_rx} 0 0" material="charcoal"/>
+    <xacro:so_arm_collision mesh="so100/Fixed_Jaw_Motor.stl" xyz="0 0 0" rpy="${gripper_visual_rx} 0 0"/>
   </link>
 
   <!-- End effector frame (dummy link) -->
@@ -304,53 +136,58 @@
   <!-- velocity="1e6" (unreachable) disables JointSaturationLimiter's clipping - the real
        ceiling comes from max_velocity in the <ros2_control> block below. -->
 
-  <joint name="shoulder_pan_joint" type="revolute">
-    <parent link="base_link"/>
-    <child link="shoulder_link"/>
-    <origin xyz="${shoulder_pan_xyz}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="${shoulder_pan_lower}" upper="${shoulder_pan_upper}" effort="${max_torque_nm}" velocity="1e6"/>
-  </joint>
+  <xacro:so_arm_revolute_joint name="shoulder_pan_joint"
+      parent="base_link"
+      child="shoulder_link"
+      xyz="${shoulder_pan_xyz}"
+      lower="${shoulder_pan_lower}"
+      upper="${shoulder_pan_upper}"
+      effort="${max_torque_nm}"/>
 
-  <joint name="shoulder_lift_joint" type="revolute">
-    <parent link="shoulder_link"/>
-    <child link="upper_arm_link"/>
-    <origin xyz="${shoulder_lift_xyz}" rpy="${shoulder_lift_rpy}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="${shoulder_lift_lower}" upper="${shoulder_lift_upper}" effort="${max_torque_nm}" velocity="1e6"/>
-  </joint>
+  <xacro:so_arm_revolute_joint name="shoulder_lift_joint"
+      parent="shoulder_link"
+      child="upper_arm_link"
+      xyz="${shoulder_lift_xyz}"
+      rpy="${shoulder_lift_rpy}"
+      lower="${shoulder_lift_lower}"
+      upper="${shoulder_lift_upper}"
+      effort="${max_torque_nm}"/>
 
-  <joint name="elbow_flex_joint" type="revolute">
-    <parent link="upper_arm_link"/>
-    <child link="lower_arm_link"/>
-    <origin xyz="${elbow_flex_xyz}" rpy="${elbow_flex_rpy}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="${elbow_flex_lower}" upper="${elbow_flex_upper}" effort="${max_torque_nm}" velocity="1e6"/>
-  </joint>
+  <xacro:so_arm_revolute_joint name="elbow_flex_joint"
+      parent="upper_arm_link"
+      child="lower_arm_link"
+      xyz="${elbow_flex_xyz}"
+      rpy="${elbow_flex_rpy}"
+      lower="${elbow_flex_lower}"
+      upper="${elbow_flex_upper}"
+      effort="${max_torque_nm}"/>
 
-  <joint name="wrist_flex_joint" type="revolute">
-    <parent link="lower_arm_link"/>
-    <child link="wrist_link"/>
-    <origin xyz="${wrist_flex_xyz}" rpy="${wrist_flex_rpy}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="${wrist_flex_lower}" upper="${wrist_flex_upper}" effort="${max_torque_nm}" velocity="1e6"/>
-  </joint>
+  <xacro:so_arm_revolute_joint name="wrist_flex_joint"
+      parent="lower_arm_link"
+      child="wrist_link"
+      xyz="${wrist_flex_xyz}"
+      rpy="${wrist_flex_rpy}"
+      lower="${wrist_flex_lower}"
+      upper="${wrist_flex_upper}"
+      effort="${max_torque_nm}"/>
 
-  <joint name="wrist_roll_joint" type="revolute">
-    <parent link="wrist_link"/>
-    <child link="gripper_link"/>
-    <origin xyz="${wrist_roll_xyz}" rpy="${wrist_roll_rpy}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="${wrist_roll_lower}" upper="${wrist_roll_upper}" effort="${max_torque_nm}" velocity="1e6"/>
-  </joint>
+  <xacro:so_arm_revolute_joint name="wrist_roll_joint"
+      parent="wrist_link"
+      child="gripper_link"
+      xyz="${wrist_roll_xyz}"
+      rpy="${wrist_roll_rpy}"
+      lower="${wrist_roll_lower}"
+      upper="${wrist_roll_upper}"
+      effort="${max_torque_nm}"/>
 
-  <joint name="gripper_joint" type="revolute">
-    <parent link="gripper_link"/>
-    <child link="moving_jaw_link"/>
-    <origin xyz="${gripper_xyz}" rpy="${gripper_rpy}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="${gripper_lower}" upper="${gripper_upper}" effort="${max_torque_nm}" velocity="1e6"/>
-  </joint>
+  <xacro:so_arm_revolute_joint name="gripper_joint"
+      parent="gripper_link"
+      child="moving_jaw_link"
+      xyz="${gripper_xyz}"
+      rpy="${gripper_rpy}"
+      lower="${gripper_lower}"
+      upper="${gripper_upper}"
+      effort="${max_torque_nm}"/>
 
   <joint name="end_effector_joint" type="fixed">
     <parent link="gripper_link"/>
@@ -360,313 +197,79 @@
 
   <!-- ROS 2 CONTROL -->
   <ros2_control name="so100_control" type="system">
-    <hardware>
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-        <plugin>mujoco_ros2_control/MujocoSystemInterface</plugin>
-        <param name="mujoco_model">$(arg mujoco_model)</param>
-        <param name="headless">$(arg mujoco_headless)</param>
-      </xacro:if>
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mock_components'}">
-        <plugin>mock_components/GenericSystem</plugin>
-      </xacro:if>
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <plugin>sts_hardware_interface/STSHardwareInterface</plugin>
-        <param name="serial_port">$(arg serial_port)</param>
-        <param name="baud_rate">$(arg baud_rate)</param>
-        <param name="communication_timeout_ms">100</param>
-        <param name="use_sync_write">$(arg use_sync_write)</param>
-        <param name="enable_mock_mode">$(arg use_mock)</param>
-        <param name="reset_states_on_activate">true</param>
-      </xacro:if>
-    </hardware>
+    <xacro:sts_ros2_control_hardware/>
 
-    <joint name="shoulder_pan_joint">
-      <param name="motor_id">$(arg shoulder_pan_motor_id)</param>
-      <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">${shoulder_pan_lower}</param>
-      <param name="max_position">${shoulder_pan_upper}</param>
-      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
-      <param name="position_center_steps">2048</param>
-      <param name="p_coefficient">$(arg shoulder_pan_p_coefficient)</param>
-      <param name="d_coefficient">$(arg shoulder_pan_d_coefficient)</param>
-      <param name="i_coefficient">$(arg shoulder_pan_i_coefficient)</param>
-      <param name="deadband">$(arg deadband)</param>
-      <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
-           internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
-      <param name="internal_max_vel">65</param>
-      <param name="internal_max_acc">254</param>
-      <param name="internal_acc_coeff">0</param>
-      <param name="internal_control_period">20</param>
-      -->
-      <!-- cmd interfaces depend on arm_operating_mode -->
-      <xacro:if value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="effort"/>
-      </xacro:if>
-      <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="position"/>
-        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <command_interface name="velocity"/>
-        </xacro:unless>
-      </xacro:unless>
-      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
-           Real hardware reads its actual position; mock mode keeps its zero start. -->
-      <state_interface name="position">
-        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <param name="initial_value">0</param>
-        </xacro:if>
-      </state_interface>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- real hardware only -->
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <state_interface name="voltage"/>
-        <state_interface name="temperature"/>
-        <state_interface name="current"/>
-        <state_interface name="is_moving"/>
-      </xacro:if>
-    </joint>
+    <xacro:sts_ros2_control_joint name="shoulder_pan_joint"
+        motor_id="$(arg shoulder_pan_motor_id)"
+        operating_mode="$(arg arm_operating_mode)"
+        lower="${shoulder_pan_lower}"
+        upper="${shoulder_pan_upper}"
+        max_velocity_steps="${sts_protocol_max_vel_steps}"
+        max_velocity="${max_velocity_rads}"
+        p="$(arg shoulder_pan_p_coefficient)"
+        d="$(arg shoulder_pan_d_coefficient)"
+        i="$(arg shoulder_pan_i_coefficient)"
+        initial_value="0"/>
 
-    <joint name="shoulder_lift_joint">
-      <param name="motor_id">$(arg shoulder_lift_motor_id)</param>
-      <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">${shoulder_lift_lower}</param>
-      <param name="max_position">${shoulder_lift_upper}</param>
-      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
-      <param name="position_center_steps">2048</param>
-      <param name="p_coefficient">$(arg shoulder_lift_p_coefficient)</param>
-      <param name="d_coefficient">$(arg shoulder_lift_d_coefficient)</param>
-      <param name="i_coefficient">$(arg shoulder_lift_i_coefficient)</param>
-      <param name="deadband">$(arg deadband)</param>
-      <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
-           internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
-      <param name="internal_max_vel">65</param>
-      <param name="internal_max_acc">254</param>
-      <param name="internal_acc_coeff">0</param>
-      <param name="internal_control_period">20</param>
-      -->
-      <!-- cmd interfaces depend on arm_operating_mode -->
-      <xacro:if value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="effort"/>
-      </xacro:if>
-      <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="position"/>
-        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <command_interface name="velocity"/>
-        </xacro:unless>
-      </xacro:unless>
-      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
-           Real hardware reads its actual position; mock mode keeps its zero start. -->
-      <state_interface name="position">
-        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <param name="initial_value">1.5</param>
-        </xacro:if>
-      </state_interface>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- real hardware only -->
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <state_interface name="voltage"/>
-        <state_interface name="temperature"/>
-        <state_interface name="current"/>
-        <state_interface name="is_moving"/>
-      </xacro:if>
-    </joint>
+    <xacro:sts_ros2_control_joint name="shoulder_lift_joint"
+        motor_id="$(arg shoulder_lift_motor_id)"
+        operating_mode="$(arg arm_operating_mode)"
+        lower="${shoulder_lift_lower}"
+        upper="${shoulder_lift_upper}"
+        max_velocity_steps="${sts_protocol_max_vel_steps}"
+        max_velocity="${max_velocity_rads}"
+        p="$(arg shoulder_lift_p_coefficient)"
+        d="$(arg shoulder_lift_d_coefficient)"
+        i="$(arg shoulder_lift_i_coefficient)"
+        initial_value="1.5"/>
 
-    <joint name="elbow_flex_joint">
-      <param name="motor_id">$(arg elbow_flex_motor_id)</param>
-      <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">${elbow_flex_lower}</param>
-      <param name="max_position">${elbow_flex_upper}</param>
-      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
-      <param name="position_center_steps">2048</param>
-      <param name="p_coefficient">$(arg elbow_flex_p_coefficient)</param>
-      <param name="d_coefficient">$(arg elbow_flex_d_coefficient)</param>
-      <param name="i_coefficient">$(arg elbow_flex_i_coefficient)</param>
-      <param name="deadband">$(arg deadband)</param>
-      <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
-           internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
-      <param name="internal_max_vel">65</param>
-      <param name="internal_max_acc">254</param>
-      <param name="internal_acc_coeff">0</param>
-      <param name="internal_control_period">20</param>
-      -->
-      <!-- cmd interfaces depend on arm_operating_mode -->
-      <xacro:if value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="effort"/>
-      </xacro:if>
-      <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="position"/>
-        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <command_interface name="velocity"/>
-        </xacro:unless>
-      </xacro:unless>
-      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
-           Real hardware reads its actual position; mock mode keeps its zero start. -->
-      <state_interface name="position">
-        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <param name="initial_value">-1.5</param>
-        </xacro:if>
-      </state_interface>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- real hardware only -->
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <state_interface name="voltage"/>
-        <state_interface name="temperature"/>
-        <state_interface name="current"/>
-        <state_interface name="is_moving"/>
-      </xacro:if>
-    </joint>
+    <xacro:sts_ros2_control_joint name="elbow_flex_joint"
+        motor_id="$(arg elbow_flex_motor_id)"
+        operating_mode="$(arg arm_operating_mode)"
+        lower="${elbow_flex_lower}"
+        upper="${elbow_flex_upper}"
+        max_velocity_steps="${sts_protocol_max_vel_steps}"
+        max_velocity="${max_velocity_rads}"
+        p="$(arg elbow_flex_p_coefficient)"
+        d="$(arg elbow_flex_d_coefficient)"
+        i="$(arg elbow_flex_i_coefficient)"
+        initial_value="-1.5"/>
 
-    <joint name="wrist_flex_joint">
-      <param name="motor_id">$(arg wrist_flex_motor_id)</param>
-      <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">${wrist_flex_lower}</param>
-      <param name="max_position">${wrist_flex_upper}</param>
-      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
-      <param name="position_center_steps">2048</param>
-      <param name="p_coefficient">$(arg wrist_flex_p_coefficient)</param>
-      <param name="d_coefficient">$(arg wrist_flex_d_coefficient)</param>
-      <param name="i_coefficient">$(arg wrist_flex_i_coefficient)</param>
-      <param name="deadband">$(arg deadband)</param>
-      <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
-           internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
-      <param name="internal_max_vel">65</param>
-      <param name="internal_max_acc">254</param>
-      <param name="internal_acc_coeff">0</param>
-      <param name="internal_control_period">20</param>
-      -->
-      <!-- cmd interfaces depend on arm_operating_mode -->
-      <xacro:if value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="effort"/>
-      </xacro:if>
-      <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="position"/>
-        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <command_interface name="velocity"/>
-        </xacro:unless>
-      </xacro:unless>
-      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
-           Real hardware reads its actual position; mock mode keeps its zero start. -->
-      <state_interface name="position">
-        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <param name="initial_value">0</param>
-        </xacro:if>
-      </state_interface>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- real hardware only -->
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <state_interface name="voltage"/>
-        <state_interface name="temperature"/>
-        <state_interface name="current"/>
-        <state_interface name="is_moving"/>
-      </xacro:if>
-    </joint>
+    <xacro:sts_ros2_control_joint name="wrist_flex_joint"
+        motor_id="$(arg wrist_flex_motor_id)"
+        operating_mode="$(arg arm_operating_mode)"
+        lower="${wrist_flex_lower}"
+        upper="${wrist_flex_upper}"
+        max_velocity_steps="${sts_protocol_max_vel_steps}"
+        max_velocity="${max_velocity_rads}"
+        p="$(arg wrist_flex_p_coefficient)"
+        d="$(arg wrist_flex_d_coefficient)"
+        i="$(arg wrist_flex_i_coefficient)"
+        initial_value="0"/>
 
-    <joint name="wrist_roll_joint">
-      <param name="motor_id">$(arg wrist_roll_motor_id)</param>
-      <param name="operating_mode">$(arg arm_operating_mode)</param>
-      <param name="min_position">${wrist_roll_lower}</param>
-      <param name="max_position">${wrist_roll_upper}</param>
-      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
-      <param name="position_center_steps">2048</param>
-      <param name="p_coefficient">$(arg wrist_roll_p_coefficient)</param>
-      <param name="d_coefficient">$(arg wrist_roll_d_coefficient)</param>
-      <param name="i_coefficient">$(arg wrist_roll_i_coefficient)</param>
-      <param name="deadband">$(arg deadband)</param>
-      <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
-           internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
-      <param name="internal_max_vel">65</param>
-      <param name="internal_max_acc">254</param>
-      <param name="internal_acc_coeff">0</param>
-      <param name="internal_control_period">20</param>
-      -->
-      <!-- cmd interfaces depend on arm_operating_mode -->
-      <xacro:if value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="effort"/>
-      </xacro:if>
-      <xacro:unless value="${'$(arg arm_operating_mode)' == '2'}">
-        <command_interface name="position"/>
-        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <command_interface name="velocity"/>
-        </xacro:unless>
-      </xacro:unless>
-      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
-           Real hardware reads its actual position; mock mode keeps its zero start. -->
-      <state_interface name="position">
-        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <param name="initial_value">0</param>
-        </xacro:if>
-      </state_interface>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- real hardware only -->
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <state_interface name="voltage"/>
-        <state_interface name="temperature"/>
-        <state_interface name="current"/>
-        <state_interface name="is_moving"/>
-      </xacro:if>
-    </joint>
+    <xacro:sts_ros2_control_joint name="wrist_roll_joint"
+        motor_id="$(arg wrist_roll_motor_id)"
+        operating_mode="$(arg arm_operating_mode)"
+        lower="${wrist_roll_lower}"
+        upper="${wrist_roll_upper}"
+        max_velocity_steps="${sts_protocol_max_vel_steps}"
+        max_velocity="${max_velocity_rads}"
+        p="$(arg wrist_roll_p_coefficient)"
+        d="$(arg wrist_roll_d_coefficient)"
+        i="$(arg wrist_roll_i_coefficient)"
+        initial_value="0"/>
 
-    <joint name="gripper_joint">
-      <param name="motor_id">$(arg gripper_motor_id)</param>
-      <param name="operating_mode">$(arg gripper_operating_mode)</param>
-      <param name="min_position">${gripper_lower}</param>
-      <param name="max_position">${gripper_upper}</param>
-      <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
-      <param name="max_velocity_steps">${sts_protocol_max_vel_steps}</param>
-      <param name="max_velocity">${max_velocity_rads}</param>
-      <param name="position_center_steps">2048</param>
-      <param name="p_coefficient">$(arg gripper_p_coefficient)</param>
-      <param name="d_coefficient">$(arg gripper_d_coefficient)</param>
-      <param name="i_coefficient">$(arg gripper_i_coefficient)</param>
-      <param name="deadband">$(arg deadband)</param>
-      <!-- Undocumented STS3215 EEPROM tuning registers (community-discovered). Uncomment to enable;
-           internal_max_vel/internal_max_acc/internal_acc_coeff: [0,254], internal_control_period: [1,254].
-      <param name="internal_max_vel">65</param>
-      <param name="internal_max_acc">254</param>
-      <param name="internal_acc_coeff">0</param>
-      <param name="internal_control_period">20</param>
-      -->
-      <!-- cmd interfaces depend on gripper_operating_mode -->
-      <xacro:if value="${'$(arg gripper_operating_mode)' == '2'}">
-        <command_interface name="effort"/>
-      </xacro:if>
-      <xacro:unless value="${'$(arg gripper_operating_mode)' == '2'}">
-        <command_interface name="position"/>
-        <xacro:unless value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <command_interface name="velocity"/>
-        </xacro:unless>
-      </xacro:unless>
-      <!-- Simulation starts at the existing SRDF ready pose, away from soft joint limits.
-           Real hardware reads its actual position; mock mode keeps its zero start. -->
-      <state_interface name="position">
-        <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'mujoco'}">
-          <param name="initial_value">0</param>
-        </xacro:if>
-      </state_interface>
-      <state_interface name="velocity"/>
-      <state_interface name="effort"/>
-      <!-- real hardware only -->
-      <xacro:if value="${'$(arg ros2_control_hardware_type)' == 'real'}">
-        <state_interface name="voltage"/>
-        <state_interface name="temperature"/>
-        <state_interface name="current"/>
-        <state_interface name="is_moving"/>
-      </xacro:if>
-    </joint>
+    <xacro:sts_ros2_control_joint name="gripper_joint"
+        motor_id="$(arg gripper_motor_id)"
+        operating_mode="$(arg gripper_operating_mode)"
+        lower="${gripper_lower}"
+        upper="${gripper_upper}"
+        max_velocity_steps="${sts_protocol_max_vel_steps}"
+        max_velocity="${max_velocity_rads}"
+        p="$(arg gripper_p_coefficient)"
+        d="$(arg gripper_d_coefficient)"
+        i="$(arg gripper_i_coefficient)"
+        initial_value="0"/>
   </ros2_control>
 
 </robot>

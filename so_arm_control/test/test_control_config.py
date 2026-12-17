@@ -7,6 +7,7 @@ Launch tests: validate argument declarations using `ros2 launch --show-arguments
 """
 
 import os
+from pathlib import Path
 import subprocess
 
 import yaml
@@ -40,9 +41,6 @@ class TestControlYaml:
 
     def setup_method(self):
         self.cfg = _load('control.yaml')
-
-    def test_controller_manager_present(self):
-        assert 'controller_manager' in self.cfg
 
     def test_update_rate_positive(self):
         rate = self.cfg['controller_manager']['ros__parameters']['update_rate']
@@ -124,8 +122,7 @@ class TestControllerModes:
                     claimed[joint] = name
 
     def test_moveit_modes_leave_so_arm_controller_inactive(self):
-        for mode in ('moveit', 'servo'):
-            assert 'so_arm_controller' not in self.modes['modes'][mode]
+        assert 'so_arm_controller' not in self.modes['modes']['moveit']
 
 
 class TestJointTrajectoryBridgeYaml:
@@ -167,6 +164,20 @@ class TestJointTrajectoryBridgeYaml:
         assert isinstance(names, list) and len(names) == 6
         assert 'gripper_joint' in names
 
+    def test_bridge_controller_and_moveit_joint_lists_agree(self):
+        controllers = _load('control.yaml')
+        bridge = self.params['joint_names']
+        assert bridge == controllers['so_arm_controller']['ros__parameters']['joints']
+        moveit_path = (
+            Path(_PKG_SRC).parent / 'so_arm_moveit' / 'config' / 'moveit_controllers.yaml'
+        )
+        moveit = yaml.safe_load(moveit_path.read_text(encoding='utf-8'))
+        moveit_controllers = moveit['moveit_simple_controller_manager']
+        assert bridge == (
+            moveit_controllers['arm_trajectory_controller']['joints']
+            + moveit_controllers['gripper_controller']['joints']
+        )
+
     def test_self_collision_check_enabled_by_default(self):
         """Safety default: collision checking must be on unless explicitly overridden."""
         assert self.params['enable_self_collision_check'] is True
@@ -183,14 +194,6 @@ class TestTeleopYaml:
     def setup_method(self):
         self.cfg = _load('teleop.yaml')
 
-    def test_joy_teleop_present(self):
-        assert 'joy_teleop' in self.cfg
-
-    def test_teleop_and_gripper_teleop_actions_present(self):
-        actions = self.cfg['joy_teleop']['ros__parameters']
-        assert 'teleop' in actions
-        assert 'gripper_teleop' in actions
-
     def test_deadman_buttons_defined_and_shared(self):
         """Cartesian and gripper teleop must share a deadman - else one moves unsafely alone."""
         params = self.cfg['joy_teleop']['ros__parameters']
@@ -203,9 +206,6 @@ class TestTeleopYaml:
         actions = self.cfg['joy_teleop']['ros__parameters']
         for svc in ('estop_toggle', 'joint_state_switch_toggle'):
             assert svc in actions, f"Missing toggle service '{svc}' in teleop.yaml"
-
-    def test_bool_toggle_node_present(self):
-        assert 'bool_toggle_node' in self.cfg
 
     def test_bool_toggle_node_has_emergency_stop(self):
         toggles = self.cfg['bool_toggle_node']['ros__parameters']['toggles']

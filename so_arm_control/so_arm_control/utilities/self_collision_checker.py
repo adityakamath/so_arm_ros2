@@ -69,8 +69,23 @@ class SelfCollisionChecker:
         # mesh-precision graze even with real clearance - identical every call, so built once.
         self._request = fcl.CollisionRequest(enable_contact=True)
         root = ElementTree.fromstring(urdf_xml)
+        self._link_meshes = self._parse_link_meshes(root)
+        self._parse_joints(root)
+        adjacent_joint = self._find_adjacent_links()
+        self._build_link_models()
+        self._build_collision_objects()
+        self._select_checked_pairs(adjacent_joint)
+        self._build_joint_paths()
 
-        self._link_meshes: dict[str, list] = {}  # link -> [(mesh_path, xyz, rpy, scale), ...]
+        # Static per checked_pairs entry - precomputed once so callers don't recompute it on
+        # every round of every message (see joint_trajectory_bridge_node's retry loop).
+        self.joints_between_cache = {
+            (a, b): self.joints_between(a, b) for a, b in self.checked_pairs
+        }
+
+    def _parse_link_meshes(self, root) -> dict:
+        """Return link -> collision meshes (path, xyz, rpy, scale) from the URDF."""
+        link_meshes: dict[str, list] = {}  # link -> [(mesh_path, xyz, rpy, scale), ...]
         for link in root.findall('link'):
             meshes = []
             for coll in link.findall('collision'):
@@ -88,8 +103,11 @@ class SelfCollisionChecker:
                         )
                     )
             if meshes:
-                self._link_meshes[link.get('name')] = meshes
+                link_meshes[link.get('name')] = meshes
+        return link_meshes
 
+    def _parse_joints(self, root) -> None:
+        """Read every joint, the child lists and the root link from the URDF."""
         self._joints: dict[str, dict] = {}  # name -> {parent, child, xyz, rpy, axis, type, limit}
         self._children_of: dict[str, list] = {}
         for joint in root.findall('joint'):
@@ -130,6 +148,8 @@ class SelfCollisionChecker:
         all_parents = {j['parent'] for j in self._joints.values()}
         self._root_link = next(iter(all_parents - all_children))
 
+    def _find_adjacent_links(self) -> dict:
+        """Return frozenset(parent, child) -> joint name, and record the adjacent pairs."""
         # frozenset(parent, child) -> joint name - an adjacent pair's collision status depends
         # only on that one joint, so it can be swept exactly across its range.
         adjacent_joint = {
@@ -138,7 +158,10 @@ class SelfCollisionChecker:
         # Parent-child adjacency set used to apply a less aggressive penetration threshold for
         # kinematic neighbors that may have intentional shallow overlap at nominal poses.
         self._adjacent_pairs = set(adjacent_joint)
+        return adjacent_joint
 
+    def _build_link_models(self) -> None:
+        """Build one FCL mesh model and bounding sphere per link."""
         self._link_models: dict[str, object] = {}
         # (local-frame center, radius) per link - a bounding-sphere reject before the far more
         # expensive mesh-vs-mesh FCL test (see _collide).
@@ -160,6 +183,8 @@ class SelfCollisionChecker:
             radius = float(np.linalg.norm(all_verts - center, axis=1).max())
             self._link_bounds[link] = (center, radius)
 
+    def _build_collision_objects(self) -> None:
+        """Create the persistent per-link collision objects."""
         # Persistent per-link CollisionObjects (transform updated in place) - rebuilding one
         # fresh per check() call costs about as much as the collision test itself.
         self._link_objects: dict[str, object] = {
@@ -167,6 +192,8 @@ class SelfCollisionChecker:
             for link, model in self._link_models.items()
         }
 
+    def _select_checked_pairs(self, adjacent_joint: dict) -> None:
+        """Choose the link pairs that can really collide at run time."""
         links = list(self._link_models)
         # Keep ament's slice spacing where it differs from the formatter.
         # fmt: off
@@ -205,6 +232,8 @@ class SelfCollisionChecker:
             if any(self._collide({jname: angle}, [(a, b)]) for angle in np.linspace(lo, hi, 40)):
                 self.checked_pairs.append((a, b))
 
+    def _build_joint_paths(self) -> None:
+        """Record the joint path from the root to each link, for joints_between()."""
         # Joint path from root to each link, for joints_between() - freezing only joints
         # strictly between two links (not every commanded joint) avoids over-blocking.
         self._joint_path_to: dict[str, list] = {self._root_link: []}
@@ -215,12 +244,6 @@ class SelfCollisionChecker:
                 child = self._joints[jname]['child']
                 self._joint_path_to[child] = self._joint_path_to[parent] + [jname]
                 frontier.append(child)
-
-        # Static per checked_pairs entry - precomputed once so callers don't recompute it on
-        # every round of every message (see joint_trajectory_bridge_node's retry loop).
-        self.joints_between_cache = {
-            (a, b): self.joints_between(a, b) for a, b in self.checked_pairs
-        }
 
     def joints_between(self, link_a: str, link_b: str) -> set:
         """Joint names on the kinematic path between two links (their relative-pose DOF)."""

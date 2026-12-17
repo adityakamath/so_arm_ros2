@@ -51,47 +51,7 @@ class TeleopIkNode(Node):
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('teleop_ik_node', parameter_overrides=parameter_overrides)
 
-        self.declare_parameter('twist_topic', 'target_teleop')
-        self.declare_parameter('default_parent_frame', 'base_footprint')
-        self.declare_parameter('target_frame', 'ik_target')
-        self.declare_parameter('output_topic', 'ik_joint_states')
-        self.declare_parameter('robot_description_topic', 'robot_description')
-        self.declare_parameter('joint_states_topic', 'joint_states')
-        self.declare_parameter('start_x', 0.2)
-        self.declare_parameter('start_y', 0.0)
-        self.declare_parameter('start_z', 0.2)
-        self.declare_parameter('publish_rate', 30.0)
-        self.declare_parameter('shoulder_pan_joint', 'shoulder_pan_joint')
-        self.declare_parameter('shoulder_lift_joint', 'shoulder_lift_joint')
-        self.declare_parameter('elbow_flex_joint', 'elbow_flex_joint')
-        self.declare_parameter('wrist_flex_joint', 'wrist_flex_joint')
-        self.declare_parameter('6dof', False)
-        self.declare_parameter('wrist_yaw_joint', 'wrist_yaw_joint')
-        self.declare_parameter('wrist_roll_joint', 'wrist_roll_joint')
-        self.declare_parameter('gripper_joint', 'gripper_joint')
-        self.declare_parameter('gripper_teleop_topic', 'gripper_teleop')
-        # rad per unit of load - compliant setpoint-shaping gain, 0.0 = disabled. Uncalibrated,
-        # tune empirically starting from 0.
-        self.declare_parameter('effort_gain', 0.0)
-        # Where the released (open) gripper sits between the joint's lower (0.0) and upper (1.0)
-        # limit. 0.5 is the midpoint, which suits the stock claw; the parallel gripper is open at
-        # its lower limit, so so_arm_control's teleop.launch.py sets 0.0 for it.
-        self.declare_parameter('gripper_open_fraction', 0.5)
-        # roll, pitch, yaw (rad) - roll[0] is just the initial value, driven live afterward.
-        self.declare_parameter('default_orientation', [0.0, 0.0, 0.0])
-        # No default - seeding the start position and IK solving both need the real link.
-        self.declare_parameter('end_effector_link', Parameter.Type.STRING)
-        # rad/s^2 - caps velocity change tick to tick, see KinematicLimiter.kinematic_limit.
-        self.declare_parameter('max_acceleration', 40.0)
-        # meters - caps the joystick target's distance from base; 0.0 disables the clamp.
-        self.declare_parameter('max_target_reach', 0.0)
-        # emergency_stop_active gates target tracking during e-stop, and joint_state_switch_node's
-        # own broadcast of which input currently wins - shadow FK position instead of
-        # solving/publishing whenever either says ik isn't the one actually driving the arm,
-        # so handover back to ik never has a stale target to snap to.
-        self.declare_parameter('estop_status_topic', 'emergency_stop_active')
-        self.declare_parameter('active_input_topic', 'active_joint_input')
-        self.declare_parameter('own_input_name', 'ik')
+        self._declare_parameters()
 
         twist_topic = self.get_parameter('twist_topic').value
         self._default_parent_frame = self.get_parameter('default_parent_frame').value
@@ -186,6 +146,49 @@ class TeleopIkNode(Node):
             f"Integrating '{twist_topic}' into '{self._target_frame}', "
             f"IK-driving '{self._end_effector_link}'"
         )
+
+    def _declare_parameters(self) -> None:
+        self.declare_parameter('twist_topic', 'target_teleop')
+        self.declare_parameter('default_parent_frame', 'base_footprint')
+        self.declare_parameter('target_frame', 'ik_target')
+        self.declare_parameter('output_topic', 'ik_joint_states')
+        self.declare_parameter('robot_description_topic', 'robot_description')
+        self.declare_parameter('joint_states_topic', 'joint_states')
+        self.declare_parameter('start_x', 0.2)
+        self.declare_parameter('start_y', 0.0)
+        self.declare_parameter('start_z', 0.2)
+        self.declare_parameter('publish_rate', 30.0)
+        self.declare_parameter('shoulder_pan_joint', 'shoulder_pan_joint')
+        self.declare_parameter('shoulder_lift_joint', 'shoulder_lift_joint')
+        self.declare_parameter('elbow_flex_joint', 'elbow_flex_joint')
+        self.declare_parameter('wrist_flex_joint', 'wrist_flex_joint')
+        self.declare_parameter('6dof', False)
+        self.declare_parameter('wrist_yaw_joint', 'wrist_yaw_joint')
+        self.declare_parameter('wrist_roll_joint', 'wrist_roll_joint')
+        self.declare_parameter('gripper_joint', 'gripper_joint')
+        self.declare_parameter('gripper_teleop_topic', 'gripper_teleop')
+        # rad per unit of load - compliant setpoint-shaping gain, 0.0 = disabled. Uncalibrated,
+        # tune empirically starting from 0.
+        self.declare_parameter('effort_gain', 0.0)
+        # Where the released (open) gripper sits between the joint's lower (0.0) and upper (1.0)
+        # limit. 0.5 is the midpoint, which suits the stock claw; the parallel gripper is open at
+        # its lower limit, so so_arm_control's teleop.launch.py sets 0.0 for it.
+        self.declare_parameter('gripper_open_fraction', 0.5)
+        # roll, pitch, yaw (rad) - roll[0] is just the initial value, driven live afterward.
+        self.declare_parameter('default_orientation', [0.0, 0.0, 0.0])
+        # No default - seeding the start position and IK solving both need the real link.
+        self.declare_parameter('end_effector_link', Parameter.Type.STRING)
+        # rad/s^2 - caps velocity change tick to tick, see KinematicLimiter.kinematic_limit.
+        self.declare_parameter('max_acceleration', 40.0)
+        # meters - caps the joystick target's distance from base; 0.0 disables the clamp.
+        self.declare_parameter('max_target_reach', 0.0)
+        # emergency_stop_active gates target tracking during e-stop, and joint_state_switch_node's
+        # own broadcast of which input currently wins - shadow FK position instead of
+        # solving/publishing whenever either says ik isn't the one actually driving the arm,
+        # so handover back to ik never has a stale target to snap to.
+        self.declare_parameter('estop_status_topic', 'emergency_stop_active')
+        self.declare_parameter('active_input_topic', 'active_joint_input')
+        self.declare_parameter('own_input_name', 'ik')
 
     def _on_robot_description(self, msg: String) -> None:
         try:

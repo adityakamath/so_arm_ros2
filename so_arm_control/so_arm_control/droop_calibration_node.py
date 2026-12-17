@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Automated droop-compensator calibration (so_arm_control's README, "Fitting your arm").
+Automated droop-compensator calibration (so_arm_control's README, "Automated fitting").
 
 Runs against a stack that droop_calibration.launch.py (or follower.launch.py) has up, in one go:
 

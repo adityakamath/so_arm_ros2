@@ -4,9 +4,8 @@ Launch MoveIt planning and RViz against the arm's control stack.
 
 MoveIt move_group + RViz for so100/so101. Plans against whatever is publishing joint_states and
 executes through so_arm_control's controllers. Run it next to a control stack that was started
-in the matching controller mode (`controller_mode:=moveit`, or `servo` with servo:=true) -
-so_arm_bringup's follower.launch.py does that for `moveit` - or pass launch_control:=true to bring
-that stack up too (the only way to get Servo with a control stack). Nothing here changes the mode
+in the `moveit` controller mode (`controller_mode:=moveit`) - so_arm_bringup's follower.launch.py
+does that - or pass launch_control:=true to bring that stack up too. Nothing here changes the mode
 of a running stack.
 
 namespace:=leader mirrors so_arm_bringup's leader.launch.py convention: every node is pushed into
@@ -31,6 +30,7 @@ from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
+from so_arm_control.utilities import joint_names_for_variant
 import yaml
 
 
@@ -91,12 +91,6 @@ def build_srdf(urdf: str, extras: str, model: str, six_dof: bool) -> str:
                 for joint in element.findall('joint'):
                     joint.set('value', value)
             root.append(element)
-
-    # Audited camera/bracket clearance is >=1.11 mm: never contact, but below
-    # Servo's 10 mm proximity threshold. Keep all other moving wrist pairs checked.
-    camera_pair = ('wrist_yaw_link', 'wrist_camera_mount_link')
-    if six_dof and set(camera_pair) <= links:
-        exclusions[frozenset(camera_pair)] = (*camera_pair, 'Never')
 
     # MoveIt treats adjacent mesh overlap as contact. Prefer this explicit reason
     # and emit each unordered pair once, including fixed frame joints.
@@ -168,12 +162,6 @@ def launch_setup(context):
     robot_description_semantic = {'robot_description_semantic': prefix_links(srdf, frame_prefix)}
 
     cfg = f'{pkg_moveit}/config'
-    # so_arm_control's controller modes: `moveit` plans+executes, `servo` streams (servo:=true).
-    mode = (
-        'servo'
-        if LaunchConfiguration('servo').perform(context).lower() in ('true', '1')
-        else 'moveit'
-    )
     solver = LaunchConfiguration('kinematics_solver').perform(context)
     kinematics = {'robot_description_kinematics': _load_yaml(f'{cfg}/kinematics_{solver}.yaml')}
     if six_dof and solver == 'pick_ik':
@@ -188,11 +176,8 @@ def launch_setup(context):
                 joint['max_acceleration'] = min(joint['max_acceleration'], 20.0)
     limits = {'robot_description_planning': planning_limits}
     controllers = _load_yaml(f'{cfg}/moveit_controllers.yaml')
-    if six_dof:
-        names = controllers['moveit_simple_controller_manager']['arm_trajectory_controller'][
-            'joints'
-        ]
-        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
+    arm_controller = controllers['moveit_simple_controller_manager']['arm_trajectory_controller']
+    arm_controller['joints'] = joint_names_for_variant(arm_controller['joints'], six_dof)
     pipelines = {
         'planning_pipelines': ['ompl'],
         'default_planning_pipeline': 'ompl',
@@ -283,43 +268,11 @@ def launch_setup(context):
             'wrist_camera_urdf': wrist_camera_urdf,
             'frame_prefix': frame_prefix,
             'namespace': namespace,
-            'controller_mode': mode,
+            'controller_mode': 'moveit',
         }.items(),
         condition=IfCondition(LaunchConfiguration('launch_control')),
     )
-    servo_node = Node(
-        package='moveit_servo',
-        executable='servo_node',
-        output='screen',
-        parameters=[
-            {'moveit_servo': _load_yaml(f'{cfg}/servo.yaml')},
-            # Read by the acceleration-limiting smoothing filter.
-            {'update_period': 0.02, 'planning_group_name': 'manipulator'},
-            robot_description,
-            robot_description_semantic,
-            kinematics,
-            limits,
-            {'use_sim_time': use_sim_time},
-        ],
-        condition=IfCondition(LaunchConfiguration('servo')),
-    )
-
-    nodes = [move_group, rviz, servo_node]
-    if LaunchConfiguration('leader_servo').perform(context).lower() in ('true', '1'):
-        if mode != 'servo':
-            raise ValueError('leader_servo:=true needs servo:=true')
-        # The arm tracks /leader/joint_states through Servo. It publishes into the void (and its
-        # gripper action isn't ready) until Servo and the controllers are up, which is harmless:
-        # Servo drops commands before it is initialised.
-        nodes.append(
-            Node(
-                package='so_arm_moveit',
-                executable='leader_servo_node',
-                name='leader_servo_node',
-                output='screen',
-                parameters=[{'use_sim_time': use_sim_time}],
-            )
-        )
+    nodes = [move_group, rviz]
 
     # control.launch.py pushes the namespace itself (it inherits our `namespace` config), so it
     # is deliberately outside the namespace group - wrapping it too would double it to /ns/ns.
@@ -351,6 +304,12 @@ def generate_launch_description():
                 default_value='',
                 description='tf frame prefix; empty = "<namespace>/" or none',
             ),
+            DeclareLaunchArgument('wrist_camera_urdf', default_value='true'),
+            DeclareLaunchArgument(
+                'use_mock',
+                default_value='',
+                description='launch_control only: STS driver mock mode',
+            ),
             DeclareLaunchArgument('use_sim_time', default_value='false'),
             DeclareLaunchArgument('rviz', default_value='false'),
             DeclareLaunchArgument(
@@ -365,28 +324,10 @@ def generate_launch_description():
                 description='Also launch so_arm_control control.launch.py',
             ),
             DeclareLaunchArgument(
-                'servo',
-                default_value='false',
-                description='Run MoveIt Servo (streams to forward_position_controller) '
-                'instead of planned execution',
-            ),
-            DeclareLaunchArgument(
-                'leader_servo',
-                default_value='false',
-                description='Also start leader_servo_node: the arm tracks /leader/joint_states '
-                'through Servo (needs servo:=true)',
-            ),
-            DeclareLaunchArgument('wrist_camera_urdf', default_value='true'),
-            DeclareLaunchArgument(
                 'kinematics_solver',
                 default_value='pick_ik',
                 choices=['pick_ik', 'kdl'],
                 description='IK solver for pose goals; kdl is the fallback',
-            ),
-            DeclareLaunchArgument(
-                'use_mock',
-                default_value='',
-                description='launch_control only: STS driver mock mode',
             ),
             OpaqueFunction(function=launch_setup),
         ]

@@ -246,6 +246,34 @@ class TestSeedingAndSpeedCap:
         double._set_active('leader', True)
         assert double._last_output == {'j1': 0.1}
 
+    @pytest.mark.parametrize('select_leader', [True, False])
+    def test_source_change_ramps_from_feedback_at_the_same_speed(self, ros_node, select_leader):
+        inputs = self._two_services()
+        inputs[0]['active'] = not select_leader
+        inputs[0]['latest'] = {'j1': 2.0}
+        inputs[1]['active'] = True
+        inputs[1]['latest'] = {'j1': -2.0}
+        inputs[0]['max_velocity'] = inputs[1]['max_velocity']
+        double = _make_double(ros_node, inputs, max_velocity={'j1': 5.0}, period_s=0.1)
+        double._measured = {'j1': 0.25}
+        double._last_output = {'j1': 0.75}
+
+        double._set_active('leader', select_leader)
+        double._on_timer()
+
+        direction = 1 if select_leader else -1
+        assert double.published[-1].position[0] == pytest.approx(
+            0.25 + direction * inputs[1]['max_velocity'] * 0.1
+        )
+
+    def test_lower_priority_change_does_not_restart_the_active_ramp(self, ros_node):
+        inputs = _activate(self._two_services(), 'leader', 'external')
+        double = _make_double(ros_node, inputs)
+        double._measured = {'j1': 0.25}
+        double._last_output = {'j1': 0.75}
+        double._set_active('external', False)
+        assert double._last_output == {'j1': 0.75}
+
     def test_per_input_speed_cap_limits_the_step(self, ros_node):
         inputs = _activate(self._two_services(), 'external')
         inputs[1]['latest'] = {'j1': 10.0}

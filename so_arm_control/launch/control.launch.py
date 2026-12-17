@@ -27,7 +27,7 @@ from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
-from so_arm_control.utilities import VALID_MODELS
+from so_arm_control.utilities import joint_names_for_variant, VALID_MODELS
 import yaml
 
 # Order of the stiffness coefficients in droop_compensator.yaml.
@@ -235,8 +235,8 @@ def launch_setup(context):
             if 'wrist_roll_joint' in constraints:
                 constraints['wrist_yaw_joint'] = dict(constraints['wrist_roll_joint'])
 
-        names = bridge_params['joint_names']
-        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
+    bridge_params['joint_names'] = joint_names_for_variant(bridge_params['joint_names'], six_dof)
+    bridge_params['hardware_id'] = namespace or model  # same rule as follower.launch.py
 
     droop_profile = 'mujoco' if hardware_type == 'mujoco' else 'mock' if mock_enabled else 'real'
     droop_params = controllers['/**/droop_compensator']['ros__parameters']
@@ -435,19 +435,6 @@ def generate_launch_description():
             description='true/false; empty uses xacro default (false)',
         ),
         DeclareLaunchArgument(
-            'use_sim_time',
-            default_value=PythonExpression(
-                [
-                    "'",
-                    LaunchConfiguration('ros2_control_hardware_type', default='real'),
-                    "' == 'mujoco'",
-                ]
-            ),
-            description=(
-                'Use /clock; defaults to true for MuJoCo ' 'and false for real/mock hardware.'
-            ),
-        ),
-        DeclareLaunchArgument(
             'ros2_control_hardware_type',
             default_value='real',
             description='real or mujoco',
@@ -487,11 +474,24 @@ def generate_launch_description():
             'namespace', default_value='', description='ROS namespace for this arm'
         ),
         DeclareLaunchArgument(
+            'use_sim_time',
+            default_value=PythonExpression(
+                [
+                    "'",
+                    LaunchConfiguration('ros2_control_hardware_type', default='real'),
+                    "' == 'mujoco'",
+                ]
+            ),
+            description=(
+                'Use /clock; defaults to true for MuJoCo ' 'and false for real/mock hardware.'
+            ),
+        ),
+        DeclareLaunchArgument(
             'controller_mode',
             default_value='',
             description=(
                 'Which motion controllers start active (config/controller_modes.yaml): teleop '
-                '(so_arm_controller; empty = the file default_mode), moveit, or servo.'
+                '(so_arm_controller; empty = the file default_mode) or moveit.'
             ),
         ),
     ]
