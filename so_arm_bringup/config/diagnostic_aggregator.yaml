@@ -1,0 +1,11 @@
+# diagnostic_aggregator for follower.launch.py (`diagnostic_aggregator:=true`): groups the arm's
+# diagnostics on /diagnostics into one tree on /diagnostics_agg. Only this launch argument
+# needs the ROS package diagnostic_aggregator; the arm runs without it.
+analyzers:
+  ros__parameters:
+    path: SO-ARM
+    tracking:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Tracking
+      contains: ['tracking']
+      timeout: 5.0

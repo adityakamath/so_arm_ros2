@@ -58,12 +58,12 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'frame_prefix', default_value='', description='tf frame prefix of the follower'
             ),
-            DeclareLaunchArgument('use_sim_time', default_value='false'),
             DeclareLaunchArgument(
                 'wrist_camera_urdf',
                 default_value='true',
                 description='as on the follower (so101 only)',
             ),
+            DeclareLaunchArgument('use_sim_time', default_value='false'),
             DeclareLaunchArgument(
                 'kinematics_solver', default_value='pick_ik', choices=['pick_ik', 'kdl']
             ),

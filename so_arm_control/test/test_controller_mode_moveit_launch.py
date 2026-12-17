@@ -37,7 +37,6 @@ class TestMoveitMode(unittest.TestCase):
             'arm_trajectory_controller': 'active',
             'gripper_controller': 'active',
             'so_arm_controller': 'inactive',
-            'forward_position_controller': 'inactive',
         }
         states = controller_states(self._node, want=want)
         for name, state in want.items():

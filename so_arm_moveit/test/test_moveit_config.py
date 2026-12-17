@@ -193,21 +193,7 @@ def test_no_enabled_link_pair_touches_in_any_pose_the_arm_starts_from_or_goes_to
 def test_non_adjacent_exclusions_are_only_the_audited_model_exceptions(case):
     """A pair touching at the reference pose must not silently become a new exemption."""
     adjacent = {frozenset((j['parent'], j['child'])) for j in case.checker._joints.values()}
-    if 'wrist_camera_mount_link' in case.links:
-        expected = {
-            frozenset(('moving_jaw_link', 'wrist_camera_mount_link')),
-        }
-    else:
-        expected = set()
-    if case.model == 'so101':
-        if not case.six_dof:
-            expected.add(frozenset(('moving_jaw_link', 'wrist_link')))
-            if 'wrist_camera_mount_link' in case.links:
-                expected.add(frozenset(('wrist_link', 'wrist_camera_mount_link')))
-        elif 'wrist_camera_mount_link' in case.links:
-            expected.add(frozenset(('wrist_yaw_link', 'wrist_camera_mount_link')))
-    else:
-        expected.add(frozenset(('base_link', 'upper_arm_link')))
+    expected = set() if case.model == 'so101' else {frozenset(('base_link', 'upper_arm_link'))}
     assert case.disabled - adjacent == expected
 
 
@@ -230,8 +216,9 @@ def test_adjacent_mesh_overlaps_stay_within_the_existing_joint_tolerance(case):
             assert depth <= case.checker._collision_margin, (pair, angle, depth)
 
 
-def test_servo_proximity_exclusions_have_no_contact_across_relative_joint_samples(so101_case):
-    case = so101_case  # the SO100 has no Servo-specific proximity exclusions
+def test_wrist_and_camera_pairs_never_touch_across_relative_joint_samples(so101_case):
+    """These pairs sit close together but must never touch, or they would block planning."""
+    case = so101_case  # the SO100 has no wrist or camera pairs
     pairs = [] if case.six_dof else [('moving_jaw_link', 'wrist_link')]
     if 'wrist_camera_mount_link' in case.links:
         pairs += [('moving_jaw_link', 'wrist_camera_mount_link')]

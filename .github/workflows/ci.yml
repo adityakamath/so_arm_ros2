@@ -60,6 +60,7 @@ jobs:
             ros-${{ matrix.ros_distro }}-controller-manager \
             ros-${{ matrix.ros_distro }}-controller-manager-msgs \
             ros-${{ matrix.ros_distro }}-cv-bridge \
+            ros-${{ matrix.ros_distro }}-diagnostic-aggregator \
             ros-${{ matrix.ros_distro }}-diagnostic-msgs \
             ros-${{ matrix.ros_distro }}-hardware-interface \
             ros-${{ matrix.ros_distro }}-joint-state-broadcaster \
@@ -72,7 +73,6 @@ jobs:
             ros-${{ matrix.ros_distro }}-moveit-msgs \
             ros-${{ matrix.ros_distro }}-moveit-planners-ompl \
             ros-${{ matrix.ros_distro }}-moveit-ros-move-group \
-            ros-${{ matrix.ros_distro }}-moveit-servo \
             ros-${{ matrix.ros_distro }}-moveit-simple-controller-manager \
             ros-${{ matrix.ros_distro }}-parallel-gripper-controller \
             ros-${{ matrix.ros_distro }}-pick-ik \
@@ -183,7 +183,7 @@ jobs:
       - name: pytest (so_arm_moveit)
         # The launch file's helpers, plus launch_testing tests that run the real stack (control on
         # the mock STS hardware + move_group, MoveIt installed above) and plan/execute through
-        # /move_action: mode switching, joint goals, named states, a namespaced stack, Servo jog.
+        # /move_action: mode switching, joint goals, named states, and a namespaced stack.
         # One pytest invocation per file, like the steps above: each launch test owns the ROS
         # graph while it runs.
         run: |

@@ -5,6 +5,9 @@
 
 /**/joint_state_switch_node:
   ros__parameters:
+    output_topic: joint_commands  # joint_trajectory_bridge's input
+    publish_rate: 50.0  # matches controller_manager's update_rate (control.yaml)
+    estop_status_topic: emergency_stop_active  # this namespace's own bool_toggle_node
     # Where your own node publishes joint positions: sensor_msgs/JointState with joint names and
     # positions, any subset of the arm's joints (the rest hold their position).
     ext.topic: joint_commands_ext
@@ -16,3 +19,12 @@
   ros__parameters:
     # Seconds to wait for the controller manager when switching.
     service_timeout: 5.0
+
+# The hardware e-stop toggle (bool_toggle_node); follower.launch.py passes `toggles`.
+/**/bool_toggle_node:
+  ros__parameters:
+    emergency_stop:
+      trigger_service: emergency_stop_toggle
+      target_service: emergency_stop  # served by sts_hardware_interface, outside so_arm_control
+      initial_state: false
+      publish_status_topic: emergency_stop_active

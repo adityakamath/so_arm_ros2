@@ -11,7 +11,7 @@ The node switches the compensator off, sweeps rest -> ready -> rest `rounds` tim
 friction_offset and bias, writes them into droop_compensator.yaml, retunes the running controller
 with them, and sweeps `verify_rounds` more times with the compensator on to check the error fell.
 Needs MoveIt installed (see so_arm_moveit's README), like follower.launch.py's moveit mode. See
-droop_calibration_node.py and so_arm_control's README ("Fitting your arm").
+droop_calibration_node.py and so_arm_control's README ("Automated fitting").
 """
 
 from launch import LaunchDescription

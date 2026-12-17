@@ -30,9 +30,9 @@ dist/
 *~
 .DS_Store
 
-# Generated URDF (keep xacro sources, ignore regenerated static URDFs if desired)
-# Uncomment to ignore auto-generated static URDFs:
-# *.urdf
+# The pre-built URDFs (so_arm_description/urdf/*/*.urdf) and MuJoCo models (so_arm_mujoco/mjcf/*.xml)
+# are generated from the xacro files but tracked on purpose: tests check that they match, and they
+# are used without a build step. Regenerate and commit them together with any xacro change.
 
 # Compiled shared objects
 *.so
@@ -45,3 +45,12 @@ test_results/
 # tracked via so_arm_bringup/recordings/.gitkeep)
 so_arm_bringup/recordings/*
 !so_arm_bringup/recordings/.gitkeep
+
+# Tool caches
+.ruff_cache/
+.pytest_cache/
+
+# Local run output, never pushed
+MUJOCO_LOG.TXT
+# droop_calibration.launch.py writes its CSVs, saved configs and report.json here by default
+droop_calibration/

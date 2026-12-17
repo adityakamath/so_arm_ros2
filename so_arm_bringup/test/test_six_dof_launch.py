@@ -29,7 +29,7 @@ from rclpy.parameter import Parameter
 from rclpy.wait_for_message import wait_for_message
 from sensor_msgs.msg import JointState
 from so_arm_control.utilities.ros import ROBOT_DESCRIPTION_QOS
-from std_msgs.msg import Float64, Float64MultiArray, String
+from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 
 NAMESPACE = 'six'
@@ -133,23 +133,9 @@ def generate_test_description(scenario):
     }
     if mode == 'teleop':
         stack = include('so_arm_bringup', 'teleop.launch.py')
-    elif mode == 'moveit':
+    else:
         stack = include(
             'so_arm_bringup', 'follower.launch.py', kinematics_solver=case['solver']
-        )
-    else:
-        # follower.launch.py has no Servo option (too slow for tracking); Servo is still a
-        # move_group.launch.py option, so start the stack the way that launch would.
-        stack = launch.actions.GroupAction(
-            [
-                include('so_arm_control', 'control.launch.py', controller_mode='servo'),
-                include(
-                    'so_arm_moveit',
-                    'move_group.launch.py',
-                    servo='true',
-                    kinematics_solver=case['solver'],
-                ),
-            ]
         )
     group = launch.actions.GroupAction(
         [launch_ros.actions.PushRosNamespace(case['parent']), stack]
@@ -213,7 +199,6 @@ class TestSixDofStack(unittest.TestCase):
                 'state_interfaces_broadcaster': 'active',
                 'so_arm_controller': 'active' if self.mode == 'teleop' else 'inactive',
                 'arm_trajectory_controller': 'active' if self.mode == 'moveit' else 'inactive',
-                'forward_position_controller': 'inactive',
                 'gripper_controller': 'inactive' if self.mode == 'teleop' else 'active',
             }
         )
@@ -296,28 +281,16 @@ class TestSixDofStack(unittest.TestCase):
         if self.mode == 'moveit':
             self.plan_yaw()
             return
-        if self.mode == 'teleop':
-            client = self.node.create_client(SetBool, f'{self.prefix}/joint_state_switch')
-            self.assertTrue(client.wait_for_service(timeout_sec=30))
-            future = client.call_async(SetBool.Request(data=True))
-            rclpy.spin_until_future_complete(self.node, future, timeout_sec=10)
-            self.assertTrue(future.result().success)
-            self.node.destroy_client(client)
-            pub = self.node.create_publisher(JointState, f'{self.prefix}/joint_commands_gui', 10)
-            names = [*self.arm, 'gripper_joint']
-            positions = [
-                0.25 if n == self.test_joint else self.start_pose.get(n, 0.0) for n in names
-            ]
-            command = JointState(name=names, position=positions)
-        else:
-            pub = self.node.create_publisher(
-                Float64MultiArray, f'{self.prefix}/forward_position_controller/commands', 10
-            )
-            command = Float64MultiArray(
-                data=[
-                    0.25 if n == self.test_joint else self.start_pose.get(n, 0.0) for n in self.arm
-                ]
-            )
+        client = self.node.create_client(SetBool, f'{self.prefix}/joint_state_switch')
+        self.assertTrue(client.wait_for_service(timeout_sec=30))
+        future = client.call_async(SetBool.Request(data=True))
+        rclpy.spin_until_future_complete(self.node, future, timeout_sec=10)
+        self.assertTrue(future.result().success)
+        self.node.destroy_client(client)
+        pub = self.node.create_publisher(JointState, f'{self.prefix}/joint_commands_gui', 10)
+        names = [*self.arm, 'gripper_joint']
+        positions = [0.25 if n == self.test_joint else self.start_pose.get(n, 0.0) for n in names]
+        command = JointState(name=names, position=positions)
         measured = {}
         sub = self.node.create_subscription(
             JointState,

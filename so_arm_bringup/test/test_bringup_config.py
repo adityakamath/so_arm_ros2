@@ -242,8 +242,6 @@ class TestFollowerLaunchArgs:
         # Joystick teleop and record/replay are the separate teleop.launch.py.
         output = _show_arguments('so_arm_bringup', 'follower.launch.py')
         assert 'replay_loops' not in output
-        # MoveIt Servo is too slow for tracking; it is only a move_group.launch.py option now.
-        assert "'servo':" not in output
         assert "'mode':" not in output
 
     def test_leader_modes_start_in_moveit_mode_and_track_at_start(self):
