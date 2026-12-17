@@ -27,7 +27,7 @@ from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
-from so_arm_control.utilities import joint_names_for_variant, VALID_MODELS
+from so_arm_control.utilities import load_config, VALID_MODELS
 import yaml
 
 # Order of the stiffness coefficients in droop_compensator.yaml.
@@ -95,14 +95,14 @@ def launch_setup(context):
     # Load each source configuration once. Only the in-memory controller copy changes.
     with open(f'{pkg_desc}/config/urdf_config.yaml') as stream:
         urdf_args = yaml.safe_load(stream)
-    with open(f'{pkg_ctrl}/config/control.yaml') as stream:
-        controllers = yaml.safe_load(stream)
+    controllers = load_config(f'{pkg_ctrl}/config/control.yaml', six_dof)
     with open(f'{pkg_ctrl}/config/droop_compensator.yaml') as stream:
         droop_profiles = yaml.safe_load(stream)[model]
     with open(f'{pkg_ctrl}/config/controller_modes.yaml') as stream:
         modes = yaml.safe_load(stream)
-    with open(f'{pkg_ctrl}/config/joint_trajectory_bridge.yaml') as stream:
-        bridge_params = yaml.safe_load(stream)['/**/joint_trajectory_bridge']['ros__parameters']
+    bridge_params = load_config(f'{pkg_ctrl}/config/joint_trajectory_bridge.yaml', six_dof)[
+        '/**/joint_trajectory_bridge'
+    ]['ros__parameters']
 
     controller_mode = (
         LaunchConfiguration('controller_mode').perform(context) or modes['default_mode']
@@ -179,10 +179,11 @@ def launch_setup(context):
             )
 
     # Build the URDF once and give exactly that description to both ROS nodes.
-    # The normal arm keeps roll=5/gripper=6; 6DOF uses yaw=5/roll=6/gripper=7.
+    # The normal arm keeps roll=5/gripper=6; 6DOF uses yaw=5/roll=6/gripper=7: leave the two
+    # motor IDs out, and the xacro takes the *_6dof_motor_id ones.
     if six_dof:
-        for joint, default in [('wrist_roll', 6), ('gripper', 7)]:
-            urdf_args[f'{joint}_motor_id'] = urdf_args.get(f'{joint}_6dof_motor_id', default)
+        urdf_args.pop('wrist_roll_motor_id', None)
+        urdf_args.pop('gripper_motor_id', None)
 
     if serial_port:
         urdf_args['serial_port'] = serial_port
@@ -220,22 +221,6 @@ def launch_setup(context):
     urdf = subprocess.run(command, capture_output=True, text=True, check=True).stdout
     robot_description = {'robot_description': ParameterValue(urdf, value_type=str)}
 
-    # Extend controller joint lists for the optional wrist. The three compensated
-    # joints and their fitted coefficients retain their existing order.
-    if six_dof:
-        for node in controllers.values():
-            params = node.get('ros__parameters', {})
-            for field in ('joints', 'command_joints'):
-                names = params.get(field, [])
-                for roll in ('wrist_roll_joint', 'droop_compensator/wrist_roll_joint'):
-                    yaw = roll.replace('wrist_roll_joint', 'wrist_yaw_joint')
-                    if roll in names and yaw not in names:
-                        names.insert(names.index(roll), yaw)
-            constraints = params.get('constraints', {})
-            if 'wrist_roll_joint' in constraints:
-                constraints['wrist_yaw_joint'] = dict(constraints['wrist_roll_joint'])
-
-    bridge_params['joint_names'] = joint_names_for_variant(bridge_params['joint_names'], six_dof)
     bridge_params['hardware_id'] = namespace or model  # same rule as follower.launch.py
 
     droop_profile = 'mujoco' if hardware_type == 'mujoco' else 'mock' if mock_enabled else 'real'

@@ -1,17 +1,38 @@
 """Lightweight joint-message and URDF helpers shared by arm control nodes."""
 
 import math
+from pathlib import Path
 import xml.etree.ElementTree as ElementTree
+
+import yaml
 
 VALID_MODELS = ('so100', 'so101')
 
 
-def joint_names_for_variant(joint_names: list[str], six_dof: bool) -> list[str]:
-    """Return the configured bridge joints, including the optional wrist yaw."""
-    names = list(joint_names)
-    if six_dof and 'wrist_yaw_joint' not in names:
-        names.insert(names.index('wrist_roll_joint'), 'wrist_yaw_joint')
-    return names
+def deep_merge(base: dict, overlay: dict) -> dict:
+    """Return `base` with `overlay` merged in: maps merge key by key, anything else is replaced."""
+    merged = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def load_config(path, six_dof: bool = False) -> dict:
+    """
+    Return the YAML file at `path`.
+
+    With `six_dof`, the section of `six_dof.yaml` (in the same folder) that is named after the
+    file is merged over it, so the file itself stays the stock-wrist version.
+    """
+    path = Path(path)
+    config = yaml.safe_load(path.read_text(encoding='utf-8'))
+    if six_dof:
+        overlay = yaml.safe_load((path.parent / 'six_dof.yaml').read_text(encoding='utf-8'))
+        config = deep_merge(config, overlay.get(path.name, {}))
+    return config
 
 
 def joint_positions(message) -> dict[str, float]:
