@@ -1,0 +1,31 @@
+# SO101 with the 6-DoF wrist (`6dof:=true`): what differs from the stock wrist. Each top-level key
+# is a file in this folder; move_group.launch.py merges that section over the file (maps merge,
+# lists are replaced).
+joint_limits.yaml:
+  joint_limits:
+    # Commissioning cap for the heavier wrist, not a measured fit: every arm joint is limited to
+    # 20 rad/s^2. The yaw joint is the roll joint's entry with the same cap (a test checks this).
+    shoulder_pan_joint: {max_acceleration: 20.0}
+    shoulder_lift_joint: {max_acceleration: 20.0}
+    elbow_flex_joint: {max_acceleration: 20.0}
+    wrist_flex_joint: {max_acceleration: 20.0}
+    wrist_roll_joint: {max_acceleration: 20.0}
+    wrist_yaw_joint:
+      has_velocity_limits: true
+      max_velocity: 8.07
+      has_acceleration_limits: true
+      max_acceleration: 20.0
+      has_jerk_limits: true
+      max_jerk: 200.0
+
+# pick_ik gives position and orientation equal weight with six joints.
+kinematics_pick_ik.yaml:
+  manipulator:
+    rotation_scale: 1.0
+
+moveit_controllers.yaml:
+  moveit_simple_controller_manager:
+    arm_trajectory_controller:
+      joints:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint]

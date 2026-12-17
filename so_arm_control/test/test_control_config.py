@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 
+from so_arm_control.utilities import deep_merge, load_config
 import yaml
 
 # Resolve source package root (works with both symlink-install and regular install).
@@ -300,3 +301,64 @@ class TestTeleopLaunchArgs:
         output = _show_arguments('so_arm_control', 'teleop.launch.py')
         for arg in self.EXPECTED_ARGS:
             assert arg in output, f"Expected argument '{arg}' not in teleop.launch.py"
+
+
+# ── six_dof.yaml ─────────────────────────────────────────────────────────────
+
+
+def _with_yaw(names):
+    """Return the stock joint list with the 6-DoF wrist's yaw joint before the roll joint."""
+    result = []
+    for name in names:
+        if name.endswith('wrist_roll_joint'):
+            result.append(name.replace('wrist_roll_joint', 'wrist_yaw_joint'))
+        result.append(name)
+    return result
+
+
+class TestSixDofOverlay:
+    """The overlay repeats the stock lists with yaw added; these tests keep the two in step."""
+
+    def setup_method(self):
+        self.overlay = _load('six_dof.yaml')
+
+    def test_every_section_names_a_config_file_in_this_folder(self):
+        for name in self.overlay:
+            assert os.path.exists(os.path.join(_CFG, name)), name
+
+    def test_every_joint_list_with_a_roll_joint_has_a_matching_overlay_list(self):
+        overlay = self.overlay['control.yaml']
+        for node, section in _load('control.yaml').items():
+            params = section.get('ros__parameters', {}) if isinstance(section, dict) else {}
+            for field in ('joints', 'command_joints'):
+                names = params.get(field, [])
+                if any(name.endswith('wrist_roll_joint') for name in names):
+                    merged = overlay[f'/**/{node}']['ros__parameters'][field]
+                    assert merged == _with_yaw(names), f'{node}.{field}'
+
+    def test_yaw_has_the_same_tracking_goal_as_roll(self):
+        stock = _load('control.yaml')['arm_trajectory_controller']['ros__parameters']
+        overlay = self.overlay['control.yaml']['/**/arm_trajectory_controller']
+        overlay = overlay['ros__parameters']
+        constraints = stock['constraints']
+        assert overlay['constraints']['wrist_yaw_joint'] == constraints['wrist_roll_joint']
+
+    def test_bridge_joints_are_the_stock_ones_with_yaw(self):
+        stock = _load('joint_trajectory_bridge.yaml')['joint_trajectory_bridge']
+        stock = stock['ros__parameters']
+        overlay = self.overlay['joint_trajectory_bridge.yaml']['/**/joint_trajectory_bridge']
+        assert overlay['ros__parameters']['joint_names'] == _with_yaw(stock['joint_names'])
+
+    def test_load_config_merges_the_overlay_only_for_the_six_dof_variant(self):
+        path = os.path.join(_CFG, 'control.yaml')
+        stock = yaml.safe_load(open(path))
+        assert load_config(path) == stock
+        merged = load_config(path, six_dof=True)['/**/so_arm_controller']['ros__parameters']
+        assert 'wrist_yaw_joint' in merged['joints']
+        assert 'wrist_yaw_joint' not in stock['/**/so_arm_controller']['ros__parameters']['joints']
+
+    def test_deep_merge_merges_maps_and_replaces_lists(self):
+        base = {'a': {'x': 1, 'y': [1, 2]}, 'b': 2}
+        merged = deep_merge(base, {'a': {'y': [3], 'z': 4}})
+        assert merged == {'a': {'x': 1, 'y': [3], 'z': 4}, 'b': 2}
+        assert base == {'a': {'x': 1, 'y': [1, 2]}, 'b': 2}

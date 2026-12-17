@@ -30,7 +30,7 @@ from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
-from so_arm_control.utilities import joint_names_for_variant
+from so_arm_control.utilities import load_config
 import yaml
 
 
@@ -73,8 +73,7 @@ def build_srdf(urdf: str, extras: str, model: str, six_dof: bool) -> str:
     for element in ET.fromstring(f'<extras>{extras}</extras>'):
         if element.tag == 'disable_collisions':
             first, second = element.get('link1'), element.get('link2')
-            # Old wrist exceptions do not apply to the replacement wrist.
-            if {first, second} <= links and not (six_dof and 'wrist_link' in (first, second)):
+            if {first, second} <= links:
                 exclusions[frozenset((first, second))] = (
                     first,
                     second,
@@ -134,9 +133,9 @@ def launch_setup(context):
     # so mock_components avoids needing a MuJoCo model path.
     with open(f'{pkg_desc}/config/urdf_config.yaml') as config_file:
         urdf_args = yaml.safe_load(config_file)
-    if six_dof:
-        for joint, default in [('wrist_roll', 6), ('gripper', 7)]:
-            urdf_args[f'{joint}_motor_id'] = urdf_args.get(f'{joint}_6dof_motor_id', default)
+    if six_dof:  # the xacro takes the *_6dof_motor_id ones when these two are left out
+        urdf_args.pop('wrist_roll_motor_id', None)
+        urdf_args.pop('gripper_motor_id', None)
     urdf_args['ros2_control_hardware_type'] = 'mock_components'
     if model == 'so101':
         urdf_args.update(
@@ -163,21 +162,11 @@ def launch_setup(context):
 
     cfg = f'{pkg_moveit}/config'
     solver = LaunchConfiguration('kinematics_solver').perform(context)
-    kinematics = {'robot_description_kinematics': _load_yaml(f'{cfg}/kinematics_{solver}.yaml')}
-    if six_dof and solver == 'pick_ik':
-        kinematics['robot_description_kinematics']['manipulator']['rotation_scale'] = 1.0
-    planning_limits = _load_yaml(f'{cfg}/joint_limits.yaml')
-    if six_dof:
-        joints = planning_limits['joint_limits']
-        joints['wrist_yaw_joint'] = dict(joints['wrist_roll_joint'])
-        # Provisional commissioning cap for the heavier wrist, not a measured fit.
-        for name, joint in joints.items():
-            if name != 'gripper_joint':
-                joint['max_acceleration'] = min(joint['max_acceleration'], 20.0)
-    limits = {'robot_description_planning': planning_limits}
-    controllers = _load_yaml(f'{cfg}/moveit_controllers.yaml')
-    arm_controller = controllers['moveit_simple_controller_manager']['arm_trajectory_controller']
-    arm_controller['joints'] = joint_names_for_variant(arm_controller['joints'], six_dof)
+    kinematics = {
+        'robot_description_kinematics': load_config(f'{cfg}/kinematics_{solver}.yaml', six_dof)
+    }
+    limits = {'robot_description_planning': load_config(f'{cfg}/joint_limits.yaml', six_dof)}
+    controllers = load_config(f'{cfg}/moveit_controllers.yaml', six_dof)
     pipelines = {
         'planning_pipelines': ['ompl'],
         'default_planning_pipeline': 'ompl',

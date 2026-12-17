@@ -56,7 +56,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
-from so_arm_control.utilities import joint_names_for_variant, VALID_MODELS
+from so_arm_control.utilities import load_config, VALID_MODELS
 import yaml
 
 LEADERS = ('', 'false', 'local', 'remote')  # '' and 'false' both mean no leader
@@ -137,9 +137,10 @@ def launch_setup(context):
     # publishes emergency_stop_active, which the switch and the bridge both obey.
     with open(share('so_arm_control', 'config', 'controller_modes.yaml')) as stream:
         controller_modes = yaml.safe_load(stream)['modes']
-    with open(share('so_arm_control', 'config', 'joint_trajectory_bridge.yaml')) as stream:
-        bridge_params = yaml.safe_load(stream)['/**/joint_trajectory_bridge']['ros__parameters']
-    bridge_joints = joint_names_for_variant(bridge_params['joint_names'], six_dof == 'true')
+    bridge_params = load_config(
+        share('so_arm_control', 'config', 'joint_trajectory_bridge.yaml'), six_dof == 'true'
+    )['/**/joint_trajectory_bridge']['ros__parameters']
+    bridge_joints = bridge_params['joint_names']
     user_config = [cfg('tracking_config')] if cfg('tracking_config') else []
 
     def tracking_nodes() -> list:

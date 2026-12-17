@@ -1,0 +1,9 @@
+# SO101 with the 6-DoF wrist (`6dof:=true`): what differs from the stock wrist. Each top-level key
+# is a file in this folder; record_replay.launch.py merges that section over the file (maps merge,
+# lists are replaced).
+record_replay.yaml:
+  /**/record_replay_node:
+    ros__parameters:
+      joint_names:
+        [shoulder_pan_joint, shoulder_lift_joint, elbow_flex_joint, wrist_flex_joint,
+         wrist_yaw_joint, wrist_roll_joint, gripper_joint]
