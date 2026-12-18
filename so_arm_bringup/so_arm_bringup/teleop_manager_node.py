@@ -13,7 +13,7 @@ This node owns the switch between them, as one SetBool service:
 
 Starting teleop is refused while the e-stop is active and while MoveIt is executing a
 trajectory. The latched `teleop_active` topic tells everything else (joint_state_switch_node,
-leader_watchdog_node, clients) which of the two is in control. `initial_teleop` starts teleop
+source_watchdog_node, clients) which of the two is in control. `initial_teleop` starts teleop
 once everything is up (follower.launch.py's `teleop` argument).
 """
 

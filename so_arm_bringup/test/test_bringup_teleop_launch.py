@@ -111,7 +111,7 @@ class TestComposedStack(unittest.TestCase):
             f'missing nodes: {expected - set(self._node.get_node_names())}',
         )
 
-    def test_the_external_input_is_the_active_one(self):
+    def test_the_joystick_input_is_the_active_one(self):
         seen = []
         self._node.create_subscription(
             String,
@@ -120,13 +120,13 @@ class TestComposedStack(unittest.TestCase):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
         self.assertTrue(self._wait(lambda: seen, 30.0), 'no active_joint_input from the switch')
-        self.assertEqual(seen[-1], 'ext')
+        self.assertEqual(seen[-1], 'joystick')
 
-    def test_ik_publishes_a_full_command_on_joint_commands_ext(self):
+    def test_ik_publishes_a_full_command_on_joint_commands_joystick(self):
         commands = []
         self._node.create_subscription(
             JointState,
-            '/joint_commands_ext',
+            '/joint_commands_joystick',
             commands.append,
             QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT),
         )

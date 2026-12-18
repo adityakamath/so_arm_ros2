@@ -80,8 +80,9 @@ ros2 launch so_arm_moveit move_group.launch.py
 `follower.launch.py` supports both MoveIt and tracking:
 
 - `teleop:=false` (default): MoveIt can plan and execute.
-- `teleop:=true` at launch, or the `teleop` service: track the leader
-  (`leader:=true`) or your own node's commands.
+- `teleop:=true` at launch, or the `teleop` service: `so_arm_controller` writes the joint
+  positions from the leader, the joystick, your autonomous node or the debug sliders (see the
+  `autonomous`, `debug` and `use_leader` switches in the bringup README).
   - MoveIt's controllers stop, so plans cannot execute until `teleop` is set to false
     (`{data: false}`).
   - `move_group` and RViz keep running and plan from the measured pose.

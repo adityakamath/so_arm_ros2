@@ -70,7 +70,7 @@ _PYTHON_NODES = (
     'bool_toggle_node',
     'joint_state_switch_node',
     'joint_trajectory_bridge',
-    'leader_watchdog_node',
+    'source_watchdog_node',
     'record_replay_node',
     'target_visualizer_node',
     'teleop_ik_node',

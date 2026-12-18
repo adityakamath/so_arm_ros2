@@ -18,7 +18,7 @@ flowchart LR
 | Path | Purpose |
 |------|---------|
 | `launch/control.launch.py` | The control stack: `robot_state_publisher`, controller manager, `droop_compensator`, `so_arm_controller`, `joint_trajectory_bridge` |
-| `launch/teleop.launch.py` | Joystick Cartesian IK teleop and gripper control for a running follower: `joy_teleop`, `teleop_ik_node` and `target_visualizer_node`, publishing on `joint_commands_ext` |
+| `launch/teleop.launch.py` | Joystick Cartesian IK teleop and gripper control for a running follower: `joy_teleop`, `teleop_ik_node` and `target_visualizer_node`, publishing on `joint_commands_joystick` |
 | `config/control.yaml` | Controller manager (50 Hz), `so_arm_controller` (joint trajectory), the MoveIt-mode controllers (`arm_trajectory_controller`, `gripper_controller`), the `droop_compensator` controller |
 | `config/controller_modes.yaml` | Which motion controllers are active in each [controller mode](#controller-modes) |
 | `config/droop_compensator.yaml` | The arm-specific values of the [droop compensator](#droop-compensator): the file to edit for your own arm |
@@ -54,7 +54,7 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + cubes/tray
 ```
 
-`teleop.launch.py` starts only the joystick IK nodes. They publish on `joint_commands_ext`, so run them next to a follower in teleop mode, which does the control and the writing to the hardware. For example, in two terminals:
+`teleop.launch.py` starts only the joystick IK nodes (`joy_teleop` always runs inside the follower). They publish on `joint_commands_joystick`, so run them next to a follower in teleop mode with the joystick as the source (`autonomous:=false debug:=false use_leader:=false`, or the `use_leader` toggle), which does the control and the writing to the hardware. For example, in two terminals:
 
 ```bash
 ros2 launch so_arm_bringup follower.launch.py teleop:=true use_leader:=false
@@ -312,9 +312,9 @@ flowchart LR
     CTL --> HW["sts_hardware_interface<br/>servos"]
 ```
 
-- `teleop_ik_node` (joystick Cartesian IK) publishes to `joint_commands_ext`, the follower's
-  external input.
-- `joint_state_switch_node` selects one by priority (in the follower: `rest` > `leader` > `ext`) and ramps to it:
+- `teleop_ik_node` (joystick Cartesian IK) publishes to `joint_commands_joystick`, the
+  follower's joystick source.
+- `joint_state_switch_node` forwards the source that the `autonomous`, `debug` and `use_leader` switches choose (`rest` outranks them while the watchdog's fallback is active) and ramps to it:
   - Joint velocity limits apply; `<input>.max_velocity` can cap an input lower.
   - `joint_states_topic` makes a newly selected input ramp from the measured pose.
 - `joint_trajectory_bridge_node` checks self-collision against the SRDF exclusions before
@@ -325,7 +325,7 @@ The small support nodes:
 | Node | What it does |
 |------|--------------|
 | `bool_toggle_node` | Turns a joystick button press into a toggle: `/emergency_stop` and `/joint_state_switch` flip on each press, and stay in sync when the services are called from elsewhere |
-| `joint_state_switch_node` | Selects between input sources by priority and republishes the winner. `so_arm_bringup`'s `follower.launch.py` uses it with `rest`, `leader` (the `use_leader` service) and `ext` (your node) inputs, and it only outputs while `teleop_manager_node`'s `teleop_active` topic is true |
+| `joint_state_switch_node` | Forwards the one source that three SetBool switches choose (`autonomous`: `ext`; else `debug`: `debug`; else `use_leader`: `leader` or `joystick`), with a `rest` override, and republishes it speed-limited. `so_arm_bringup`'s `follower.launch.py` uses it, and it only outputs while `teleop_manager_node`'s `teleop_active` topic is true |
 | `target_visualizer_node` | Publishes an RViz marker for the IK target, colour-coded by state (e-stop, IK teleop driving) |
 
 While e-stopped, `teleop_ik_node` tracks the arm's live pose as its target, so releasing e-stop holds the arm where it was left by hand instead of snapping back. In `mujoco` mode, `mujoco_ros2_control`'s own control node runs the simulation instead of `ros2_control_node`, and loads `so_arm_mujoco`'s `config/mujoco_ros2_control_plugins*.yaml` for the simulated `/emergency_stop` and wrist camera.

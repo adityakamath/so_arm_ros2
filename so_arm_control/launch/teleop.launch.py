@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
-SO-ARM joystick IK + gripper teleop for a follower stack that is already running.
+SO-ARM joystick IK + gripper for a follower stack that is already running.
 
-Starts only the teleop nodes: joy_teleop, teleop_ik_node and target_visualizer_node. They publish
-joint positions on joint_commands_ext, the external input of so_arm_bringup's follower.launch.py.
-Start the follower in teleop mode first (teleop:=true use_leader:=false, or the
-`teleop` service); it does the control, the droop compensation and the writing to the hardware,
-the mock or MuJoCo. This file starts no controller, no joint-state switch and no e-stop node.
-The joy node is not started either: run `ros2 run joy joy_node` on the machine with the
-controller plugged in. so_arm_bringup's teleop.launch.py starts both in one command.
+Starts only teleop_ik_node and target_visualizer_node. teleop_ik_node integrates the target twist
+that joy_teleop publishes (joy_teleop always runs inside so_arm_bringup's follower.launch.py, which
+also has the buttons that switch modes) and publishes joint positions on joint_commands_joystick,
+the follower's joystick source. Start the follower first, then make the joystick the writing
+source: teleop:=true use_leader:=false autonomous:=false (or the `teleop`, `use_leader` and
+`autonomous` services, or the joystick buttons). The follower does the control, the droop
+compensation and the writing to the hardware, the mock or MuJoCo. This file starts no controller,
+no joint-state switch and no e-stop node. The joy node is not started either: run
+`ros2 run joy joy_node` on the machine with the controller plugged in. so_arm_bringup's
+teleop.launch.py starts the follower and this in one command.
 """
 
 from launch import LaunchDescription
@@ -39,7 +42,6 @@ def launch_setup(context):
     # Under a namespace, robot_state_publisher publishes TF frames under this
     # same prefix (see control.launch.py) - these nodes' frame params must match, or TF
     # lookups/broadcasts against the robot's actual tree silently fail to resolve.
-    joy_frame_overrides = {}
     ik_frame_overrides = {'6dof': six_dof}
     if LaunchConfiguration('pgripper').perform(context) == 'true':
         # The pinion is fully open at its lower limit; the stock claw's midpoint would leave the
@@ -47,9 +49,6 @@ def launch_setup(context):
         ik_frame_overrides['gripper_open_fraction'] = 0.0
     visualizer_frame_overrides = {}
     if frame_prefix:
-        joy_frame_overrides = {
-            'teleop.axis_mappings.header-frame_id.value': f'{frame_prefix}base_footprint',
-        }
         ik_frame_overrides.update(
             {
                 'default_parent_frame': f'{frame_prefix}base_footprint',
@@ -67,30 +66,12 @@ def launch_setup(context):
                 PushRosNamespace(namespace),
                 SetParameter(name='use_sim_time', value=LaunchConfiguration('use_sim_time')),
                 Node(
-                    package='joy_teleop',
-                    executable='joy_teleop',
-                    name='joy_teleop',
-                    output='screen',
-                    parameters=[config, joy_frame_overrides],
-                ),
-                Node(
                     package='so_arm_control',
                     executable='teleop_ik_node',
                     name='teleop_ik_node',
                     output='screen',
                     parameters=[config, ik_frame_overrides],
                 ),
-                # bool_toggle_node, joint_state_switch_node, target_visualizer_node: one
-                # process, one
-                # MultiThreadedExecutor - none of these touch the actuation path or need an
-                # isolated
-                # numpy ABI (unlike teleop_ik_node above), and they always launch together
-                # anyway. See
-                # teleop_support_node.py's own docstring.
-                # No name= here: each of the three keeps its own hardcoded node name in code, and
-                # launch_ros's name= would emit a bare -r __node:=<name> remap that renames every
-                # rclpy.Node in the process to it - breaking all three nodes' /**/<own_name>:
-                # yaml lookup.
                 Node(
                     package='so_arm_control',
                     executable='target_visualizer_node',

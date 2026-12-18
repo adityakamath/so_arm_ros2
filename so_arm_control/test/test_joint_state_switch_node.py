@@ -1,71 +1,111 @@
 #!/usr/bin/env python3
 """
-Node-level unit tests for JointStateSwitchNode's priority-ordered, velocity-limited switching.
+Node-level unit tests for JointStateSwitchNode's source tree and velocity-limited ramp.
 
-Covers _active_input_name, _set_active, _handle, and the timer-driven velocity-limited ramp
-in _on_timer, plus one real-construction smoke test (TestRealConstruction) that exercises the
-actual __init__ via its parameter_overrides passthrough - this is what would have caught
-_own_switch_cb/_on_observed_event being referenced but undefined, a bug the __new__()-double
-tests below cannot see since they never run __init__ at all.
+`resolve_source` is the tree itself: autonomous > debug > leader > joystick. The node tests cover
+the real construction (TestRealConstruction runs the actual __init__ through its
+parameter_overrides passthrough, which the doubles below never do) and the logic of
+_active_input_name, _on_switch, _set_active, _handle and the timer-driven ramp in _on_timer.
 
-For the unit tests below, most of __init__ (declare_parameter/create_publisher/create_service
-side effects) isn't what's under test - only the pure logic in _active_input_name/_set_active/
-_handle/_on_timer is. Rather than pay a full real construction's parameter/QoS/service setup
-for every test case, these call the real (unbound) methods against a lightweight double with
-the same shape (_inputs, _pub, _active_pub, _timer, _max_velocity, _default_velocity,
-get_logger()) - the actual production logic under test, not a reimplementation of it.
+Most of __init__ (declare_parameter/create_publisher/create_service side effects) isn't what is
+under test there. These tests call the real (unbound) methods against a lightweight double with
+the same shape (_inputs, _switches, _pub, _active_pub, _source_pub, _timer, _max_velocity,
+_default_velocity, get_logger()) - the actual production logic under test, not a reimplementation.
 """
 
+import itertools
 import types
 
 import pytest
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
-from so_arm_control.joint_state_switch_node import JointStateSwitchNode
+from so_arm_control.joint_state_switch_node import JointStateSwitchNode, resolve_source
+from std_msgs.msg import Bool
+from std_srvs.srv import SetBool
+
+EXPECTED = {
+    # (autonomous, use_leader, debug): the input that writes to the arm
+    (True, True, True): 'ext',
+    (True, True, False): 'ext',
+    (True, False, True): 'ext',
+    (True, False, False): 'ext',
+    (False, True, True): 'debug',
+    (False, False, True): 'debug',
+    (False, True, False): 'leader',
+    (False, False, False): 'joystick',
+}
+
+
+@pytest.mark.parametrize('switches, expected', list(EXPECTED.items()))
+def test_tree_resolves_every_combination(switches, expected):
+    assert resolve_source(*switches) == expected
+
+
+def test_every_combination_is_covered():
+    assert set(EXPECTED) == set(itertools.product([True, False], repeat=3))
 
 
 class TestRealConstruction:
 
     def test_constructs_without_error(self):
-        """
-        Regression test for _own_switch_cb/_on_status_topic once being undefined.
-
-        'ik' has neither own_service nor status_topic, so this alone wouldn't have caught it -
-        'gui' (own_service) and 'replay' (status_topic) exercise both missing-method code paths
-        that only broke at real construction time, not in the doubles above.
-        """
+        """Run the real __init__ with the follower's inputs, so a missing method fails here."""
         node = JointStateSwitchNode(
             parameter_overrides=[
                 Parameter('output_topic', Parameter.Type.STRING, '/joint_commands'),
-                Parameter('inputs', Parameter.Type.STRING_ARRAY, ['replay', 'gui', 'ik']),
-                Parameter('replay.topic', Parameter.Type.STRING, '/joint_commands_replay'),
-                Parameter('replay.status_topic', Parameter.Type.STRING, '/replay_active'),
-                Parameter('gui.topic', Parameter.Type.STRING, '/joint_commands_gui'),
-                Parameter('gui.own_service', Parameter.Type.STRING, '/joint_state_switch'),
-                Parameter('ik.topic', Parameter.Type.STRING, '/joint_commands_ik'),
+                Parameter(
+                    'inputs',
+                    Parameter.Type.STRING_ARRAY,
+                    ['rest', 'leader', 'joystick', 'ext', 'debug'],
+                ),
+                Parameter('rest.topic', Parameter.Type.STRING, '/leader_rest_pose'),
+                Parameter('rest.status_topic', Parameter.Type.STRING, '/fallback_active'),
+                Parameter('leader.topic', Parameter.Type.STRING, '/leader/joint_states'),
+                Parameter('joystick.topic', Parameter.Type.STRING, '/joint_commands_joystick'),
+                Parameter('ext.topic', Parameter.Type.STRING, '/joint_commands_ext'),
+                Parameter('debug.topic', Parameter.Type.STRING, '/joint_commands_debug'),
             ]
         )
-        node.destroy_node()
+        try:
+            # Start values: a person drives (autonomous false), with the leader (use_leader true).
+            assert node._chosen_name() == 'leader'
+            assert node._switches == {'autonomous': False, 'use_leader': True, 'debug': False}
+        finally:
+            node.destroy_node()
+
+    def test_start_values_come_from_parameters(self):
+        node = JointStateSwitchNode(
+            parameter_overrides=[
+                Parameter('output_topic', Parameter.Type.STRING, '/joint_commands'),
+                Parameter('inputs', Parameter.Type.STRING_ARRAY, ['ext']),
+                Parameter('ext.topic', Parameter.Type.STRING, '/joint_commands_ext'),
+                Parameter('initial_autonomous', Parameter.Type.BOOL, True),
+            ]
+        )
+        try:
+            assert node._chosen_name() == 'ext'
+        finally:
+            node.destroy_node()
 
 
 def _make_double(node, inputs, *, max_velocity=None, default_velocity=2.0, period_s=0.02):
     published = []
     active_published = []
-    own_service_published = {}
+    source_published = []
+    switch_published = {}
     double = types.SimpleNamespace(
         _inputs=inputs,
+        _switches={'autonomous': False, 'use_leader': True, 'debug': False},
+        _switch_pubs={
+            name: types.SimpleNamespace(
+                publish=lambda msg, name=name: switch_published.setdefault(name, []).append(
+                    msg.data
+                )
+            )
+            for name in ('autonomous', 'use_leader', 'debug')
+        },
         _pub=types.SimpleNamespace(publish=lambda msg: published.append(msg)),
         _active_pub=types.SimpleNamespace(publish=lambda msg: active_published.append(msg)),
-        _own_service_pubs={
-            inp['name']: types.SimpleNamespace(
-                publish=lambda msg, name=inp['name']: own_service_published.setdefault(
-                    name,
-                    [],
-                ).append(msg.data),
-            )
-            for inp in inputs
-            if inp['own_service']
-        },
+        _source_pub=types.SimpleNamespace(publish=lambda msg: source_published.append(msg)),
         _timer=types.SimpleNamespace(timer_period_ns=period_s * 1e9),
         _max_velocity=max_velocity or {},
         _default_velocity=default_velocity,
@@ -78,234 +118,232 @@ def _make_double(node, inputs, *, max_velocity=None, default_velocity=2.0, perio
     )
     double.published = published
     double.active_published = active_published
-    double.own_service_published = own_service_published
-    double._active_input_name = types.MethodType(JointStateSwitchNode._active_input_name, double)
-    double._set_active = types.MethodType(JointStateSwitchNode._set_active, double)
-    double._on_enabled = types.MethodType(JointStateSwitchNode._on_enabled, double)
-    double._handle = types.MethodType(JointStateSwitchNode._handle, double)
-    double._on_timer = types.MethodType(JointStateSwitchNode._on_timer, double)
-    double._on_estop_change = types.MethodType(JointStateSwitchNode._on_estop_change, double)
-    double._on_status_topic = types.MethodType(JointStateSwitchNode._on_status_topic, double)
-    double._own_switch_cb = types.MethodType(JointStateSwitchNode._own_switch_cb, double)
+    double.source_published = source_published
+    double.switch_published = switch_published
+    for method in (
+        '_chosen_name',
+        '_active_input_name',
+        '_publish_selection',
+        '_set_active',
+        '_on_enabled',
+        '_handle',
+        '_on_timer',
+        '_on_estop_change',
+        '_on_status_topic',
+        '_on_switch',
+    ):
+        setattr(double, method, types.MethodType(getattr(JointStateSwitchNode, method), double))
     return double
 
 
 def _inputs():
-    """Priority order: replay (highest) > gui > ik (no-service fallback, must be last)."""
+    """Return the follower's inputs: `rest` (outranks the tree) and the four sources."""
     return [
         {
-            'name': 'replay',
+            'name': name,
             'active': False,
             'latest': None,
-            'own_service': '',
-            'status_topic': '/replay_active',
-        },
-        {
-            'name': 'gui',
-            'active': False,
-            'latest': None,
-            'own_service': '/joint_state_switch',
-            'status_topic': '',
-        },
-        {'name': 'ik', 'active': False, 'latest': None, 'own_service': '', 'status_topic': ''},
+            'status_topic': '/fallback_active' if name == 'rest' else '',
+            'max_velocity': 0.0,
+        }
+        for name in ('rest', 'leader', 'joystick', 'ext', 'debug')
     ]
 
 
-def _activate(inputs, *names):
-    for inp in inputs:
-        if inp['name'] in names:
-            inp['active'] = True
-    return inputs
+def _input(double, name):
+    return next(i for i in double._inputs if i['name'] == name)
 
 
 class TestActiveInputName:
 
-    def test_fallback_wins_when_nothing_active(self, ros_node):
+    def test_the_tree_chooses_the_start_input(self, ros_node):
+        assert _make_double(ros_node, _inputs())._active_input_name() == 'leader'
+
+    @pytest.mark.parametrize('switches, expected', list(EXPECTED.items()))
+    def test_the_chosen_input_is_forwarded(self, ros_node, switches, expected):
         double = _make_double(ros_node, _inputs())
-        assert double._active_input_name() == 'ik'
+        double._switches = dict(zip(('autonomous', 'use_leader', 'debug'), switches))
+        assert double._active_input_name() == expected
 
-    def test_highest_priority_active_input_wins(self, ros_node):
-        double = _make_double(ros_node, _activate(_inputs(), 'replay'))
-        assert double._active_input_name() == 'replay'
+    def test_an_active_rest_input_outranks_the_tree(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        _input(double, 'rest')['active'] = True
+        assert double._active_input_name() == 'rest'
+        assert double._chosen_name() == 'leader'  # the chosen source is not hidden
 
-    def test_lower_priority_active_input_used_when_higher_inactive(self, ros_node):
-        double = _make_double(ros_node, _activate(_inputs(), 'gui'))  # replay inactive
-        assert double._active_input_name() == 'gui'
 
-    def test_higher_priority_wins_even_if_both_active(self, ros_node):
-        double = _make_double(ros_node, _activate(_inputs(), 'replay', 'gui'))
-        assert double._active_input_name() == 'replay'
+class TestSwitchServices:
+
+    def _call(self, double, name, value):
+        return double._on_switch(SetBool.Request(data=value), SetBool.Response(), name=name)
+
+    def test_a_switch_changes_the_chosen_input_and_reports_it(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        response = self._call(double, 'autonomous', True)
+        assert response.success and double._active_input_name() == 'ext'
+        assert double.switch_published['autonomous'] == [True]
+        assert double.source_published[-1].data == 'ext'
+        assert double.active_published[-1].data == 'ext'
+
+    def test_use_leader_false_chooses_the_joystick(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        self._call(double, 'use_leader', False)
+        assert double._active_input_name() == 'joystick'
+
+    def test_debug_outranks_leader_and_joystick_but_not_autonomous(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        self._call(double, 'debug', True)
+        assert double._active_input_name() == 'debug'
+        self._call(double, 'autonomous', True)
+        assert double._active_input_name() == 'ext'
+
+    def test_a_switch_set_while_autonomous_is_remembered(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        self._call(double, 'autonomous', True)
+        response = self._call(double, 'use_leader', False)  # no effect yet, but accepted
+        assert response.success
+        assert double._active_input_name() == 'ext'
+        self._call(double, 'autonomous', False)
+        assert double._active_input_name() == 'joystick'
+
+    def test_a_switch_is_accepted_while_teleop_is_off(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        double._enabled = False  # MoveIt is in control
+        response = self._call(double, 'debug', True)
+        assert response.success and 'teleop is off' in response.message
+        assert double._active_input_name() == 'debug'
 
 
 class TestSetActive:
 
     def test_marks_named_input_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
-        double._set_active('gui', True)
-        assert next(i for i in double._inputs if i['name'] == 'gui')['active'] is True
-
-    def test_does_not_affect_other_inputs(self, ros_node):
-        double = _make_double(ros_node, _inputs())
-        double._set_active('gui', True)
-        assert next(i for i in double._inputs if i['name'] == 'replay')['active'] is False
+        double._set_active('rest', True)
+        assert _input(double, 'rest')['active'] is True
 
     def test_publishes_new_active_input_name(self, ros_node):
         double = _make_double(ros_node, _inputs())
-        double._set_active('gui', True)
-        assert len(double.active_published) == 1
-        assert double.active_published[0].data == 'gui'
-
-
-class TestStatusPropagation:
+        double._set_active('rest', True)
+        assert double.active_published[-1].data == 'rest'
 
     def test_status_topic_updates_active(self, ros_node):
         double = _make_double(ros_node, _inputs())
-        from std_msgs.msg import Bool
-
-        double._on_status_topic('replay', Bool(data=True))
-        assert double._active_input_name() == 'replay'
-
-    def test_own_switch_cb_publishes_and_activates(self, ros_node):
-        from std_srvs.srv import SetBool
-
-        double = _make_double(ros_node, _inputs())
-        double._own_switch_cb(SetBool.Request(data=True), SetBool.Response(), name='gui')
-        assert double._active_input_name() == 'gui'
-        assert double.own_service_published['gui'] == [True]
+        double._on_status_topic('rest', Bool(data=True))
+        assert double._active_input_name() == 'rest'
 
 
 class TestHandle:
 
     @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
     def test_bad_input_retains_last_valid_target(self, ros_node, bad):
-        double = _make_double(ros_node, _activate(_inputs(), 'gui'))
-        double._handle(JointState(name=['j1'], position=[0.1]), name='gui')
-        double._handle(JointState(name=['j1'], position=[bad]), name='gui')
-        assert next(i for i in double._inputs if i['name'] == 'gui')['latest'] == {'j1': 0.1}
+        double = _make_double(ros_node, _inputs())
+        double._handle(JointState(name=['j1'], position=[0.1]), name='ext')
+        double._handle(JointState(name=['j1'], position=[bad]), name='ext')
+        assert _input(double, 'ext')['latest'] == {'j1': 0.1}
 
-    def test_records_latest_for_active_input(self, ros_node):
-        double = _make_double(ros_node, _activate(_inputs(), 'replay'))
-        double._handle(JointState(name=['j1'], position=[0.5]), name='replay')
-        assert next(i for i in double._inputs if i['name'] == 'replay')['latest'] == {'j1': 0.5}
-
-    def test_records_latest_for_inactive_input_too(self, ros_node):
-        """Retain inactive inputs so their latest target is ready when selected."""
-        double = _make_double(ros_node, _activate(_inputs(), 'replay'))
-        double._handle(JointState(name=['j1'], position=[0.1]), name='gui')
-        assert next(i for i in double._inputs if i['name'] == 'gui')['latest'] == {'j1': 0.1}
+    def test_records_latest_for_inputs_that_are_not_chosen_too(self, ros_node):
+        """Retain every input so its latest target is ready when it is chosen."""
+        double = _make_double(ros_node, _inputs())
+        double._handle(JointState(name=['j1'], position=[0.1]), name='debug')
+        assert _input(double, 'debug')['latest'] == {'j1': 0.1}
 
     def test_does_not_publish(self, ros_node):
-        """Publishing now happens only from the timer, not reactively on message receipt."""
-        double = _make_double(ros_node, _activate(_inputs(), 'ik'))
-        double._handle(JointState(name=['j1'], position=[0.1]), name='ik')
+        """Publishing happens only from the timer, not reactively on message receipt."""
+        double = _make_double(ros_node, _inputs())
+        double._handle(JointState(name=['j1'], position=[0.1]), name='leader')
         assert double.published == []
 
 
 class TestOnTimer:
 
-    def test_no_publish_when_active_input_has_no_data_yet(self, ros_node):
-        double = _make_double(ros_node, _inputs())  # ik active (fallback), nothing published to it
+    def test_no_publish_when_the_chosen_input_has_no_data_yet(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        _input(double, 'ext')['latest'] = {'j1': 1.0}  # another input has data
+        double._on_timer()  # the leader is chosen and silent: the arm holds
+        assert double.published == []
+
+    def test_no_publish_when_the_chosen_input_is_not_configured(self, ros_node):
+        double = _make_double(ros_node, _inputs()[:2])  # rest, leader only
+        double._switches['autonomous'] = True  # ext is chosen but missing
         double._on_timer()
         assert double.published == []
 
     def test_bootstraps_to_first_sample_without_ramping(self, ros_node):
         double = _make_double(ros_node, _inputs())
-        double._inputs[-1]['latest'] = {'j1': 1.0}  # ik, the fallback
+        _input(double, 'leader')['latest'] = {'j1': 1.0}
         double._on_timer()
         assert list(double.published[0].position) == [1.0]
 
-    def test_ramps_toward_new_active_input_after_switch(self, ros_node):
-        """The generic handover-smoothing case: switching active input doesn't jump the output."""
+    def test_only_the_chosen_input_writes(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        for name, value in (('leader', 1.0), ('joystick', 2.0), ('ext', 3.0), ('debug', 4.0)):
+            _input(double, name)['latest'] = {'j1': value}
+        for switches, expected in EXPECTED.items():
+            double._switches = dict(zip(('autonomous', 'use_leader', 'debug'), switches))
+            double._last_output = None
+            double.published.clear()
+            double._on_timer()
+            want = {'leader': 1.0, 'joystick': 2.0, 'ext': 3.0, 'debug': 4.0}[expected]
+            assert double.published[-1].position[0] == want, switches
+
+    def test_ramps_toward_the_new_source_after_a_switch(self, ros_node):
+        """The generic handover-smoothing case: switching source doesn't jump the output."""
         double = _make_double(ros_node, _inputs(), max_velocity={'j1': 1.0}, period_s=0.1)
-        double._inputs[-1]['latest'] = {'j1': 0.0}  # ik, previously active
+        _input(double, 'leader')['latest'] = {'j1': 0.0}
         double._on_timer()  # bootstrap
         assert double.published[-1].position[0] == 0.0
 
-        _activate(double._inputs, 'replay')
-        double._inputs[0]['latest'] = {'j1': 5.0}  # replay jumps straight to a far target
+        double._switches['autonomous'] = True
+        _input(double, 'ext')['latest'] = {'j1': 5.0}  # the new source is far away
         double._on_timer()
         assert double.published[-1].position[0] == 0.1  # stepped, not jumped to 5.0
 
 
 class TestSeedingAndSpeedCap:
 
-    def _two_services(self):
-        return [
-            {'name': 'leader', 'active': False, 'latest': None, 'own_service': '/l',
-             'status_topic': '', 'max_velocity': 0.0},
-            {'name': 'external', 'active': False, 'latest': None, 'own_service': '/e',
-             'status_topic': '', 'max_velocity': 1.0},
-            {'name': 'idle', 'active': False, 'latest': None, 'own_service': '',
-             'status_topic': ''},
-        ]
-
-    def test_takeover_ramps_from_the_measured_pose(self, ros_node):
-        double = _make_double(ros_node, self._two_services())
+    def test_a_source_change_ramps_from_the_measured_pose(self, ros_node):
+        double = _make_double(ros_node, _inputs())
         double._measured = {'j1': 0.1}
         double._last_output = {'j1': 3.0}  # stale value from before
-        double._set_active('leader', True)
+        double._on_switch(SetBool.Request(data=True), SetBool.Response(), name='debug')
         assert double._last_output == {'j1': 0.1}
 
-    @pytest.mark.parametrize('select_leader', [True, False])
-    def test_source_change_ramps_from_feedback_at_the_same_speed(self, ros_node, select_leader):
-        inputs = self._two_services()
-        inputs[0]['active'] = not select_leader
-        inputs[0]['latest'] = {'j1': 2.0}
-        inputs[1]['active'] = True
-        inputs[1]['latest'] = {'j1': -2.0}
-        inputs[0]['max_velocity'] = inputs[1]['max_velocity']
-        double = _make_double(ros_node, inputs, max_velocity={'j1': 5.0}, period_s=0.1)
+    def test_a_switch_that_keeps_the_chosen_input_does_not_restart_the_ramp(self, ros_node):
+        double = _make_double(ros_node, _inputs())
         double._measured = {'j1': 0.25}
+        double._on_switch(SetBool.Request(data=True), SetBool.Response(), name='autonomous')
         double._last_output = {'j1': 0.75}
-
-        double._set_active('leader', select_leader)
-        double._on_timer()
-
-        direction = 1 if select_leader else -1
-        assert double.published[-1].position[0] == pytest.approx(
-            0.25 + direction * inputs[1]['max_velocity'] * 0.1
-        )
-
-    def test_lower_priority_change_does_not_restart_the_active_ramp(self, ros_node):
-        inputs = _activate(self._two_services(), 'leader', 'external')
-        double = _make_double(ros_node, inputs)
-        double._measured = {'j1': 0.25}
-        double._last_output = {'j1': 0.75}
-        double._set_active('external', False)
+        # autonomous is on, so a debug change leaves `ext` chosen
+        double._on_switch(SetBool.Request(data=True), SetBool.Response(), name='debug')
         assert double._last_output == {'j1': 0.75}
 
     def test_per_input_speed_cap_limits_the_step(self, ros_node):
-        inputs = _activate(self._two_services(), 'external')
-        inputs[1]['latest'] = {'j1': 10.0}
-        double = _make_double(ros_node, inputs, default_velocity=50.0)
+        double = _make_double(ros_node, _inputs(), default_velocity=50.0)
+        double._switches['autonomous'] = True
+        _input(double, 'ext')['max_velocity'] = 1.0
+        _input(double, 'ext')['latest'] = {'j1': 10.0}
         double._last_output = {'j1': 0.0}
         double._on_timer()
         assert double.published[-1].position[0] == pytest.approx(1.0 * 0.02)
 
     def test_nothing_is_published_while_disabled(self, ros_node):
-        inputs = self._two_services()
-        inputs[2]['latest'] = {'j1': 1.0}
-        double = _make_double(ros_node, inputs)
+        double = _make_double(ros_node, _inputs())
+        _input(double, 'leader')['latest'] = {'j1': 1.0}
         double._enabled = False
         double._on_timer()
         assert double.published == []
 
+    def test_nothing_is_published_during_estop(self, ros_node):
+        double = _make_double(ros_node, _inputs())
+        _input(double, 'leader')['latest'] = {'j1': 1.0}
+        double._on_estop_change(True)
+        double._on_timer()
+        assert double.published == []
+
     def test_enabling_starts_the_ramp_from_the_measured_pose(self, ros_node):
-        inputs = self._two_services()
-        inputs[2]['latest'] = {'j1': 1.0}
-        double = _make_double(ros_node, inputs)
+        double = _make_double(ros_node, _inputs())
         double._enabled = False
         double._measured = {'j1': 0.25}
         double._last_output = {'j1': 3.0}
         double._on_enabled(types.SimpleNamespace(data=True))
         assert double._enabled and double._last_output == {'j1': 0.25}
-
-    def test_source_switch_is_refused_while_disabled(self, ros_node):
-        double = _make_double(ros_node, self._two_services())
-        double._enabled = False
-        response = double._own_switch_cb(
-            types.SimpleNamespace(data=True), types.SimpleNamespace(success=None, message=''),
-            name='leader',
-        )
-        assert response.success is False
-        assert not next(i for i in double._inputs if i['name'] == 'leader')['active']

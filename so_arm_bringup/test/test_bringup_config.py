@@ -163,7 +163,7 @@ class TestTeleopLaunchArgs:
         assert 'so100' in output
         assert 'so101' in output
 
-    def test_starts_the_follower_in_tracking_mode_without_a_leader(self):
+    def test_starts_the_follower_with_the_joystick_as_the_source(self):
         import importlib.util
 
         from launch import LaunchContext
@@ -185,14 +185,19 @@ class TestTeleopLaunchArgs:
         passed = {
             key: value if isinstance(value, str) else perform_substitutions(context, value)
             for key, value in follower[0].launch_arguments
-            if key in ('teleop', 'use_leader')
+            if key in ('teleop', 'autonomous', 'debug', 'use_leader')
         }
-        assert passed == {'teleop': 'true', 'use_leader': 'false'}
+        assert passed == {
+            'teleop': 'true',
+            'autonomous': 'false',
+            'debug': 'false',
+            'use_leader': 'false',
+        }
 
 
-def _follower_leader_actions(leader, **arguments):
+def _follower_actions(**arguments):
     """
-    Return what follower.launch.py sets up for `leader`.
+    Return what follower.launch.py sets up for the given launch arguments.
 
     The dict has: nodes (executables), modes (the control launch's controller_mode) and the
     nodes' parameters.
@@ -205,7 +210,6 @@ def _follower_leader_actions(leader, **arguments):
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
             action.visit(context)
-    context.launch_configurations['leader'] = leader
     context.launch_configurations.update(arguments)
     names = []
     parameters = {}
@@ -243,7 +247,6 @@ def _follower_leader_actions(leader, **arguments):
 
 class TestFollowerLaunchArgs:
     EXPECTED_ARGS = [
-        'leader',
         'model',
         '6dof',
         'pgripper',
@@ -259,7 +262,9 @@ class TestFollowerLaunchArgs:
         'wrist_camera_urdf',
         'kinematics_solver',
         'teleop',
+        'autonomous',
         'use_leader',
+        'debug',
     ]
 
     def test_expected_args_declared(self):
@@ -276,30 +281,26 @@ class TestFollowerLaunchArgs:
     def test_the_leader_is_always_started_separately(self):
         output = _show_arguments('so_arm_bringup', 'follower.launch.py')
         assert "'leader_serial_port'" not in output
-        for leader in ('true', 'false'):
-            assert not _follower_leader_actions(leader)['includes_leader_launch']
+        assert "'leader'" not in output  # no leader argument: nothing to start or refuse
+        assert not _follower_actions()['includes_leader_launch']
 
-    def test_leader_true_starts_in_moveit_mode_and_tracks_at_start(self):
-        result = _follower_leader_actions('true')
+    def test_starts_in_moveit_mode_with_the_switches_and_the_joystick(self):
+        result = _follower_actions()
         assert result['modes'] == ['moveit']  # teleop_manager_node swaps the controllers
-        assert 'joint_state_switch_node' in result['nodes']  # leader -> bridge
+        assert 'joint_state_switch_node' in result['nodes']  # the four sources -> bridge
         assert 'teleop_manager_node' in result['nodes']
-        assert 'bool_toggle_node' in result['nodes']  # emergency_stop_toggle + status
-        assert 'leader_watchdog_node' in result['nodes']  # back to rest if the leader stops
+        assert 'bool_toggle_node' in result['nodes']  # e-stop and the Trigger toggles
+        assert 'source_watchdog_node' in result['nodes']  # guards the chosen source
+        assert 'joy_teleop' in result['nodes']  # always running, in every mode
 
-    def test_no_leader_still_offers_tracking_and_guards_the_ext_input(self):
-        for leader in ('false',):
-            result = _follower_leader_actions(leader)
-            assert result['modes'] == ['moveit']
-            assert 'joint_state_switch_node' in result['nodes']  # your own teleop input
-            assert 'teleop_manager_node' in result['nodes']
-            assert 'bool_toggle_node' in result['nodes']
-            assert 'leader_watchdog_node' in result['nodes']  # guards your own input
+    def test_joy_teleop_always_runs(self):
+        for arguments in ({}, {'teleop': 'true'}, {'teleop': 'true', 'autonomous': 'true'}):
+            assert 'joy_teleop' in _follower_actions(**arguments)['nodes'], arguments
 
     @pytest.mark.parametrize('six_dof', [False, True])
     def test_watchdog_receives_the_bridge_joint_list(self, six_dof):
-        result = _follower_leader_actions('false', **{'6dof': str(six_dof).lower()})
-        overrides = result['parameters']['leader_watchdog_node']
+        result = _follower_actions(**{'6dof': str(six_dof).lower()})
+        overrides = result['parameters']['source_watchdog_node']
         watchdog_joints = next(item['joint_names'] for item in overrides
                                if isinstance(item, dict) and 'joint_names' in item)
         bridge = _load('joint_trajectory_bridge.yaml', _CTRL_CFG)
@@ -446,22 +447,32 @@ def _dict_parameters(result, executable):
     return merged
 
 
-class TestTrackingAndUseLeaderArguments:
+class TestTeleopAndSourceSwitchArguments:
 
     def test_defaults_start_with_moveit_in_control(self):
-        result = _follower_leader_actions('true')
+        result = _follower_actions()
         assert _dict_parameters(result, 'teleop_manager_node')['initial_teleop'] is False
 
-    def test_tracking_true_starts_tracking_the_leader(self):
-        result = _follower_leader_actions('true', teleop='true')
+    def test_teleop_true_starts_teleop(self):
+        result = _follower_actions(teleop='true')
         assert _dict_parameters(result, 'teleop_manager_node')['initial_teleop'] is True
-        assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == [
-            'leader'
-        ]
 
-    def test_use_leader_false_starts_with_your_own_node(self):
-        result = _follower_leader_actions('true', use_leader='false')
-        assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == ['']
+    def test_the_source_switches_start_with_the_leader_by_default(self):
+        switch = _dict_parameters(_follower_actions(), 'joint_state_switch_node')
+        assert switch['initial_autonomous'] is False
+        assert switch['initial_use_leader'] is True
+        assert switch['initial_debug'] is False
+
+    @pytest.mark.parametrize('name', ['autonomous', 'use_leader', 'debug'])
+    def test_each_switch_argument_sets_its_start_value(self, name):
+        for value in ('true', 'false'):
+            result = _follower_actions(**{name: value})
+            switch = _dict_parameters(result, 'joint_state_switch_node')
+            assert switch[f'initial_{name}'] is (value == 'true')
+
+    def test_the_switch_has_the_four_sources_and_the_rest_override(self):
+        switch = _dict_parameters(_follower_actions(), 'joint_state_switch_node')
+        assert switch['inputs'] == ['rest', 'leader', 'joystick', 'ext', 'debug']
 
     def test_rviz_is_not_a_follower_argument(self):
         assert "'rviz'" not in _show_arguments('so_arm_bringup', 'follower.launch.py')

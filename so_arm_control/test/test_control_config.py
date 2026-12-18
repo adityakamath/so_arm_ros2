@@ -195,32 +195,15 @@ class TestTeleopYaml:
     def setup_method(self):
         self.cfg = _load('teleop.yaml')
 
-    def test_deadman_buttons_defined_and_shared(self):
-        """Cartesian and gripper teleop must share a deadman - else one moves unsafely alone."""
-        params = self.cfg['joy_teleop']['ros__parameters']
-        teleop_deadman = params['teleop']['deadman_buttons']
-        gripper_deadman = params['gripper_teleop']['deadman_buttons']
-        assert len(teleop_deadman) > 0
-        assert teleop_deadman == gripper_deadman
-
-    def test_only_the_estop_service_is_called(self):
-        """follower.launch.py serves the e-stop toggle and nothing else teleop could call."""
-        params = self.cfg['joy_teleop']['ros__parameters']
-        services = {
-            value['service_name']
-            for value in params.values()
-            if isinstance(value, dict) and value.get('type') == 'service'
-        }
-        assert services == {'emergency_stop_toggle'}
-
-    def test_ik_publishes_to_the_followers_external_input(self):
-        """The follower's switch calls its input 'ext'; the node drives only while it is active."""
+    def test_ik_publishes_to_the_followers_joystick_input(self):
+        """The follower's switch calls its input 'joystick'; the node drives only while chosen."""
         params = self.cfg['teleop_ik_node']['ros__parameters']
-        assert params['output_topic'] == 'joint_commands_ext'
-        assert params['own_input_name'] == 'ext'
+        assert params['output_topic'] == 'joint_commands_joystick'
+        assert params['own_input_name'] == 'joystick'
 
-    def test_teleop_yaml_starts_no_switch_or_toggle_node(self):
-        """The follower owns the switch and the e-stop toggle; teleop must not configure them."""
+    def test_teleop_yaml_starts_no_switch_toggle_or_joystick_node(self):
+        """The follower owns the switch, toggles and joy_teleop; teleop must not configure them."""
+        assert 'joy_teleop' not in self.cfg
         assert 'joint_state_switch_node' not in self.cfg
         assert 'bool_toggle_node' not in self.cfg
 

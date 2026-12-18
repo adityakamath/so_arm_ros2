@@ -1,15 +1,16 @@
 """
-Launch one arm with joystick IK teleop: the follower in teleop mode plus the teleop nodes.
+Launch one arm with joystick IK teleop: the follower in teleop mode plus the joystick IK nodes.
 
 Single-arm SO-ARM teleop bringup in one command. It composes so_arm_bringup's follower.launch.py
-(teleop:=true use_leader:=false, no leader arm) with so_arm_control's teleop.launch.py. The
-follower does the control, the droop compensation, the wrist camera and the writing to the
-hardware, the mock or MuJoCo; the teleop nodes publish joint positions on joint_commands_ext, the
-follower's external input. Both can also be started in two terminals: follower.launch.py with
-teleop:=true use_leader:=false, then so_arm_control's teleop.launch.py.
+(teleop:=true, with the joystick as the writing source: autonomous:=false debug:=false
+use_leader:=false) with so_arm_control's teleop.launch.py. The follower does the control, the droop
+compensation, the wrist camera, the always-running joy_teleop (its buttons switch modes and
+sources) and the writing to the hardware, the mock or MuJoCo; the teleop nodes publish joint
+positions on joint_commands_joystick, the follower's joystick source. Both can also be started in
+two terminals: follower.launch.py with those arguments, then so_arm_control's teleop.launch.py.
 
 Needs MoveIt installed (follower.launch.py starts it); the arm is under MoveIt's control until
-tracking starts, and the teleop starts it. Record/replay is the separate record_replay.launch.py.
+teleop starts. Record/replay is the separate record_replay.launch.py.
 """
 
 from launch import LaunchDescription
@@ -130,6 +131,8 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(follower_launch),
         launch_arguments={
             'teleop': 'true',
+            'autonomous': 'false',
+            'debug': 'false',
             'use_leader': 'false',
             'model': model,
             '6dof': six_dof,
