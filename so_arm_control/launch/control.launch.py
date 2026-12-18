@@ -27,7 +27,7 @@ from launch_ros.actions import Node, PushRosNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
-from so_arm_control.utilities import load_config, VALID_MODELS
+from so_arm_control.utilities import load_config, load_urdf_config, VALID_MODELS
 import yaml
 
 # Order of the stiffness coefficients in droop_compensator.yaml.
@@ -93,8 +93,7 @@ def launch_setup(context):
     xacro = FindExecutable(name='xacro').perform(context)
 
     # Load each source configuration once. Only the in-memory controller copy changes.
-    with open(f'{pkg_desc}/config/urdf_config.yaml') as stream:
-        urdf_args = yaml.safe_load(stream)
+    urdf_args = load_urdf_config(f'{pkg_desc}/config/urdf_config.yaml', model)
     controllers = load_config(f'{pkg_ctrl}/config/control.yaml', six_dof)
     with open(f'{pkg_ctrl}/config/droop_compensator.yaml') as stream:
         droop_profiles = yaml.safe_load(stream)[model]

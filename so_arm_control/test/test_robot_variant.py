@@ -6,9 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 import pytest
+from so_arm_control.utilities import load_urdf_config
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -274,6 +276,34 @@ def test_droop_profile_respects_mock_setting_from_yaml_and_launch_override(overr
     )
     resolved = yaml.safe_load(Path(manager['parameters'][1]).read_text())
     assert resolved['/**/droop_compensator']['ros__parameters']['enabled'] is (not mock)
+
+
+def test_load_urdf_config_is_flat_and_holds_the_models_own_values():
+    path = Path(get_package_share_directory('so_arm_description')) / 'config' / 'urdf_config.yaml'
+    so101, so100 = load_urdf_config(path, 'so101'), load_urdf_config(path, 'so100')
+    for config in (so100, so101):
+        assert not any(isinstance(value, dict) for value in config.values())
+        assert config['serial_port'] == '/dev/ttySERVO'  # shared keys reach both
+    assert so101['shoulder_lift_upper'] == 1.82 and so100['shoulder_lift_upper'] == 3.5
+    assert 'shoulder_lift_initial_position' in so101  # the SO101 rests at its start pose
+    assert not any(key.endswith('_initial_position') for key in so100)  # the SO100 starts at zero
+    assert so100['elbow_flex_max_velocity_steps'] == so101['elbow_flex_max_velocity_steps']
+
+
+@pytest.mark.parametrize(
+    'model, lower, upper', [('so100', 0.0, 3.5), ('so101', -1.73, 1.82)]
+)
+def test_the_urdf_joint_limits_are_the_models_own(model, lower, upper):
+    nodes, context = _capture_launch(
+        'so_arm_control', 'control.launch.py', model=model, use_mock='true'
+    )
+    manager = next(
+        node
+        for node in nodes
+        if node['package'] == 'controller_manager' and node['executable'] == 'ros2_control_node'
+    )
+    limit = _robot_description(manager, context).find("joint[@name='shoulder_lift_joint']/limit")
+    assert (float(limit.get('lower')), float(limit.get('upper'))) == (lower, upper)
 
 
 def test_pgripper_joint_lists_and_range_come_from_the_pgripper_urdf():

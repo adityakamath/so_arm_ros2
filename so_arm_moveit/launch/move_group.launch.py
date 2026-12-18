@@ -30,7 +30,7 @@ from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
-from so_arm_control.utilities import load_config
+from so_arm_control.utilities import load_config, load_urdf_config
 import yaml
 
 
@@ -131,8 +131,7 @@ def launch_setup(context):
 
     # The ros2_control hardware type is irrelevant to MoveIt (it only reads kinematics/limits),
     # so mock_components avoids needing a MuJoCo model path.
-    with open(f'{pkg_desc}/config/urdf_config.yaml') as config_file:
-        urdf_args = yaml.safe_load(config_file)
+    urdf_args = load_urdf_config(f'{pkg_desc}/config/urdf_config.yaml', model)
     if six_dof:  # the xacro takes the *_6dof_motor_id ones when these two are left out
         urdf_args.pop('wrist_roll_motor_id', None)
         urdf_args.pop('gripper_motor_id', None)

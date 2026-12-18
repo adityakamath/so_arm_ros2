@@ -20,7 +20,7 @@ flowchart LR
 | `urdf/so100/so100.urdf.xacro`, `urdf/so101/so101.urdf.xacro` | Links, joints and the `<ros2_control>` block (built from the shared macros), plus the xacro arguments below |
 | `urdf/common/so_arm.macros.xacro` | Macros shared by both models and the SO101 modules: mesh visual/collision, revolute joint, the STS `<hardware>` block and one STS `<ros2_control>` joint, and the two materials |
 | `urdf/common/sts.args.xacro` | The xacro arguments both models share (serial port, motor IDs, PID, deadband, hardware type, MuJoCo options) |
-| `config/urdf_config.yaml` | The values for the arguments below for your arm: serial port, motor IDs, PID coefficients, deadband, SO101 joint limits, optional start pose. The one file to edit for a different arm |
+| `config/urdf_config.yaml` | The values for the arguments below for your arm: serial port, motor IDs, PID coefficients, deadband, per-arm sections `so101:` and `so100:` (joint limits, start pose, SO101 speed caps). The one file to edit for a different arm |
 | `urdf/*/*.control.xacro` | Hardware parameter defaults: serial port, motor IDs, PID coefficients, joint limits (what the arguments below fall back to) |
 | `urdf/*/*.common.xacro` | Geometry constants: colours and joint origins (from onshape-to-robot calibration) |
 | `urdf/so100/so100.urdf`, `urdf/so101/so101.urdf` | Pre-built plain URDFs (default arguments, wrist camera included) with mesh paths relative to the file, for tools that don't resolve `package://`; kept in sync by a test |
@@ -43,7 +43,7 @@ xacro so100/so100.urdf.xacro > /tmp/so100.urdf
 
 ## Configuration
 
-Pass these to `xacro` as `name:=value`. The launch files fill most of them in from this package's `config/urdf_config.yaml`; edit that file for your own arm. Rebuild the package after changing it, since the config is installed rather than linked.
+Pass these to `xacro` as `name:=value`. The launch files fill most of them in from this package's `config/urdf_config.yaml`; edit that file for your own arm. Keys at the top level apply to both arms; the `so101:` and `so100:` sections at the end hold what is specific to one arm (joint limits, start pose, and for the SO101 the speed caps), and the launch files merge the section of the chosen `model:=` over them (`so_arm_control.utilities.load_urdf_config`). Rebuild the package after changing it, since the config is installed rather than linked.
 
 | Argument | Default | Meaning |
 |----------|---------|---------|
@@ -54,10 +54,11 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `shoulder_pan_motor_id` … `gripper_motor_id` | `1`–`6` | Per-joint servo IDs, in kinematic order |
 | `arm_operating_mode`, `gripper_operating_mode` | `0`, `0` | Servo mode: `0` Position, `1` Velocity, `2` PWM/Effort |
 | `<joint>_p_coefficient`, `_d_coefficient`, `_i_coefficient` | `14`, `24`, `0` | Per-joint Mode 0 PID, written to EEPROM on activate |
-| `<joint>_max_velocity_steps` (SO101: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, and `wrist_yaw` with `6dof`) | `65535` | Speed cap for the motor on that joint in steps/s (rpm × 4096 / 60). 65535 is the protocol maximum, so by default nothing is capped and the servo runs at its own speed. Type a lower value (for example 3072 = 45 rpm, the STS3215 at 12 V) only to cap a joint; it then caps every speed command to the servo, in position mode too. See [Speed cap per joint](#speed-cap-per-joint) |
+| `<joint>_max_velocity_steps` (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, both arms; SO101 also `wrist_yaw` with `6dof`) | `65535` | Speed cap for the motor on that joint in steps/s (rpm × 4096 / 60). 65535 is the protocol maximum, so by default nothing is capped and the servo runs at its own speed. Type a lower value (for example 3072 = 45 rpm, the STS3215 at 12 V) only to cap a joint; it then caps every speed command to the servo, in position mode too. See [Speed cap per joint](#speed-cap-per-joint) |
+| `<joint>_position_center_steps` (same joints; SO101 also `wrist_yaw` with `6dof`) | `2048` | The raw encoder step (0–4095) that is 0 rad on that joint, set per joint. Joint states and the joint limits are relative to it, and `sts_hardware_interface` writes the limits to each servo relative to it. See [Calibrating the joint centres](#calibrating-the-joint-centres) |
 | `deadband` | `10` | Position insensitive-area (steps, one step is 0.088°); `urdf_config.yaml` sets 4, which held the SO101 without hunting. Raise it if a joint wobbles at rest |
-| `shoulder_pan_lower`, `_upper`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…`, `gripper_…` (SO101) | the calibrated limits in `*.control.xacro` | Joint limits in rad: the URDF's own and, through `sts_hardware_interface`, the angle limits written to each servo's EEPROM at startup. Set them to what your calibration allows; a limit that is too tight stops a joint short of its target |
-| `shoulder_pan_initial_position`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…` (SO101) | *(empty: omitted)* | Start pose in rad: the arm is sent there at startup instead of to zero (position mode only). Supplied by this package's `config/urdf_config.yaml` when its entries are uncommented; empty means zero |
+| `shoulder_pan_lower`, `_upper`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…`, `gripper_…` (both arms; each has its own values in `urdf_config.yaml`) | the calibrated limits in `*.control.xacro` | Joint limits in rad: the URDF's own and, through `sts_hardware_interface`, the angle limits written to each servo's EEPROM at startup. Set them to what your calibration allows; a limit that is too tight stops a joint short of its target |
+| `shoulder_pan_initial_position`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…` (both arms) | *(empty: omitted)* | Start pose in rad: the arm is sent there at startup instead of to zero (position mode only). Supplied by this package's `config/urdf_config.yaml`: set for the SO101, commented out for the SO100 (which starts at zero); empty means zero |
 | `ros2_control_hardware_type` | `real` | Hardware plugin: `real`, `mujoco` or `mock_components` |
 | `mujoco_model`, `mujoco_headless` | `""`, `false` | `mujoco` only: the generated MJCF and whether to skip the viewer |
 | `wrist_camera_urdf` | `true` | SO101 only: `false` omits the wrist camera mount/links/joints entirely |
@@ -76,7 +77,7 @@ to `/etc/udev/rules.d/`, then `sudo udevadm control --reload-rules && sudo udeva
 
 ### Speed cap per joint
 
-The speed of each SO101 joint is not capped: `<joint>_max_velocity_steps` defaults to 65535 steps/s, the protocol maximum, so the servo runs at its own speed. The values are set per joint in [`config/urdf_config.yaml`](config/urdf_config.yaml), so that STS motors of other models can share the bus later: type a lower value for one joint only if you want to cap its speed, for example `3072` (45 rpm, the STS3215 at 12 V) or `5120` (75 rpm, the STS3250). Only the joint you change differs.
+The speed of each joint (both arms) is not capped: `<joint>_max_velocity_steps` defaults to 65535 steps/s, the protocol maximum, so the servo runs at its own speed. The values are set per joint in [`config/urdf_config.yaml`](config/urdf_config.yaml), so that STS motors of other models can share the bus later: type a lower value for one joint only if you want to cap its speed, for example `3072` (45 rpm, the STS3215 at 12 V) or `5120` (75 rpm, the STS3250). Only the joint you change differs.
 
 Torque numbers are not arguments here and do not set a limit: the URDF effort limit stays the one constant `max_torque_nm`. The motors are identified by `sts_hardware_interface`, which reads each servo's model and firmware at start-up and logs them (see its README, "Mixed motor types on one bus"). The speed cap is for the real hardware only; the MuJoCo model has its own identified motor and is not changed by it.
 
@@ -186,7 +187,7 @@ the parallel gripper goes. With `pgripper:=false` the output is unchanged.
 - **End effector:** `end_effector_link` stays on the axis at the stock depth.
 
 This is the description only. The launch files, MoveIt, MuJoCo and teleop do not know the option yet,
-and real hardware is **not** calibrated for it: `position_center_steps` stays 2048, so the servo centre is
+and real hardware is **not** calibrated for it: `gripper_position_center_steps` is left at 2048, so the servo centre is
 a pinion angle of 0, fully open. Check how the pinion sits on the servo horn and set the limits before
 you drive a real gripper.
 
@@ -221,6 +222,19 @@ xacro so101/so101.urdf.xacro 6dof:=true pgripper:=true | sed 's|package://so_arm
 ```bash
 pytest test -q
 ```
+
+## Calibrating the joint centres
+
+`<joint>_position_center_steps` is the raw encoder step that is 0 rad on that joint, and it is a separate value for each joint: the joint limits are relative to it. The default is 2048, the middle of the encoder range. If your arm is not calibrated, set each joint's centre to where that joint really is at the pose you call zero:
+
+1. Move the arm by hand to its zero pose (servo torque off).
+2. Read each joint's raw position step (present position, 0–4095) with [STSLab](https://stslab.kamathrobotics.com) or a similar tool that shows the servo's data.
+3. Put that number in `config/urdf_config.yaml` as the joint's `<joint>_position_center_steps`.
+4. Rebuild this package (the config is installed, not linked), restart, and check that every joint reads about 0 rad at that pose.
+
+Without such a tool, start the stack with the defaults, move the arm to its zero pose, read each joint's position `p` (rad) from `joint_states`, and use `2048 - round(p * 4096 / (2 * pi))`. The raw step runs opposite to the angle (REP-103), hence the minus sign.
+
+The value must be 0–4095. Check the joint limits again afterwards: they are written to the servos relative to the new centre.
 
 ## Design
 

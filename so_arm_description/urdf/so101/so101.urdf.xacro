@@ -368,6 +368,7 @@
         p="$(arg shoulder_pan_p_coefficient)"
         d="$(arg shoulder_pan_d_coefficient)"
         i="$(arg shoulder_pan_i_coefficient)"
+        position_center_steps="$(arg shoulder_pan_position_center_steps)"
         initial_position="$(arg shoulder_pan_initial_position)"/>
 
     <xacro:sts_ros2_control_joint name="shoulder_lift_joint"
@@ -380,6 +381,7 @@
         p="$(arg shoulder_lift_p_coefficient)"
         d="$(arg shoulder_lift_d_coefficient)"
         i="$(arg shoulder_lift_i_coefficient)"
+        position_center_steps="$(arg shoulder_lift_position_center_steps)"
         initial_position="$(arg shoulder_lift_initial_position)"/>
 
     <xacro:sts_ros2_control_joint name="elbow_flex_joint"
@@ -392,6 +394,7 @@
         p="$(arg elbow_flex_p_coefficient)"
         d="$(arg elbow_flex_d_coefficient)"
         i="$(arg elbow_flex_i_coefficient)"
+        position_center_steps="$(arg elbow_flex_position_center_steps)"
         initial_position="$(arg elbow_flex_initial_position)"/>
 
     <xacro:sts_ros2_control_joint name="wrist_flex_joint"
@@ -404,6 +407,7 @@
         p="$(arg wrist_flex_p_coefficient)"
         d="$(arg wrist_flex_d_coefficient)"
         i="$(arg wrist_flex_i_coefficient)"
+        position_center_steps="$(arg wrist_flex_position_center_steps)"
         initial_position="$(arg wrist_flex_initial_position)"/>
 
     <xacro:sts_ros2_control_joint name="wrist_roll_joint"
@@ -416,6 +420,7 @@
         p="$(arg wrist_roll_p_coefficient)"
         d="$(arg wrist_roll_d_coefficient)"
         i="$(arg wrist_roll_i_coefficient)"
+        position_center_steps="$(arg wrist_roll_position_center_steps)"
         initial_position="$(arg wrist_roll_initial_position)"/>
 
     <xacro:if value="$(arg 6dof)">
@@ -431,7 +436,8 @@
         max_velocity="${float('$(arg gripper_max_velocity_steps)') * 2 * pi / 4096}"
         p="$(arg gripper_p_coefficient)"
         d="$(arg gripper_d_coefficient)"
-        i="$(arg gripper_i_coefficient)"/>
+        i="$(arg gripper_i_coefficient)"
+        position_center_steps="$(arg gripper_position_center_steps)"/>
   </ros2_control>
 
 </robot>

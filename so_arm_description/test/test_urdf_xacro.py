@@ -186,22 +186,102 @@ def _is_number(text):
     return True
 
 
-def test_every_urdf_config_key_is_a_declared_xacro_argument():
-    """A typo in urdf_config.yaml would otherwise be silently ignored by xacro."""
+def _declared_args(*folders):
+    declared = set()
+    for folder in folders:
+        directory = os.path.join(_SHARE, 'urdf', folder)
+        for name in os.listdir(directory):
+            if name.endswith('.xacro'):
+                with open(os.path.join(directory, name)) as f:
+                    declared |= set(re.findall(r'<xacro:arg name="(\w+)"', f.read()))
+    return declared
+
+
+def _urdf_config():
     import yaml
 
     with open(os.path.join(_SHARE, 'config', 'urdf_config.yaml')) as f:
-        keys = set(yaml.safe_load(f))
-    declared = set()
-    for path in (
-        os.path.join(_SHARE, 'urdf', folder, f)
-        for folder in ('so101', 'common')
-        for f in os.listdir(os.path.join(_SHARE, 'urdf', folder))
-        if f.endswith('.xacro')
-    ):
-        with open(path) as f:
-            declared |= set(re.findall(r'<xacro:arg name="(\w+)"', f.read()))
-    assert keys <= declared, sorted(keys - declared)
+        config = yaml.safe_load(f)
+    names = [key for key, value in config.items() if isinstance(value, dict)]
+    sections = {name: config.pop(name) for name in names}
+    return config, sections
+
+
+def test_every_urdf_config_key_is_a_declared_xacro_argument():
+    """A typo in urdf_config.yaml would otherwise be silently ignored by xacro."""
+    keys, sections = _urdf_config()
+    assert set(sections) == {'so100', 'so101'}, sorted(sections)
+    shared = set(keys) - _declared_args('so101', 'common')
+    assert not shared, sorted(shared)
+    for model, section in sections.items():
+        undeclared = set(section) - _declared_args(model, 'common')
+        assert not undeclared, (model, sorted(undeclared))
+    # The speed caps are shared: the SO100 xacro must declare them too, or they are ignored.
+    caps = {key for key in keys if key.endswith('_max_velocity_steps')}
+    assert caps and caps <= _declared_args('so100', 'common'), sorted(caps)
+
+
+def test_both_models_set_the_same_joint_limit_keys():
+    _, sections = _urdf_config()
+    limits = {
+        model: {key for key in section if key.endswith(('_lower', '_upper'))}
+        for model, section in sections.items()
+    }
+    assert limits['so100'] == limits['so101'], sorted(limits['so100'] ^ limits['so101'])
+    assert len(limits['so101']) == 12
+
+
+def test_so100_starts_at_zero_unless_a_start_pose_is_given():
+    def initial_positions(root):
+        return {
+            joint.get('name'): joint.find("param[@name='initial_position']")
+            for joint in root.findall('ros2_control/joint')
+        }
+
+    assert all(param is None for param in initial_positions(_process_urdf('so100')).values())
+    root = _process_urdf('so100', elbow_flex_initial_position='-0.5')
+    positions = initial_positions(root)
+    assert float(positions['elbow_flex_joint'].text) == -0.5
+    assert positions['shoulder_pan_joint'] is None
+
+
+def test_so100_speed_cap_follows_the_config():
+    assert set(_speed_caps(_process_urdf('so100')).values()) == {65535}
+    caps = _speed_caps(_process_urdf('so100', elbow_flex_max_velocity_steps=5120))
+    assert caps['elbow_flex_joint'] == 5120 and caps['shoulder_pan_joint'] == 65535
+
+
+def _centres(root):
+    return {
+        joint.get('name'): int(joint.find("param[@name='position_center_steps']").text)
+        for joint in root.findall('ros2_control/joint')
+    }
+
+
+@pytest.mark.parametrize('model', _MODELS)
+def test_position_centre_is_per_joint_and_defaults_to_2048(model):
+    assert set(_centres(_process_urdf(model)).values()) == {2048}
+    root = _process_urdf(model, elbow_flex_position_center_steps=1900)
+    centres = _centres(root)
+    assert centres['elbow_flex_joint'] == 1900
+    assert {v for name, v in centres.items() if name != 'elbow_flex_joint'} == {2048}
+
+
+def test_wrist_yaw_has_its_own_position_centre():
+    root = _process_urdf('so101', **{'6dof': 'true', 'wrist_yaw_position_center_steps': 2100})
+    centres = _centres(root)
+    assert centres['wrist_yaw_joint'] == 2100
+    assert centres['wrist_roll_joint'] == 2048
+
+
+def test_so100_limits_follow_the_config():
+    root = _process_urdf('so100', shoulder_lift_upper='1.0')
+    limit = root.find("joint[@name='shoulder_lift_joint']/limit")
+    assert float(limit.get('upper')) == 1.0
+    param = root.find(
+        "ros2_control/joint[@name='shoulder_lift_joint']/param[@name='max_position']"
+    )
+    assert float(param.text) == 1.0
 
 
 @pytest.mark.parametrize('camera', ('true', 'false'))
