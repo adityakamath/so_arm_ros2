@@ -117,7 +117,7 @@ MuJoCo automatically selects simulation time throughout control, teleop, MoveIt 
 Native SO100 simulation starts at its existing `ready` pose, away from joint-limit boundaries;
 real hardware reads its measured position, and mock mode retains its zero start.
 
-Every launch starts the SO101 at the rest pose: `so_arm_description/config/urdf_config.yaml` sets a `<joint>_initial_position` for each arm joint, which `sts_hardware_interface` sends to the servos when the control stack starts (and the simulated arm starts there with `use_mock:=true`). They hold the same values as MoveIt's `rest` named state, which is a separate copy in `so_arm_moveit`, so change both together; comment them out to start at zero instead. The IK teleop seeds its target from the arm's joint states, so it begins from the rest pose too. The SO100 has none. A real arm is sent there at the servos' full speed and without a collision check on the way, so keep its workspace clear.
+Every launch starts the SO101 at the rest pose (the SO100 starts at zero unless you set its start pose): the `so101:` section of `so_arm_description/config/urdf_config.yaml` sets a `<joint>_initial_position` for each arm joint, which `sts_hardware_interface` sends to the servos when the control stack starts (and the simulated arm starts there with `use_mock:=true`). They hold the same values as MoveIt's `rest` named state, which is a separate copy in `so_arm_moveit`, so change both together; comment them out to start at zero instead. The IK teleop seeds its target from the arm's joint states, so it begins from the rest pose too. The SO100 has none. A real arm is sent there at the servos' full speed and without a collision check on the way, so keep its workspace clear.
 
 ### MoveIt
 

@@ -58,6 +58,6 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
 
 ## Not checked
 
-- Real hardware. `position_center_steps` stays 2048, so servo centre is a pinion angle of 0 (fully
+- Real hardware. `gripper_position_center_steps` is left at 2048, so servo centre is a pinion angle of 0 (fully
   open); calibrate before driving a real gripper.
 - The camera pose on the real mount.

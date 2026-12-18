@@ -11,6 +11,7 @@ import os
 import re
 
 import pytest
+from so_arm_control.utilities import load_urdf_config
 import yaml
 
 _PKG = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -50,7 +51,7 @@ def test_block_has_one_value_per_compensated_joint(model, hardware):
 @pytest.mark.parametrize('model, hardware', RANGED)
 def test_command_range_is_ordered_and_inside_the_urdf_limits(model, hardware):
     block = DROOP[model][hardware]
-    limits = _yaml(_DESC, 'config', 'urdf_config.yaml')
+    limits = load_urdf_config(os.path.join(_DESC, 'config', 'urdf_config.yaml'), model)
     for joint, low, high in zip(_DROOP_JOINTS, block['command_min'], block['command_max']):
         assert low < high, joint
         assert limits[f'{joint}_lower'] <= low and high <= limits[f'{joint}_upper'], joint

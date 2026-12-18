@@ -34,6 +34,13 @@
   <xacro:arg name="gripper_d_coefficient" default="${gripper_d_coefficient}"/>
   <xacro:arg name="gripper_i_coefficient" default="${gripper_i_coefficient}"/>
   <xacro:arg name="deadband" default="${deadband}"/>
+  <!-- Raw encoder step (0-4095) that is 0 rad, per joint: the joint limits are relative to it. -->
+  <xacro:arg name="shoulder_pan_position_center_steps" default="2048"/>
+  <xacro:arg name="shoulder_lift_position_center_steps" default="2048"/>
+  <xacro:arg name="elbow_flex_position_center_steps" default="2048"/>
+  <xacro:arg name="wrist_flex_position_center_steps" default="2048"/>
+  <xacro:arg name="wrist_roll_position_center_steps" default="2048"/>
+  <xacro:arg name="gripper_position_center_steps" default="2048"/>
   <xacro:arg name="ros2_control_hardware_type" default="real"/>
   <xacro:arg name="mujoco_model" default=""/>
   <xacro:arg name="mujoco_headless" default="false"/>

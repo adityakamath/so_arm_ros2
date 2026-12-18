@@ -223,6 +223,7 @@ def launch_setup(context):
                     {
                         'use_sim_time': use_sim,
                         'hardware_id': namespace.strip('/') or cfg('model'),
+                        'model': cfg('model'),
                         'leader_enabled': leader != 'false',
                         'joint_names': bridge_joints,
                     },
