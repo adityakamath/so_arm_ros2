@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Guard the tracking input: act when the leader, or your own node, stops publishing.
+Guard the teleop input: act when the leader, or your own node, stops publishing.
 
-follower.launch.py starts this next to the joint_state_switch_node that feeds the tracking input
+follower.launch.py starts this next to the joint_state_switch_node that feeds the teleop input
 to the bridge. The node watches /leader/joint_states and your own node's `joint_commands_ext`
 (the one that is the selected source) and publishes:
 
@@ -90,7 +90,7 @@ def fallback_pose(
     mode: str, rest: dict, measured: dict, held: dict, gripper: float | None
 ) -> dict:
     """
-    Return the pose the switch's `rest` input publishes while the tracking input is lost.
+    Return the pose the switch's `rest` input publishes while the teleop input is lost.
 
     `hold` repeats the pose captured when the input went silent (`held`, else what is measured
     now); anything else is the rest pose. The gripper is never moved: it keeps `gripper`, in case
@@ -102,15 +102,15 @@ def fallback_pose(
     return pose
 
 
-def guard_summary(tracking: bool, selected: str, stale: bool, estop: bool, on_stale: str) -> tuple:
-    """Return (level, message) for the tracking diagnostic: 0 OK, 1 WARN, 2 ERROR."""
+def guard_summary(teleop: bool, selected: str, stale: bool, estop: bool, on_stale: str) -> tuple:
+    """Return (level, message) for the teleop diagnostic: 0 OK, 1 WARN, 2 ERROR."""
     if estop:
         return 2, 'e-stop active'
-    if not tracking:
+    if not teleop:
         return 0, 'MoveIt is in control'
     if stale:
         return 1, f'{selected} input stale ({on_stale})'
-    return 0, f'tracking {selected}'
+    return 0, f'teleop from {selected}'
 
 
 class LeaderWatchdogNode(Node):
@@ -125,9 +125,9 @@ class LeaderWatchdogNode(Node):
         self.declare_parameter('ext_on_stale', 'hold')  # hold, rest or none: your own node only
         self.declare_parameter('rest_topic', 'leader_rest_pose')
         self.declare_parameter('rate', 10.0)  # Hz, rest pose and silence check
-        # tracking_manager_node's latched `tracking_active`: an input only counts as lost while
-        # the arm tracks (a non-tracking leader may be off or unplugged). '' = always.
-        self.declare_parameter('tracking_topic', 'tracking_active')
+        # teleop_manager_node's latched `teleop_active`: an input only counts as lost while
+        # the arm is in teleop mode (an idle leader may be off or unplugged). '' = always.
+        self.declare_parameter('teleop_topic', 'teleop_active')
         # ... and only while the leader is the selected source (joint_state_switch_node's latched
         # `<own_service>_active`, here `use_leader_active`). '' = ignore.
         self.declare_parameter('selected_topic', 'use_leader_active')
@@ -166,12 +166,12 @@ class LeaderWatchdogNode(Node):
         self._lost_published = False
         self._fallback_published = False
 
-        tracking_topic = self.get_parameter('tracking_topic').value
+        teleop_topic = self.get_parameter('teleop_topic').value
         selected_topic = self.get_parameter('selected_topic').value
-        self._tracking = not tracking_topic
+        self._teleop = not teleop_topic
         self._selected = not selected_topic
-        if tracking_topic:
-            self.create_subscription(Bool, tracking_topic, self._on_tracking, LATCHED_BOOL_QOS)
+        if teleop_topic:
+            self.create_subscription(Bool, teleop_topic, self._on_teleop, LATCHED_BOOL_QOS)
         if selected_topic:
             self.create_subscription(Bool, selected_topic, self._on_selected, LATCHED_BOOL_QOS)
         self.create_subscription(
@@ -235,8 +235,8 @@ class LeaderWatchdogNode(Node):
     def _on_estop(self, msg: Bool) -> None:
         self._estop = msg.data
 
-    def _on_tracking(self, msg: Bool) -> None:
-        self._tracking = msg.data
+    def _on_teleop(self, msg: Bool) -> None:
+        self._teleop = msg.data
 
     def _on_selected(self, msg: Bool) -> None:
         self._selected = msg.data
@@ -246,7 +246,7 @@ class LeaderWatchdogNode(Node):
         # The silence checks always run, so an input that went quiet while MoveIt was in control
         # is already known to be lost the moment tracking starts.
         leader_lost = (
-            self._leader_enabled and self._leader.tick(now) and self._tracking and self._selected
+            self._leader_enabled and self._leader.tick(now) and self._teleop and self._selected
         )
         if lost_changed := leader_lost != self._lost_published:
             self._lost_published = leader_lost
@@ -254,7 +254,7 @@ class LeaderWatchdogNode(Node):
                 self.get_logger().warning('Leader joint states stopped - returning to rest.')
             else:
                 self.get_logger().info('Leader is publishing again - following it.')
-        ext_in_use = self._tracking and not (self._leader_enabled and self._selected)
+        ext_in_use = self._teleop and not (self._leader_enabled and self._selected)
         ext_stale = self._ext.tick(now) and ext_in_use and self._ext_mode != 'none'
         if ext_stale != self._ext_stale:
             self._ext_stale = ext_stale
@@ -299,15 +299,15 @@ class LeaderWatchdogNode(Node):
         selected = 'leader' if use_leader else 'ext'
         stale = leader_lost if use_leader else self._ext_stale
         on_stale = 'rest' if use_leader else self._ext_mode
-        level, message = guard_summary(self._tracking, selected, stale, self._estop, on_stale)
+        level, message = guard_summary(self._teleop, selected, stale, self._estop, on_stale)
         status = DiagnosticStatus(
             level=bytes([level]),
-            name=f'{self.get_name()}: tracking',
+            name=f'{self.get_name()}: teleop',
             message=message,
             hardware_id=str(self.get_parameter('hardware_id').value),
         )
         status.values = [
-            KeyValue(key='tracking', value=str(self._tracking).lower()),
+            KeyValue(key='teleop', value=str(self._teleop).lower()),
             KeyValue(key='source', value=selected),
             KeyValue(key='stale', value=str(stale).lower()),
             KeyValue(key='on_stale', value=on_stale),

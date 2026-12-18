@@ -96,10 +96,10 @@ class TestRecordReplayYaml:
         """
         Check that replay observes the emergency-stop status published by the toggle node.
 
-        Must match bool_toggle_node's emergency_stop.publish_status_topic (tracking.yaml - the
+        Must match bool_toggle_node's emergency_stop.publish_status_topic (follower.yaml - the
         follower starts bool_toggle_node, the e-stop).
         """
-        toggle_cfg = _load('tracking.yaml')
+        toggle_cfg = _load('follower.yaml')
         toggle_params = toggle_cfg['bool_toggle_node']['ros__parameters']
         assert (
             self.params['estop_status_topic']
@@ -114,8 +114,8 @@ class TestRecordReplayYaml:
 
     def test_output_topic_matches_switch_input(self):
         """The follower's joint_state_switch_node takes replay on its external input."""
-        tracking_cfg = _load('tracking.yaml')
-        switch_topic = tracking_cfg['joint_state_switch_node']['ros__parameters']['ext.topic']
+        follower_cfg = _load('follower.yaml')
+        switch_topic = follower_cfg['joint_state_switch_node']['ros__parameters']['ext.topic']
         assert self.params['output_topic'] == switch_topic
 
     def test_publish_rate_matches_control_yaml_update_rate(self):
@@ -281,9 +281,9 @@ class TestFollowerLaunchArgs:
 
     def test_leader_true_starts_in_moveit_mode_and_tracks_at_start(self):
         result = _follower_leader_actions('true')
-        assert result['modes'] == ['moveit']  # tracking_manager_node swaps the controllers
+        assert result['modes'] == ['moveit']  # teleop_manager_node swaps the controllers
         assert 'joint_state_switch_node' in result['nodes']  # leader -> bridge
-        assert 'tracking_manager_node' in result['nodes']
+        assert 'teleop_manager_node' in result['nodes']
         assert 'bool_toggle_node' in result['nodes']  # emergency_stop_toggle + status
         assert 'leader_watchdog_node' in result['nodes']  # back to rest if the leader stops
 
@@ -291,8 +291,8 @@ class TestFollowerLaunchArgs:
         for leader in ('false',):
             result = _follower_leader_actions(leader)
             assert result['modes'] == ['moveit']
-            assert 'joint_state_switch_node' in result['nodes']  # your own tracking input
-            assert 'tracking_manager_node' in result['nodes']
+            assert 'joint_state_switch_node' in result['nodes']  # your own teleop input
+            assert 'teleop_manager_node' in result['nodes']
             assert 'bool_toggle_node' in result['nodes']
             assert 'leader_watchdog_node' in result['nodes']  # guards your own input
 
@@ -423,19 +423,19 @@ def test_clock_default_follows_selected_hardware(package, filename, hardware):
 
 class TestTrackingConfig:
 
-    def test_defaults_exist_and_name_the_tracking_topic_and_cap(self):
-        config = yaml.safe_load((Path(_PKG_SRC) / 'config' / 'tracking.yaml').read_text())
+    def test_defaults_exist_and_name_the_teleop_topic_and_cap(self):
+        config = yaml.safe_load((Path(_PKG_SRC) / 'config' / 'follower.yaml').read_text())
         switch = config['/**/joint_state_switch_node']['ros__parameters']
         assert switch['ext.topic'] == 'joint_commands_ext'
         assert switch['ext.max_velocity'] >= 0.0
-        assert '/**/tracking_manager_node' in config
+        assert '/**/teleop_manager_node' in config
 
     def test_leader_and_external_default_speed_caps_match(self):
-        config = _load('tracking.yaml')['joint_state_switch_node']['ros__parameters']
+        config = _load('follower.yaml')['joint_state_switch_node']['ros__parameters']
         assert config['leader.max_velocity'] == config['ext.max_velocity'] > 0.0
 
-    def test_tracking_config_argument_exists(self):
-        assert 'tracking_config' in _show_arguments('so_arm_bringup', 'follower.launch.py')
+    def test_follower_config_argument_exists(self):
+        assert 'follower_config' in _show_arguments('so_arm_bringup', 'follower.launch.py')
 
 
 def _dict_parameters(result, executable):
@@ -450,11 +450,11 @@ class TestTrackingAndUseLeaderArguments:
 
     def test_defaults_start_with_moveit_in_control(self):
         result = _follower_leader_actions('true')
-        assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is False
+        assert _dict_parameters(result, 'teleop_manager_node')['initial_teleop'] is False
 
     def test_tracking_true_starts_tracking_the_leader(self):
         result = _follower_leader_actions('true', teleop='true')
-        assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is True
+        assert _dict_parameters(result, 'teleop_manager_node')['initial_teleop'] is True
         assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == [
             'leader'
         ]

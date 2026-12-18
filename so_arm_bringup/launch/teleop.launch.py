@@ -1,5 +1,5 @@
 """
-Launch one arm with joystick IK teleop: the follower in tracking mode plus the teleop nodes.
+Launch one arm with joystick IK teleop: the follower in teleop mode plus the teleop nodes.
 
 Single-arm SO-ARM teleop bringup in one command. It composes so_arm_bringup's follower.launch.py
 (teleop:=true use_leader:=false, no leader arm) with so_arm_control's teleop.launch.py. The

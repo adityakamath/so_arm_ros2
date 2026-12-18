@@ -2,7 +2,7 @@
 """
 Test composed teleop bringup with mock hardware.
 
-launch_testing integration test for teleop.launch.py: follower.launch.py in tracking mode plus
+launch_testing integration test for teleop.launch.py: follower.launch.py in teleop mode plus
 so_arm_control's teleop nodes. Uses use_mock:=true against ros2_control_hardware_type:=real
 (requires sts_hardware_interface built) and is skipped without MoveIt installed, because the
 follower starts it. No joy_node runs, so the test sends the teleop twist itself.

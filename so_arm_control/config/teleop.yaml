@@ -53,7 +53,7 @@
 /**/teleop_ik_node:
   ros__parameters:
     twist_topic: target_teleop  # joy_teleop's own output, see "teleop" above
-    # The follower's external input (so_arm_bringup's tracking.yaml `ext.topic`).
+    # The follower's external input (so_arm_bringup's follower.yaml `ext.topic`).
     output_topic: joint_commands_ext
     # The name of the follower switch's external input (follower.launch.py: 'ext'). While another
     # input is active (the leader, the rest pose) the node follows the arm instead of driving it.
@@ -61,7 +61,7 @@
     end_effector_link: end_effector_link  # same name on both so100 and so101
     # roll, pitch, yaw (rad) - roll is just the starting value, driven live by twist-angular-x.
     default_orientation: [0.0, 0.0, 0.0]
-    publish_rate: 50.0  # matches the follower switch's publish rate (tracking.yaml)
+    publish_rate: 50.0  # matches the follower switch's publish rate (follower.yaml)
     max_acceleration: 400.0  # rad/s^2 - caps velocity change tick to tick, see _kinematic_limit
     # meters - caps ik_target distance from base; 0 disables.
     max_target_reach: 0.45
@@ -86,7 +86,7 @@
     estop.active_value: true
     estop.color: [1.0, 0.0, 0.0, 0.9]  # red
 
-    # tracking_manager_node's latched status: the follower is tracking, so this node is driving.
-    ik_teleop.status_topic: tracking_active
+    # teleop_manager_node's latched status: the follower is tracking, so this node is driving.
+    ik_teleop.status_topic: teleop_active
     ik_teleop.active_value: true
     ik_teleop.color: [0.0, 1.0, 1.0, 0.9]  # cyan

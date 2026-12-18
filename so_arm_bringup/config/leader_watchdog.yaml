@@ -1,4 +1,4 @@
-# leader_watchdog_node (follower.launch.py): guards the tracking input. When the selected input (the
+# leader_watchdog_node (follower.launch.py): guards the teleop input. When the selected input (the
 # leader, or your own node) stops publishing, the follower falls back; it follows the input again
 # once it is back.
 /**/leader_watchdog_node:
@@ -24,10 +24,10 @@
     rest_topic: leader_rest_pose
     fallback_topic: fallback_active
     rate: 10.0  # Hz: how often the silence is checked and the fallback pose is published
-    # An input only counts as lost while the follower tracks (tracking_manager_node's latched
-    # `tracking_active` topic), and the leader only while it is the selected source (`use_leader`
+    # An input only counts as lost while the follower tracks (teleop_manager_node's latched
+    # `teleop_active` topic), and the leader only while it is the selected source (`use_leader`
     # on the switch node): a leader that is not in use may be switched off or unplugged.
-    tracking_topic: tracking_active
+    teleop_topic: teleop_active
     selected_topic: use_leader_active
     measured_topic: joint_states  # the pose `hold` captures
     estop_status_topic: emergency_stop_active  # shown in the diagnostic; never called

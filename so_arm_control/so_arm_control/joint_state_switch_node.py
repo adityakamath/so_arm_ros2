@@ -115,7 +115,7 @@ class JointStateSwitchNode(Node):
             )
 
         # A latched Bool that turns the whole node on and off (follower.launch.py:
-        # `tracking_active`).
+        # `teleop_active`).
         # While it is false nothing is published; when it turns true the ramp starts from the
         # arm's measured pose. '' = always on.
         self.declare_parameter('enabled_topic', '')

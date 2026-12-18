@@ -54,7 +54,7 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + cubes/tray
 ```
 
-`teleop.launch.py` starts only the joystick IK nodes. They publish on `joint_commands_ext`, so run them next to a follower in tracking mode, which does the control and the writing to the hardware. For example, in two terminals:
+`teleop.launch.py` starts only the joystick IK nodes. They publish on `joint_commands_ext`, so run them next to a follower in teleop mode, which does the control and the writing to the hardware. For example, in two terminals:
 
 ```bash
 ros2 launch so_arm_bringup follower.launch.py teleop:=true use_leader:=false
@@ -138,9 +138,9 @@ flowchart LR
 
 - `follower.launch.py` starts in `moveit`, and `teleop:=true` swaps to `teleop` (so `so_arm_bringup`'s `teleop.launch.py` runs in `teleop`);
   `move_group.launch.py launch_control:=true` starts in `moveit`.
-- Only `follower.launch.py` switches modes at runtime: `tracking_manager_node` swaps `moveit`
-  and `teleop` controllers when `tracking` changes. See the
-  [bringup README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
+- Only `follower.launch.py` switches modes at runtime: `teleop_manager_node` swaps `moveit`
+  and `teleop` controllers when `teleop` changes. See the
+  [bringup README](../so_arm_bringup/README.md#who-commands-the-follower-teleop).
 - A standalone [`so_arm_moveit`](../so_arm_moveit/README.md) `move_group` needs a stack started
   with `controller_mode:=moveit`.
 
@@ -301,7 +301,7 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 
 ## Design
 
-**Command path:** every teleop input reaches the arm along the follower's tracking path:
+**Command path:** every teleop input reaches the arm along the follower's teleop path:
 
 ```mermaid
 flowchart LR
@@ -325,7 +325,7 @@ The small support nodes:
 | Node | What it does |
 |------|--------------|
 | `bool_toggle_node` | Turns a joystick button press into a toggle: `/emergency_stop` and `/joint_state_switch` flip on each press, and stay in sync when the services are called from elsewhere |
-| `joint_state_switch_node` | Selects between input sources by priority and republishes the winner. `so_arm_bringup`'s `follower.launch.py` uses it with `rest`, `leader` (the `use_leader` service) and `ext` (your node) inputs, and it only outputs while `tracking_manager_node`'s `tracking_active` topic is true |
+| `joint_state_switch_node` | Selects between input sources by priority and republishes the winner. `so_arm_bringup`'s `follower.launch.py` uses it with `rest`, `leader` (the `use_leader` service) and `ext` (your node) inputs, and it only outputs while `teleop_manager_node`'s `teleop_active` topic is true |
 | `target_visualizer_node` | Publishes an RViz marker for the IK target, colour-coded by state (e-stop, IK teleop driving) |
 
 While e-stopped, `teleop_ik_node` tracks the arm's live pose as its target, so releasing e-stop holds the arm where it was left by hand instead of snapping back. In `mujoco` mode, `mujoco_ros2_control`'s own control node runs the simulation instead of `ros2_control_node`, and loads `so_arm_mujoco`'s `config/mujoco_ros2_control_plugins*.yaml` for the simulated `/emergency_stop` and wrist camera.

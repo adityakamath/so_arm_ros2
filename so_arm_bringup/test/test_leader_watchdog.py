@@ -108,7 +108,7 @@ def test_fallback_does_not_invent_a_gripper_position():
     assert fallback_pose('rest', REST, {}, {}, None) == REST
 
 
-def test_tracking_status_levels():
+def test_teleop_status_levels():
     assert guard_summary(False, 'ext', False, False, 'hold')[0] == 0
     assert guard_summary(True, 'ext', False, False, 'hold')[0] == 0
     assert guard_summary(True, 'ext', True, False, 'hold')[0] == 1
@@ -171,7 +171,7 @@ def node():
         JOINT_NAMES,
         Parameter('leader_enabled', Parameter.Type.BOOL, False),
     ])
-    node._tracking = True
+    node._teleop = True
     node._status_pub = Mock()
     node._fallback_pub = Mock()
     node._rest_pub = Mock()
@@ -200,7 +200,7 @@ def _published_pose(node):
 
 def test_diagnostic_names_the_node_and_the_arm(node):
     status, values = _status(node)
-    assert status.name == 'leader_watchdog_node: tracking'
+    assert status.name == 'leader_watchdog_node: teleop'
     assert status.hardware_id == node.get_parameter('hardware_id').value
     assert status.level == DiagnosticStatus.OK
     assert values['source'] == 'ext' and values['stale'] == 'false'
@@ -232,7 +232,7 @@ def test_on_stale_none_never_falls_back(node):
 
 
 def test_own_node_is_not_guarded_while_moveit_is_in_control(node):
-    node._tracking = False
+    node._teleop = False
     _tick(node, 0.0, message=True)
     _tick(node, 5.0)
     assert not node._ext_stale
@@ -257,7 +257,7 @@ def test_watchdog_timer_works_when_simulated_clock_is_paused():
         Parameter('use_sim_time', Parameter.Type.BOOL, True),
         Parameter('leader_enabled', Parameter.Type.BOOL, False),
     ])
-    node._tracking = True
+    node._teleop = True
     node._ext.on_message(time.monotonic() - 2.0)
     try:
         deadline = time.monotonic() + 1.0
@@ -301,7 +301,7 @@ def test_leader_is_lost_only_while_it_is_tracked_and_selected():
     node._rest_pub, node._fallback_pub, node._status_pub = Mock(), Mock(), Mock()
     try:
         node._on_leader(JointState(name=['gripper_joint'], position=[0.1]))
-        node._on_tracking(Bool(data=True))
+        node._on_teleop(Bool(data=True))
         node._on_selected(Bool(data=False))  # leader not selected: silence does not matter
         _tick(node, time.monotonic() + 5.0)
         assert not node._fallback_published

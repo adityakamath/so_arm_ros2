@@ -1,7 +1,7 @@
 """
 Exercise normal/6DOF teleop and MoveIt with mock or MuJoCo hardware.
 
-`teleop` is teleop.launch.py: the follower in tracking mode plus the joystick IK nodes. `moveit` is
+`teleop` is teleop.launch.py: the follower in teleop mode plus the joystick IK nodes. `moveit` is
 follower.launch.py on its own.
 
 Set SO_ARM_TEST_MUJOCO=1 to include the native headless simulator. No serial ports, physical
@@ -280,7 +280,7 @@ class TestSixDofStack(unittest.TestCase):
         if self.mode == 'moveit':
             self.plan_yaw()
         # teleop: teleop_ik_node is the only publisher on joint_commands_ext in this stack, so a
-        # test publisher there would fight it. The tracking path itself is covered by the
+        # test publisher there would fight it. The teleop path itself is covered by the
         # joint-limit, bridge and tracking tests; the IK input is exercised in test_25.
 
     def plan_yaw(self):

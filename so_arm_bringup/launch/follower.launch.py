@@ -3,13 +3,13 @@
 Launch one arm with MoveIt, an optional wrist camera and an optional leader arm.
 
 so_arm_control's control.launch.py plus so_arm_moveit's move_group.launch.py and the wrist camera.
-Joystick IK teleop is teleop.launch.py: this launch in tracking mode plus the teleop nodes of
+Joystick IK teleop is teleop.launch.py: this launch in teleop mode plus the teleop nodes of
 so_arm_control. Without a leader the arm
 starts at the rest pose set in so_arm_description's urdf_config.yaml (the hardware's initial
 position) and MoveIt plans and executes through the arm trajectory controller (controller mode
 `moveit`).
 
-Who commands the arm is explicit, one at a time (tracking_manager_node):
+Who commands the arm is explicit, one at a time (teleop_manager_node):
 
   teleop false            MoveIt plans and executes, in RViz or from your own code (the default).
   teleop true             so_arm_controller writes joint positions to the arm. Two sources
@@ -20,11 +20,11 @@ Who commands the arm is explicit, one at a time (tracking_manager_node):
                           the default) or your node (false).
 
 Both are launch arguments (`teleop:=true`, `use_leader:=false`) for the start-up choice and
-SetBool services (`tracking`, `use_leader`) to change it while running; the latched
-`tracking_active` and `use_leader_active` topics report the current state. Starting to track stops
+SetBool services (`teleop`, `use_leader`) to change it while running; the latched
+`teleop_active` and `use_leader_active` topics report the current state. Starting to track stops
 MoveIt's controllers and starts so_arm_controller; stopping reverses that. It is refused while the
 e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in
-control. Tracking goes through a joint_state_switch_node (speed-limited ramp, freezes on the
+control. Teleop goes through a joint_state_switch_node (speed-limited ramp, freezes on the
 e-stop) and joint_trajectory_bridge (joint limits, self-collision check). `leader:=true` adds the
 leader input. The leader arm itself is always started separately (leader.launch.py, under
 /leader), on this computer or another one on the same Zenoh network.
@@ -33,12 +33,12 @@ RViz with the MotionPlanning panel is the separate viz.launch.py; it works whoev
 The follower always starts at the rest pose. While the leader is tracked and stops publishing for
 `timeout` seconds (config/leader_watchdog.yaml, default 1), leader_watchdog_node sends the
 follower back to the rest pose (the gripper stays where it was); it follows the leader again once
-that has published steadily for `resume_after` seconds (default 2). Set `tracking` to false to
+that has published steadily for `resume_after` seconds (default 2). Set `teleop` to false to
 use MoveIt again. Your own node's joint_commands_ext is guarded the same way: if it goes silent,
 `ext_on_stale` (hold by default, or rest, none) decides what the arm does, and
-the tracking diagnostic on `/diagnostics` reports it
+the teleop diagnostic on `/diagnostics` reports it
 (`diagnostic_aggregator:=true` also starts diagnostic_aggregator).
-`tracking_config:=<yaml>` overrides the defaults in config/tracking.yaml and leader_watchdog.yaml.
+`follower_config:=<yaml>` overrides the defaults in config/follower.yaml and leader_watchdog.yaml.
 
 Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it, and
 teleop.launch.py, which starts this launch, needs it too.
@@ -76,7 +76,7 @@ def launch_setup(context):
     if leader and pgripper == 'true':
         raise ValueError('pgripper is not supported with a leader arm yet')
     # MoveIt's controllers and so_arm_controller (tracking) can't command the same joints. The
-    # stack starts in MoveIt's mode; tracking_manager_node swaps them when tracking starts.
+    # stack starts in MoveIt's mode; teleop_manager_node swaps them when tracking starts.
     mode = 'moveit'
     namespace = cfg('namespace')
     frame_prefix = cfg('frame_prefix')
@@ -118,15 +118,15 @@ def launch_setup(context):
         kinematics_solver=cfg('kinematics_solver'),
     )
 
-    # Tracking path: the tracking input (/leader/joint_states, or joint_commands_ext from your
+    # Teleop path: the teleop input (/leader/joint_states, or joint_commands_ext from your
     # own node) -> joint_state_switch_node -> joint_commands -> joint_trajectory_bridge ->
     # so_arm_controller. The switch limits the speed of each step and freezes while
     # emergency_stop_active is true; the bridge clamps to the joint limits and resolves
-    # self-collisions. tracking_manager_node's `tracking` service decides who is in control: MoveIt
+    # self-collisions. teleop_manager_node's `teleop` service decides who is in control: MoveIt
     # or tracking. With a leader, leader_watchdog_node sends the
     # arm back to the rest pose (the switch's higher-priority `rest` input) while the leader is
     # tracked and stops publishing. The switch and bool_toggle_node take their parameters from
-    # config/tracking.yaml only (no joystick inputs). bool_toggle_node is the e-stop:
+    # config/follower.yaml only (no joystick inputs). bool_toggle_node is the e-stop:
     # it wraps the hardware's /emergency_stop service in an emergency_stop_toggle Trigger and
     # publishes emergency_stop_active, which the switch and the bridge both obey.
     with open(share('so_arm_control', 'config', 'controller_modes.yaml')) as stream:
@@ -135,16 +135,16 @@ def launch_setup(context):
         share('so_arm_control', 'config', 'joint_trajectory_bridge.yaml'), six_dof == 'true'
     )['/**/joint_trajectory_bridge']['ros__parameters']
     bridge_joints = bridge_params['joint_names']
-    user_config = [cfg('tracking_config')] if cfg('tracking_config') else []
+    user_config = [cfg('follower_config')] if cfg('follower_config') else []
 
-    def tracking_nodes() -> list:
+    def teleop_nodes() -> list:
         use_sim = use_sim_time.lower() in ('true', '1')
         # The switch node is on while tracking. Its inputs, like teleop's gui/ik: your node's
         # `ext` (joint_commands_ext) is the fallback; with a leader, `leader` (selected with the
         # `use_leader` service, on at start-up) outranks it, and `rest`, while the watchdog says
         # the leader is lost, outranks both.
         switch_inputs = {
-            'enabled_topic': 'tracking_active',
+            'enabled_topic': 'teleop_active',
             'rest.topic': 'leader_rest_pose',
             'rest.status_topic': 'fallback_active',
         }
@@ -166,7 +166,7 @@ def launch_setup(context):
                 namespace=namespace,
                 output='screen',
                 parameters=[
-                    share('so_arm_bringup', 'config', 'tracking.yaml'),
+                    share('so_arm_bringup', 'config', 'follower.yaml'),
                     {
                         'inputs': inputs,
                         'joint_states_topic': 'joint_states',
@@ -178,16 +178,16 @@ def launch_setup(context):
             ),
             Node(
                 package='so_arm_bringup',
-                executable='tracking_manager_node',
-                name='tracking_manager_node',
+                executable='teleop_manager_node',
+                name='teleop_manager_node',
                 namespace=namespace,
                 output='screen',
                 parameters=[
-                    share('so_arm_bringup', 'config', 'tracking.yaml'),
+                    share('so_arm_bringup', 'config', 'follower.yaml'),
                     {
                         'moveit_controllers': controller_modes['moveit'],
-                        'tracking_controllers': controller_modes['teleop'],
-                        'initial_tracking': teleop,
+                        'teleop_controllers': controller_modes['teleop'],
+                        'initial_teleop': teleop,
                         'use_sim_time': use_sim,
                     },
                     *user_config,
@@ -200,7 +200,7 @@ def launch_setup(context):
                 namespace=namespace,
                 output='screen',
                 parameters=[
-                    share('so_arm_bringup', 'config', 'tracking.yaml'),
+                    share('so_arm_bringup', 'config', 'follower.yaml'),
                     {'toggles': ['emergency_stop'], 'use_sim_time': use_sim},
                 ],
             ),
@@ -239,7 +239,7 @@ def launch_setup(context):
             )
         return nodes
 
-    return [control(), moveit, *tracking_nodes()]
+    return [control(), moveit, *teleop_nodes()]
 
 
 def generate_launch_description():
@@ -296,7 +296,7 @@ def generate_launch_description():
                 description=(
                     'true: so_arm_controller writes joint positions to the arm (from the leader '
                     'arm, or your own node on joint_commands_ext) instead of MoveIt. Change it '
-                    'while running with the `tracking` SetBool service; false (default) = MoveIt '
+                    'while running with the `teleop` SetBool service; false (default) = MoveIt '
                     'plans and executes.'
                 ),
             ),
@@ -305,18 +305,18 @@ def generate_launch_description():
                 default_value='true',
                 choices=['true', 'false'],
                 description=(
-                    'Tracking source at start-up: true = the leader arm (needs leader:=true; '
+                    'Teleop source at start-up: true = the leader arm (needs leader:=true; '
                     'ignored without it), false = your own node on joint_commands_ext. '
                     'Change it while tracking with the `use_leader` SetBool service.'
                 ),
             ),
             DeclareLaunchArgument(
-                'tracking_config',
+                'follower_config',
                 default_value='',
                 description=(
-                    'Path of a parameters YAML for the tracking stack (the external input, the '
-                    'tracking manager, the leader watchdog); loaded after '
-                    'config/tracking.yaml and config/leader_watchdog.yaml, so it only needs '
+                    'Path of a parameters YAML for the teleop stack (the external input, the '
+                    'teleop manager, the leader watchdog); loaded after '
+                    'config/follower.yaml and config/leader_watchdog.yaml, so it only needs '
                     'the keys it changes.'
                 ),
             ),
@@ -407,7 +407,7 @@ def generate_launch_description():
                 default_value='false',
                 choices=['true', 'false'],
                 description=(
-                    'Also start diagnostic_aggregator for the tracking diagnostics on '
+                    'Also start diagnostic_aggregator for the teleop diagnostics on '
                     '/diagnostics (needs the ROS package diagnostic_aggregator).'
                 ),
             ),

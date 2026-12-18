@@ -98,7 +98,7 @@ colcon build --packages-select mujoco_ros2_plugins
 > [Droop compensator](so_arm_control/README.md#droop-compensator).
 
 ```bash
-ros2 launch so_arm_bringup teleop.launch.py                                    # follower in tracking mode + joystick IK teleop, real hardware
+ros2 launch so_arm_bringup teleop.launch.py                                    # follower in teleop mode + joystick IK teleop, real hardware
 ros2 launch so_arm_bringup teleop.launch.py model:=so100                       # so100 instead of so101
 ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo simulation
@@ -108,7 +108,7 @@ ros2 launch so_arm_bringup follower.launch.py                                  #
 ros2 launch so_arm_bringup follower.launch.py leader:=true teleop:=true      # a read-only leader arm (leader.launch.py, started separately) drives this one
 ```
 
-`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick IK teleop (the follower in tracking mode plus the teleop nodes), `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
+`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick IK teleop (the follower in teleop mode plus the teleop nodes), `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
 
 ```mermaid
 flowchart TB
@@ -121,7 +121,7 @@ flowchart TB
 
     F --> F1["Control<br/>ros2_control, droop compensator"]
     F -->|"in control when teleop:=false"| F2["MoveIt<br/>move_group"]
-    F -->|"in control when teleop:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
+    F -->|"in control when teleop:=true"| F3["Teleop<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
     F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
     L["leader.launch.py<br/>started separately"] -.->|"leader:=true"| F
 
@@ -136,7 +136,7 @@ Each package's README has the details. Start here:
 | To learn about | Read |
 |----------------|------|
 | Joystick buttons, IK teleop, launch arguments, controller modes, the droop compensator and its calibration, gripper compliance, configuration files, how the command path works | [`so_arm_control`](so_arm_control/README.md) ([Joystick](so_arm_control/README.md#joystick), [Launch arguments](so_arm_control/README.md#launch-arguments), [Controller modes](so_arm_control/README.md#controller-modes), [Droop compensator](so_arm_control/README.md#droop-compensator), [Configuration](so_arm_control/README.md#configuration), [Design](so_arm_control/README.md#design)) |
-| Which launch file does what, a leader arm or your own node commanding the arm, teach-and-repeat, the wrist camera, the start pose, namespaces, tests and CI | [`so_arm_bringup`](so_arm_bringup/README.md) ([Launch arguments](so_arm_bringup/README.md#launch-arguments), [Who commands the follower](so_arm_bringup/README.md#who-commands-the-follower-tracking), [Tests](so_arm_bringup/README.md#tests)) |
+| Which launch file does what, a leader arm or your own node commanding the arm, teach-and-repeat, the wrist camera, the start pose, namespaces, tests and CI | [`so_arm_bringup`](so_arm_bringup/README.md) ([Launch arguments](so_arm_bringup/README.md#launch-arguments), [Who commands the follower](so_arm_bringup/README.md#who-commands-the-follower-teleop), [Tests](so_arm_bringup/README.md#tests)) |
 | MoveIt planning, running MoveIt next to your own control stack, limitations | [`so_arm_moveit`](so_arm_moveit/README.md) |
 | Robot models, frames, the six-DOF wrist, the parallel gripper, the servo serial port and udev rule, `urdf_config.yaml` | [`so_arm_description`](so_arm_description/README.md) |
 | MuJoCo simulation, the standalone viewer, Gymnasium environments | [`so_arm_mujoco`](so_arm_mujoco/README.md) |

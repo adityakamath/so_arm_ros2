@@ -1,6 +1,6 @@
 # SO-ARM Bringup
 
-Top-level orchestration for the SO-ARM100 family. `teleop.launch.py` starts the follower in tracking mode plus joystick IK teleop for a single arm; `follower.launch.py` starts control, MoveIt and the camera for a single arm, and `viz.launch.py` opens RViz and Foxglove for it; that arm can also be driven by a read-only leader arm or by your own node (see [Who commands the follower](#who-commands-the-follower-tracking)). The two are separate: teleop has no leader option. This package also holds the wrist camera driver and record/replay nodes — neither controls nor calibrates the robot, so they live here instead of `so_arm_control`.
+Top-level orchestration for the SO-ARM100 family. `teleop.launch.py` starts the follower in teleop mode plus joystick IK teleop for a single arm; `follower.launch.py` starts control, MoveIt and the camera for a single arm, and `viz.launch.py` opens RViz and Foxglove for it; that arm can also be driven by a read-only leader arm or by your own node (see [Who commands the follower](#who-commands-the-follower-teleop)). The two are separate: teleop has no leader option. This package also holds the wrist camera driver and record/replay nodes — neither controls nor calibrates the robot, so they live here instead of `so_arm_control`.
 
 ```mermaid
 flowchart TB
@@ -13,7 +13,7 @@ flowchart TB
 
     F --> F1["Control<br/>ros2_control, droop compensator"]
     F -->|"in control when teleop:=false"| F2["MoveIt<br/>move_group"]
-    F -->|"in control when teleop:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
+    F -->|"in control when teleop:=true"| F3["Teleop<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
     F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
     L["leader.launch.py<br/>started separately"] -.->|"leader:=true"| F
 
@@ -25,21 +25,21 @@ flowchart TB
 
 | Path | Purpose |
 |------|---------|
-| `launch/teleop.launch.py` | Single-arm teleop bringup: `follower.launch.py` in tracking mode (`teleop:=true use_leader:=false`) plus `so_arm_control`'s `teleop.launch.py`, which publishes the joystick IK on `joint_commands_ext` |
-| `launch/follower.launch.py` | Single-arm bringup: control + `so_arm_moveit`'s `move_group`, the wrist camera, and the tracking path that lets a leader arm or your own node drive the arm instead of MoveIt (`tracking`, `use_leader`) |
+| `launch/teleop.launch.py` | Single-arm teleop bringup: `follower.launch.py` in teleop mode (`teleop:=true use_leader:=false`) plus `so_arm_control`'s `teleop.launch.py`, which publishes the joystick IK on `joint_commands_ext` |
+| `launch/follower.launch.py` | Single-arm bringup: control + `so_arm_moveit`'s `move_group`, the wrist camera, and the teleop path that lets a leader arm or your own node drive the arm instead of MoveIt (`teleop`, `use_leader`) |
 | `launch/viz.launch.py` | RViz with the MoveIt MotionPlanning panel and `foxglove_bridge`, for a running follower (`rviz:=false` / `foxglove:=false` leave one out) |
 | `launch/leader.launch.py` | A read-only leader arm under `/leader` (torque off, moved by hand). Always started separately; `follower.launch.py leader:=true` tracks it |
 | `launch/record_replay.launch.py` | `record_replay_node` alone |
 | `launch/wrist_camera.launch.py` | The wrist camera driver alone |
 | `launch/droop_calibration.launch.py` | The MoveIt stack plus `so_arm_control`'s `droop_calibration_node`: fits, writes and verifies the droop compensator for your arm, then shuts down |
 | `config/record_replay.yaml` | Recordings directory, topics, replay loop count |
-| `config/tracking.yaml` | Tracking inputs' speed caps, the external input's topic, and the tracking manager's service timeout |
+| `config/follower.yaml` | Teleop inputs' speed caps, the external input's topic, and the teleop manager's service timeout |
 | `config/leader_watchdog.yaml` | When a silent input (the leader or your own node) counts as lost, how long it must publish before the follower follows it again, and what to do when your own node goes silent (`ext_on_stale`) |
-| `config/diagnostic_aggregator.yaml` | Groups the tracking diagnostics under `SO-ARM/Tracking` for `diagnostic_aggregator` (`diagnostic_aggregator:=true`) |
+| `config/diagnostic_aggregator.yaml` | Groups the teleop diagnostics under `SO-ARM/Teleop` for `diagnostic_aggregator` (`diagnostic_aggregator:=true`) |
 | `config/wrist_camera.yaml`, `wrist_camera_calibration.yaml` | Camera device settings and a placeholder (FOV-derived, not measured) calibration |
 | `so_arm_bringup/record_replay_node.py` | Records `/joint_states` + `/state_interfaces_broadcaster/{names,values}` + `/tf` to mcap; replays the latest as joint commands |
-| `so_arm_bringup/tracking_manager_node.py` | The `tracking` service: swaps between MoveIt's controllers and the tracking controller |
-| `so_arm_bringup/leader_watchdog_node.py` | Guards the tracking input: rest pose while the tracked leader is silent; hold or rest while your own node is silent; tracking diagnostics |
+| `so_arm_bringup/teleop_manager_node.py` | The `teleop` service: swaps between MoveIt's controllers and the tracking controller |
+| `so_arm_bringup/leader_watchdog_node.py` | Guards the teleop input: rest pose while the tracked leader is silent; hold or rest while your own node is silent; teleop diagnostics |
 | `so_arm_bringup/opencv_camera_node.py` | Generic OpenCV camera driver; this repo's one deployment is the wrist camera |
 | `recordings/` | Where `record_replay_node` writes and reads mcap bags |
 
@@ -50,7 +50,7 @@ The other SO-ARM packages (`colcon build --packages-up-to so_arm_bringup` brings
 ## Running
 
 ```bash
-ros2 launch so_arm_bringup teleop.launch.py                                    # follower in tracking mode + joystick IK teleop, real hardware
+ros2 launch so_arm_bringup teleop.launch.py                                    # follower in teleop mode + joystick IK teleop, real hardware
 ros2 launch so_arm_bringup teleop.launch.py model:=so100 wrist_camera:=false   # so100, no camera
 ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo
@@ -61,7 +61,7 @@ ros2 launch so_arm_bringup leader.launch.py serial_port:=COM5                  #
 ros2 launch so_arm_bringup follower.launch.py leader:=true teleop:=true      # the leader arm drives the follower
 ros2 launch so_arm_bringup viz.launch.py                                       # RViz (MotionPlanning panel) + Foxglove for a running follower
 ros2 launch so_arm_bringup leader.launch.py serial_port:=COM5                  # ... the leader arm's own launch
-ros2 launch so_arm_bringup follower.launch.py tracking_config:=/path/my.yaml   # your own tracking parameters
+ros2 launch so_arm_bringup follower.launch.py follower_config:=/path/my.yaml   # your own tracking parameters
 ros2 launch so_arm_bringup record_replay.launch.py                             # record/replay alone
 ros2 launch so_arm_bringup wrist_camera.launch.py                              # wrist camera alone
 ```
@@ -72,7 +72,7 @@ No wrist camera fitted? Leave `wrist_camera` at its `true` default — the drive
 
 Add `6dof:=true` to `teleop.launch.py` or `follower.launch.py`. The flag defaults to false and
 is supported only for SO101. Bringup passes it to control, MoveIt and teleop IK. `follower.launch.py` refuses it together with a leader arm (`leader:=true`):
-the leader's joint list is the five-joint arm. Tracking your own node's commands works with `6dof:=true`.
+the leader's joint list is the five-joint arm. Running your own node's commands works with `6dof:=true`.
 
 ```bash
 ros2 launch so_arm_bringup teleop.launch.py 6dof:=true use_mock:=true wrist_camera:=false
@@ -98,11 +98,11 @@ Both `teleop.launch.py` and `follower.launch.py` share `model`, `serial_port`, `
 | Argument | Default | Meaning |
 |----------|---------|---------|
 | `kinematics_solver` | `pick_ik` | `pick_ik`, or `kdl` as the fallback |
-| `tracking` | `false` | `false` starts with MoveIt in control; `true` starts with the arm tracking joint positions. The `tracking` service changes it while running |
-| `use_leader` | `true` | Tracking source at start-up: the leader (with `leader:=true`; ignored without one) or, when `false`, your node on `joint_commands_ext`. The `use_leader` service changes it while tracking |
+| `teleop` | `false` | `false` starts with MoveIt in control; `true` starts with the arm tracking joint positions. The `teleop` service changes it while running |
+| `use_leader` | `true` | Teleop source at start-up: the leader (with `leader:=true`; ignored without one) or, when `false`, your node on `joint_commands_ext`. The `use_leader` service changes it while tracking |
 | `leader` | `false` | `true` adds the leader input; start `leader.launch.py` separately, on this computer or another one on the same network — see [Leader arm](#leader-arm) |
-| `tracking_config` | `""` | Path of a parameters YAML for the tracking stack (the external input, the tracking manager, the leader watchdog), loaded after the shipped defaults — see [Who commands the follower](#who-commands-the-follower-tracking) |
-| `diagnostic_aggregator` | `false` | `true` also starts `diagnostic_aggregator` for the tracking diagnostics — see [Who commands the follower](#who-commands-the-follower-tracking) |
+| `follower_config` | `""` | Path of a parameters YAML for the teleop stack (the external input, the teleop manager, the leader watchdog), loaded after the shipped defaults — see [Who commands the follower](#who-commands-the-follower-teleop) |
+| `diagnostic_aggregator` | `false` | `true` also starts `diagnostic_aggregator` for the teleop diagnostics — see [Who commands the follower](#who-commands-the-follower-teleop) |
 
 `leader.launch.py` takes `model`, `serial_port` and `use_sim_time`. `wrist_camera.launch.py` takes `index_or_path` and `camera_info_url` (both empty by default, falling back to yaml).
 
@@ -117,7 +117,7 @@ Every launch starts the SO101 at the rest pose (the SO100 starts at zero unless 
 
 ### MoveIt
 
-`teleop.launch.py` is this launch in tracking mode plus the joystick IK nodes. `follower.launch.py` on its own starts the control stack in the `moveit` [controller mode](../so_arm_control/README.md#controller-modes) and `so_arm_moveit`'s `move_group.launch.py` alongside it, plus the wrist camera, and no teleop nodes. Switching between MoveIt, the leader, your own node and the joystick IK does not need a relaunch (see below). The joystick IK is an external client of the follower: start `follower.launch.py` yourself and run `so_arm_control`'s `teleop.launch.py` next to it, or let `teleop.launch.py` of this package do both.
+`teleop.launch.py` is this launch in teleop mode plus the joystick IK nodes. `follower.launch.py` on its own starts the control stack in the `moveit` [controller mode](../so_arm_control/README.md#controller-modes) and `so_arm_moveit`'s `move_group.launch.py` alongside it, plus the wrist camera, and no teleop nodes. Switching between MoveIt, the leader, your own node and the joystick IK does not need a relaunch (see below). The joystick IK is an external client of the follower: start `follower.launch.py` yourself and run `so_arm_control`'s `teleop.launch.py` next to it, or let `teleop.launch.py` of this package do both.
 
 `6dof` and `wrist_camera_urdf` reach both the control stack and MoveIt's planning model, so they can't disagree. It needs MoveIt installed (`teleop.launch.py` starts it too); `so_arm_bringup` doesn't depend on it. See [`so_arm_moveit`](../so_arm_moveit/README.md) for what to do once it is up.
 
@@ -156,25 +156,25 @@ The rest of the system is configured in the packages that own it — see `so_arm
 - Joystick teleop (`teleop.launch.py`) starts the follower without a leader. The follower can be
   real or mocked; the leader is always real.
 
-## Who commands the follower (tracking)
+## Who commands the follower (teleop)
 
-`follower.launch.py` starts at the rest pose and always runs the tracking path:
+`follower.launch.py` starts at the rest pose and always runs the teleop path:
 
-- The `std_srvs/SetBool` services `tracking` and `use_leader` choose the mode and tracking
+- The `std_srvs/SetBool` services `teleop` and `use_leader` choose the mode and tracking
   source. Launch arguments of the same names set the start-up choices.
-- The latched `tracking_active` and `use_leader_active` topics (`std_msgs/Bool`) report the
+- The latched `teleop_active` and `use_leader_active` topics (`std_msgs/Bool`) report the
   current state.
 
 ```mermaid
 flowchart LR
     M["MoveIt<br/>teleop:=false"] <-->|"tracking"| TR
-    subgraph TR["Tracking<br/>teleop:=true, so_arm_controller"]
+    subgraph TR["Teleop<br/>teleop:=true, so_arm_controller"]
         direction TB
         L["Leader arm<br/>use_leader:=true"] <-->|"use_leader"| O["Your node<br/>use_leader:=false"]
     end
 ```
 
-| `tracking` | Who commands the arm |
+| `teleop` | Who commands the arm |
 |---|---|
 | `false` (default) | MoveIt: Plan & Execute in RViz or from your own code |
 | `true` | Tracking: follows the leader or your node, as described below |
@@ -187,7 +187,7 @@ flowchart LR
     L["Leader arm<br/>/leader/joint_states"] -->|"use_leader:=true"| S
     E["Your node<br/>joint_commands_ext"] -->|"use_leader:=false"| S
     W["Watchdog<br/>leader loss / external input stale"] --> S
-    S["Tracking<br/>teleop:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
+    S["Teleop<br/>teleop:=true<br/>speed limit, joint limits, self-collision check"] --> C2["so_arm_controller"]
 ```
 
 Tracking sources:
@@ -221,8 +221,8 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
 
 | Name (relative to the follower's namespace) | Type | Use |
 |---|---|---|
-| `tracking` | `std_srvs/SetBool` | `true` tracks the input, `false` returns control to MoveIt |
-| `tracking_active` | `std_msgs/Bool`, latched | Whether the arm is tracking (true) or MoveIt is in control (false) |
+| `teleop` | `std_srvs/SetBool` | `true` tracks the input, `false` returns control to MoveIt |
+| `teleop_active` | `std_msgs/Bool`, latched | Whether the arm is tracking (true) or MoveIt is in control (false) |
 | `use_leader` | `std_srvs/SetBool` | With a leader: `true` tracks the leader, `false` your node (the leader at start-up). Refused while MoveIt is in control, so the source can't change behind your back; `use_leader_active` is its latched state |
 | `joint_commands_ext` | `sensor_msgs/JointState` | Your joint position commands (names + positions, any subset) |
 | `/diagnostics` (absolute) | `diagnostic_msgs/DiagnosticArray` | Status `leader_watchdog_node: tracking`: tracking source and stale/e-stop state. `hardware_id` is the namespace, else the model |
@@ -234,9 +234,9 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
 - Read the measured state from `joint_states` and the URDF from `robot_description`. The URDF
   provides the joint names for pinocchio and works with each model and `6dof:=true`.
 - Dataset recording can use `joint_states` for observations, `/leader/joint_states` or
-  `joint_commands` for actions, and `tracking_active`.
+  `joint_commands` for actions, and `teleop_active`.
 
-`tracking_config:=<yaml>` passes your own parameter file for the switch node, the tracking manager and the leader watchdog; it is loaded after `config/tracking.yaml` and `config/leader_watchdog.yaml`, so it only needs the keys it changes, for example:
+`follower_config:=<yaml>` passes your own parameter file for the switch node, the teleop manager and the leader watchdog; it is loaded after `config/follower.yaml` and `config/leader_watchdog.yaml`, so it only needs the keys it changes, for example:
 
 ```yaml
 /**/joint_state_switch_node:
@@ -249,7 +249,7 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
     ext_topic: my_joint_targets    # watch the same input
 ```
 
-- `move_group` keeps running while tracking, but cannot execute until `tracking` is false.
+- `move_group` keeps running while tracking, but cannot execute until `teleop` is false.
 - The follower can be real or mocked (`use_mock:=true`); the leader is always real.
   Joystick teleop (`teleop.launch.py`) starts the follower without a leader.
 
@@ -297,7 +297,7 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
 - `hold` and `rest` end after `resume_after` seconds of steady messages (default 2).
   The guard does not intentionally move the gripper. If no gripper position is available, the
   fallback omits it; the bridge uses feedback or waits for it.
-- Set these parameters in `tracking_config:=<yaml>` under `/**/leader_watchdog_node`.
+- Set these parameters in `follower_config:=<yaml>` under `/**/leader_watchdog_node`.
 - The watchdog never calls `/emergency_stop`. To stop the arm when your node dies, call the
   service from your node (or from your own supervisor).
 
@@ -310,7 +310,7 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
   [so_arm_control](../so_arm_control/README.md) for `limit_clamped`, `collision_adjusted` and
   `collision_rejected`.
 - `diagnostic_aggregator:=true` starts `diagnostic_aggregator` with
-  `config/diagnostic_aggregator.yaml`. It groups the diagnostics under `SO-ARM/Tracking` on
+  `config/diagnostic_aggregator.yaml`. It groups the diagnostics under `SO-ARM/Teleop` on
   `/diagnostics_agg`. The ROS package `diagnostic_aggregator` (`ros-lyrical-diagnostic-aggregator`,
   in this workspace's pixi environment) must be installed. The arm runs without it.
 - `/diagnostics` is global: with several arms, start one aggregator and set a different
@@ -384,14 +384,14 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests insid
 
 `teleop.launch.py` includes `follower.launch.py` (with `teleop:=true use_leader:=false`) and `so_arm_control`'s `teleop.launch.py`. The follower includes `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`, and mock mode disabled). `follower.launch.py` starts `control.launch.py` directly in the `moveit` mode and `so_arm_moveit`'s `move_group.launch.py` alongside it; each controller manager sequences its own spawners, and MoveIt waits for the action servers.
 
-- The tracking nodes (`joint_state_switch_node`, `tracking_manager_node`, `bool_toggle_node`
+- The teleop nodes (`joint_state_switch_node`, `teleop_manager_node`, `bool_toggle_node`
   and `leader_watchdog_node`) always start, including with `leader:=false`.
-- `tracking_manager_node` starts tracking according to the `tracking` argument once the
+- `teleop_manager_node` starts tracking according to the `teleop` argument once the
   control stack is up.
 
 Teach-and-repeat records the realized joint states rather than the commanded targets, so a replay reproduces what the arm actually did.
 
-**Tests.** Unit and config tests cover the bag recorder/player round trip, the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack (the follower in tracking mode, the teleop nodes and the IK output on `joint_commands_ext`), `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
+**Tests.** Unit and config tests cover the bag recorder/player round trip, the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack (the follower in teleop mode, the teleop nodes and the IK output on `joint_commands_ext`), `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
 
 For the expanded launch audit, set `SO_ARM_TEST_MATRIX=full` when running
 `test_six_dof_launch.py`. It covers SO100, normal SO101 and 6DOF SO101; teleop and MoveIt;

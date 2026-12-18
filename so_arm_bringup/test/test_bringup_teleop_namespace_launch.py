@@ -3,7 +3,7 @@
 Test namespace and TF prefixes on the composed teleop stack.
 
 launch_testing integration test for teleop.launch.py's `namespace` option - the composed stack
-(the follower in tracking mode + the teleop nodes) pushed into /arm1.
+(the follower in teleop mode + the teleop nodes) pushed into /arm1.
 
 Regression guard for a real bug: the composite used to push the namespace itself *and* let each
 included launch push it again (included launches inherit the parent's configuration), putting
