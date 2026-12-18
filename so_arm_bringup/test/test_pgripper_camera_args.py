@@ -83,7 +83,7 @@ def test_control_and_moveit_urdfs_follow_wrist_camera_urdf(camera):
         assert not (CAMERA_LINKS & links) or camera == 'true'
 
 
-@pytest.mark.parametrize('launch_file', ['teleop.launch.py', 'follower.launch.py'])
+@pytest.mark.parametrize('launch_file', ['follower.launch.py'])  # teleop.launch.py includes it
 @pytest.mark.parametrize(
     'wrist_camera, wrist_camera_urdf, expected',
     [

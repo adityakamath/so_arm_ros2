@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-Test composed teleop bringup and recording with mock hardware.
+Test composed teleop bringup with mock hardware.
 
-launch_testing integration test for teleop.launch.py, the composed control+teleop stack - uses
-use_mock:=true against ros2_control_hardware_type:=real (requires sts_hardware_interface
-built). Covers the composition itself and the record/replay filesystem round trip.
+launch_testing integration test for teleop.launch.py: follower.launch.py in tracking mode plus
+so_arm_control's teleop nodes. Uses use_mock:=true against ros2_control_hardware_type:=real
+(requires sts_hardware_interface built) and is skipped without MoveIt installed, because the
+follower starts it. No joy_node runs, so the test sends the teleop twist itself.
 """
 
-import os
-import shutil
 import time
 import unittest
 
-from ament_index_python.packages import get_package_prefix
+from ament_index_python.packages import get_package_prefix, PackageNotFoundError
+from geometry_msgs.msg import TwistStamped
 import launch
 import launch.actions
 import launch.substitutions
@@ -22,12 +22,24 @@ import launch_testing
 import launch_testing.actions
 import pytest
 import rclpy
-from std_srvs.srv import SetBool, Trigger
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 
-# recordings_dir isn't exposed as a launch arg, so this writes into the real recordings dir -
-# clean up whatever new bag directories appear, below.
-_WS_ROOT = os.path.dirname(os.path.dirname(get_package_prefix('so_arm_bringup')))
-_REAL_RECORDINGS_DIR = os.path.join(_WS_ROOT, 'src', 'so_arm_ros2', 'so_arm_bringup', 'recordings')
+for _package in ('moveit_ros_move_group', 'moveit_kinematics', 'so_arm_moveit'):
+    try:
+        get_package_prefix(_package)
+    except PackageNotFoundError:
+        pytest.skip(f'{_package} is not installed', allow_module_level=True)
+
+ARM_JOINTS = {
+    'shoulder_pan_joint',
+    'shoulder_lift_joint',
+    'elbow_flex_joint',
+    'wrist_flex_joint',
+    'wrist_roll_joint',
+    'gripper_joint',
+}
 
 
 @pytest.mark.launch_test
@@ -41,56 +53,22 @@ def generate_test_description():
     )
     so_arm = launch.actions.IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(so_arm_launch),
-        # wrist_camera:=false - no camera hardware in CI; this test covers the record/replay +
-        # teleop composition, not the camera.
+        # wrist_camera:=false - no camera hardware in CI; this test covers the composition, not
+        # the camera.
         launch_arguments={
             'model': 'so101',
             'use_mock': 'true',
             'wrist_camera': 'false',
         }.items(),
     )
-    return launch.LaunchDescription(
-        [
-            so_arm,
-            launch_testing.actions.ReadyToTest(),
-        ]
-    ), {}
+    return launch.LaunchDescription([so_arm, launch_testing.actions.ReadyToTest()]), {}
 
 
-class TestComposedStackComesUp(unittest.TestCase):
+class TestComposedStack(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
         cls._node = make_node('test_bringup_teleop')
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._node.destroy_node()
-
-    def test_record_service_available(self):
-        client = self._node.create_client(SetBool, '/record')
-        self.assertTrue(client.wait_for_service(timeout_sec=30.0), '/record never available')
-
-    def test_replay_service_available(self):
-        client = self._node.create_client(SetBool, '/replay')
-        self.assertTrue(client.wait_for_service(timeout_sec=30.0), '/replay never available')
-
-    def test_teleop_stack_is_up(self):
-        client = self._node.create_client(Trigger, '/joint_state_switch_toggle')
-        self.assertTrue(
-            client.wait_for_service(timeout_sec=30.0),
-            '/joint_state_switch_toggle (from teleop.launch.py) never available',
-        )
-
-
-class TestRecordingIntegration(unittest.TestCase):
-    """Round-trips /record against the real filesystem's recordings_dir, cleaning up after."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls._node = make_node('test_bringup_teleop')
-        cls._client = cls._node.create_client(SetBool, '/record')
-        assert cls._client.wait_for_service(timeout_sec=30.0), '/record never available'
         # Wait for the whole spawner sequence, inactive controllers included: ending the test
         # while a spawner still runs gets it killed (-9) at shutdown.
         cls._controllers = {
@@ -108,38 +86,64 @@ class TestRecordingIntegration(unittest.TestCase):
     def tearDownClass(cls):
         cls._node.destroy_node()
 
-    def _call(self, data):
-        future = self._client.call_async(SetBool.Request(data=data))
-        rclpy.spin_until_future_complete(self._node, future, timeout_sec=10.0)
-        return future.result()
+    def _wait(self, predicate, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and not predicate():
+            rclpy.spin_once(self._node, timeout_sec=0.1)
+        return predicate()
 
-    def test_start_stop_writes_a_bag(self):
-        before = (
-            set(os.listdir(_REAL_RECORDINGS_DIR)) if os.path.isdir(_REAL_RECORDINGS_DIR) else set()
+    def test_the_follower_tracks_instead_of_planning(self):
+        # tracking:=true: so_arm_controller, not MoveIt's trajectory controller, is in control.
+        states = controller_states(self._node, self._controllers, timeout=10.0)
+        for name, state in self._controllers.items():
+            self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
+
+    def test_the_teleop_nodes_are_up_next_to_the_followers_nodes(self):
+        expected = {
+            'joy_teleop',
+            'teleop_ik_node',
+            'target_visualizer_node',
+            'joint_state_switch_node',
+            'bool_toggle_node',
+        }
+        self.assertTrue(
+            self._wait(lambda: expected <= set(self._node.get_node_names()), 30.0),
+            f'missing nodes: {expected - set(self._node.get_node_names())}',
         )
 
-        start = self._call(True)
-        self.assertTrue(start is not None and start.success, getattr(start, 'message', None))
-        # Let a few /joint_states ticks land before stopping, so the bag isn't empty.
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            rclpy.spin_once(self._node, timeout_sec=0.2)
-        stop = self._call(False)
-        self.assertTrue(stop is not None and stop.success, getattr(stop, 'message', None))
+    def test_the_external_input_is_the_active_one(self):
+        seen = []
+        self._node.create_subscription(
+            String,
+            '/active_joint_input',
+            lambda msg: seen.append(msg.data),
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
+        self.assertTrue(self._wait(lambda: seen, 30.0), 'no active_joint_input from the switch')
+        self.assertEqual(seen[-1], 'ext')
 
-        after = set(os.listdir(_REAL_RECORDINGS_DIR))
-        new_recordings = after - before
-        try:
-            self.assertEqual(
-                len(new_recordings),
-                1,
-                f'expected one new recording, found {new_recordings}',
-            )
-            bag_dir = os.path.join(_REAL_RECORDINGS_DIR, next(iter(new_recordings)))
-            self.assertTrue(os.path.isfile(os.path.join(bag_dir, 'metadata.yaml')))
-        finally:
-            for name in new_recordings:
-                shutil.rmtree(os.path.join(_REAL_RECORDINGS_DIR, name), ignore_errors=True)
+    def test_ik_publishes_a_full_command_on_joint_commands_ext(self):
+        commands = []
+        self._node.create_subscription(
+            JointState,
+            '/joint_commands_ext',
+            commands.append,
+            QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT),
+        )
+        self.assertTrue(
+            self._wait(lambda: commands, 60.0), 'teleop_ik_node never published a command'
+        )
+        self.assertEqual(set(commands[-1].name), ARM_JOINTS)
+
+    def test_a_twist_does_not_crash_the_nodes(self):
+        pub = self._node.create_publisher(TwistStamped, '/target_teleop', 10)
+        self._wait(lambda: pub.get_subscription_count() > 0, 10.0)
+        msg = TwistStamped()
+        msg.header.frame_id = 'base_footprint'
+        msg.twist.linear.z = 0.05
+        for _ in range(10):
+            pub.publish(msg)
+            rclpy.spin_once(self._node, timeout_sec=0.1)
 
 
 @launch_testing.post_shutdown_test()

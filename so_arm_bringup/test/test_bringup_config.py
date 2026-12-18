@@ -97,10 +97,10 @@ class TestRecordReplayYaml:
         """
         Check that replay observes the emergency-stop status published by the toggle node.
 
-        Must match bool_toggle_node's emergency_stop.publish_status_topic (so_arm_control's
-        teleop.yaml - bool_toggle_node stays there, it's control-adjacent (e-stop).
+        Must match bool_toggle_node's emergency_stop.publish_status_topic (tracking.yaml - the
+        follower starts bool_toggle_node, the e-stop).
         """
-        toggle_cfg = _load('teleop.yaml', cfg_dir=_CTRL_CFG)
+        toggle_cfg = _load('tracking.yaml')
         toggle_params = toggle_cfg['bool_toggle_node']['ros__parameters']
         assert (
             self.params['estop_status_topic']
@@ -108,15 +108,15 @@ class TestRecordReplayYaml:
         )
 
     def test_joint_names_include_gripper(self):
-        """Gripper is replayed the same way as the arm - one joint_commands_replay message."""
+        """Gripper is replayed the same way as the arm - one joint_commands_ext message."""
         names = self.params['joint_names']
         assert isinstance(names, list) and len(names) == 6
         assert 'gripper_joint' in names
 
     def test_output_topic_matches_switch_input(self):
-        """joint_state_switch_node (so_arm_control) is the consumer on the other end."""
-        teleop_cfg = _load('teleop.yaml', cfg_dir=_CTRL_CFG)
-        switch_topic = teleop_cfg['joint_state_switch_node']['ros__parameters']['replay.topic']
+        """The follower's joint_state_switch_node takes replay on its external input."""
+        tracking_cfg = _load('tracking.yaml')
+        switch_topic = tracking_cfg['joint_state_switch_node']['ros__parameters']['ext.topic']
         assert self.params['output_topic'] == switch_topic
 
     def test_publish_rate_matches_control_yaml_update_rate(self):
@@ -152,7 +152,6 @@ class TestTeleopLaunchArgs:
         'namespace',
         'wrist_camera',
         'wrist_camera_urdf',
-        'replay_loops',
     ]
 
     def test_expected_args_declared(self):
@@ -165,12 +164,31 @@ class TestTeleopLaunchArgs:
         assert 'so100' in output
         assert 'so101' in output
 
-    def test_no_leader_args(self):
-        # Teleop is separate from the leader arm on purpose: the leader belongs to
-        # follower.launch.py.
-        output = _show_arguments('so_arm_bringup', 'teleop.launch.py')
-        assert "'leader'" not in output
-        assert "'leader_serial_port'" not in output
+    def test_starts_the_follower_in_tracking_mode_without_a_leader(self):
+        import importlib.util
+
+        from launch import LaunchContext
+        from launch.actions import IncludeLaunchDescription
+        from launch.utilities import perform_substitutions
+
+        path = os.path.join(_PKG_SRC, 'launch', 'teleop.launch.py')
+        spec = importlib.util.spec_from_file_location('teleop_launch', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        context = LaunchContext()
+        follower = [
+            action
+            for action in module.generate_launch_description().entities
+            if isinstance(action, IncludeLaunchDescription)
+            and 'follower.launch.py' in str(action.launch_description_source.location)
+        ]
+        assert len(follower) == 1
+        passed = {
+            key: value if isinstance(value, str) else perform_substitutions(context, value)
+            for key, value in follower[0].launch_arguments
+            if key in ('tracking', 'use_leader')
+        }
+        assert passed == {'tracking': 'true', 'use_leader': 'false'}
 
 
 def _follower_leader_actions(leader, **arguments):
@@ -329,7 +347,7 @@ class TestWristCameraLaunchArgs:
             assert arg in output, f"Expected argument '{arg}' not in wrist_camera.launch.py"
 
 
-@pytest.mark.parametrize('launch_file', ['teleop', 'follower'])
+@pytest.mark.parametrize('launch_file', ['follower'])  # teleop.launch.py includes it
 @pytest.mark.parametrize('mock_default', [False, True])
 @pytest.mark.parametrize(
     'mock,hardware,mount,enabled,expected',

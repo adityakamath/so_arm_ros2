@@ -3,7 +3,8 @@
 Launch one arm with MoveIt, an optional wrist camera and an optional leader arm.
 
 so_arm_control's control.launch.py plus so_arm_moveit's move_group.launch.py and the wrist camera.
-Joystick/GUI teleop with record/replay is the separate teleop.launch.py. Without a leader the arm
+Joystick IK teleop is teleop.launch.py: this launch in tracking mode plus the teleop nodes of
+so_arm_control. Without a leader the arm
 starts at the rest pose set in so_arm_description's urdf_config.yaml (the hardware's initial
 position) and MoveIt plans and executes through the arm trajectory controller (controller mode
 `moveit`).
@@ -39,8 +40,8 @@ the tracking diagnostic on `/diagnostics` reports it
 (`diagnostic_aggregator:=true` also starts diagnostic_aggregator).
 `tracking_config:=<yaml>` overrides the defaults in config/tracking.yaml and leader_watchdog.yaml.
 
-Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it, so
-teleop.launch.py keeps working without it.
+Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it, and
+teleop.launch.py, which starts this launch, needs it too.
 """
 
 from ament_index_python.packages import get_package_share_directory

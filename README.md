@@ -4,7 +4,7 @@
 [![CI](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml/badge.svg)](https://github.com/adityakamath/so_arm_ros2/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick/GUI teleoperation with self-collision checking, gripper control, MoveIt 2 motion planning, teach-and-repeat record/replay, an optional wrist camera (SO101), a dual-arm leader-follower mode, an interface for your own node (visual servoing, a learned policy) to command joint positions, and a MuJoCo simulation.
+ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO100 and SO101). It provides Pinocchio-based Cartesian IK joystick teleoperation with self-collision checking, gripper control, MoveIt 2 motion planning, teach-and-repeat record/replay, an optional wrist camera (SO101), a dual-arm leader-follower mode, an interface for your own node (visual servoing, a learned policy) to command joint positions, and a MuJoCo simulation.
 
 > [!NOTE]
 > **The `main` branch supports ROS 2 Lyrical only.** For other distributions, use the [`kilted`](https://github.com/adityakamath/so_arm_ros2/tree/kilted) or [`jazzy`](https://github.com/adityakamath/so_arm_ros2/tree/jazzy) branch: `git clone -b kilted https://github.com/adityakamath/so_arm_ros2.git` (or `-b jazzy`), then follow that branch's README.
@@ -98,7 +98,7 @@ colcon build --packages-select mujoco_ros2_plugins
 > [Droop compensator](so_arm_control/README.md#droop-compensator).
 
 ```bash
-ros2 launch so_arm_bringup teleop.launch.py                                    # joystick/GUI IK teleop + record/replay, real hardware
+ros2 launch so_arm_bringup teleop.launch.py                                    # follower in tracking mode + joystick IK teleop, real hardware
 ros2 launch so_arm_bringup teleop.launch.py model:=so100                       # so100 instead of so101
 ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo simulation
@@ -108,7 +108,7 @@ ros2 launch so_arm_bringup follower.launch.py                                  #
 ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true  # a read-only leader arm drives this one
 ```
 
-`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick/GUI teleop with record/replay, `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
+`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick IK teleop (the follower in tracking mode plus the teleop nodes), `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
 
 ```mermaid
 flowchart TB
@@ -116,10 +116,8 @@ flowchart TB
     F["follower.launch.py"]
     V["viz.launch.py"]
 
-    T --> T1["Control<br/>ros2_control, droop compensator"]
-    T --> T2["Teleop IK<br/>joystick, GUI sliders"]
-    T --> T3["Record / replay<br/>teach and repeat"]
-    T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
+    T -->|"tracking:=true use_leader:=false"| F
+    T --> T2["Teleop IK<br/>joystick, publishes joint_commands_ext"]
 
     F --> F1["Control<br/>ros2_control, droop compensator"]
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]

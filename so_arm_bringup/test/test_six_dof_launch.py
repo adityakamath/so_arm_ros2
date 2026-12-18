@@ -1,6 +1,9 @@
 """
 Exercise normal/6DOF teleop and MoveIt with mock or MuJoCo hardware.
 
+`teleop` is teleop.launch.py: the follower in tracking mode plus the joystick IK nodes. `moveit` is
+follower.launch.py on its own.
+
 Set SO_ARM_TEST_MUJOCO=1 to include the native headless simulator. No serial ports, physical
 cameras or RViz are used.
 """
@@ -107,8 +110,7 @@ def generate_test_description(scenario):
             for item in manifest.iter('class')
         ):
             pytest.skip('Native CameraPlugin unavailable in this environment')
-    if mode != 'teleop':
-        get_package_prefix('moveit_ros_move_group')
+    get_package_prefix('moveit_ros_move_group')  # both stacks start MoveIt
 
     def include(package, launch_file, **extra):
         return launch.actions.IncludeLaunchDescription(
@@ -211,7 +213,6 @@ class TestSixDofStack(unittest.TestCase):
                 'joint_state_switch_node',
                 'bool_toggle_node',
                 'target_visualizer_node',
-                'record_replay_node',
             ]
         else:
             clock_nodes += ['move_group']
@@ -246,8 +247,6 @@ class TestSixDofStack(unittest.TestCase):
             self.assertEqual(
                 self.parameters('teleop_ik_node', ['6dof'])[0].bool_value, self.six_dof
             )
-            names = self.parameters('record_replay_node', ['joint_names'])[0].string_array_value
-            self.assertEqual(list(names), [*self.arm, 'gripper_joint'])
         else:
             value = self.parameters('move_group', ['robot_description_semantic'])[0].string_value
             states = ET.fromstring(value).findall("group_state[@group='manipulator']")
@@ -280,35 +279,9 @@ class TestSixDofStack(unittest.TestCase):
     def test_10_extra_joint_executes_through_the_selected_mode(self):
         if self.mode == 'moveit':
             self.plan_yaw()
-            return
-        client = self.node.create_client(SetBool, f'{self.prefix}/joint_state_switch')
-        self.assertTrue(client.wait_for_service(timeout_sec=30))
-        future = client.call_async(SetBool.Request(data=True))
-        rclpy.spin_until_future_complete(self.node, future, timeout_sec=10)
-        self.assertTrue(future.result().success)
-        self.node.destroy_client(client)
-        pub = self.node.create_publisher(JointState, f'{self.prefix}/joint_commands_gui', 10)
-        names = [*self.arm, 'gripper_joint']
-        positions = [0.25 if n == self.test_joint else self.start_pose.get(n, 0.0) for n in names]
-        command = JointState(name=names, position=positions)
-        measured = {}
-        sub = self.node.create_subscription(
-            JointState,
-            f'{self.prefix}/joint_states',
-            lambda msg: measured.update(zip(msg.name, msg.position)),
-            10,
-        )
-        try:
-            end = time.monotonic() + 15
-            while time.monotonic() < end:
-                pub.publish(command)
-                rclpy.spin_once(self.node, timeout_sec=0.1)
-                if abs(measured.get(self.test_joint, 0.0) - 0.25) < 0.03:
-                    break
-            self.assertAlmostEqual(measured.get(self.test_joint, 0.0), 0.25, delta=0.03)
-        finally:
-            self.node.destroy_subscription(sub)
-            self.node.destroy_publisher(pub)
+        # teleop: teleop_ik_node is the only publisher on joint_commands_ext in this stack, so a
+        # test publisher there would fight it. The tracking path itself is covered by the
+        # joint-limit, bridge and tracking tests; the IK input is exercised in test_25.
 
     def plan_yaw(self):
         from moveit_msgs.action import MoveGroup
@@ -361,14 +334,7 @@ class TestSixDofStack(unittest.TestCase):
     def test_25_twist_and_gripper_drive_the_teleop_ik_path(self):
         if self.mode != 'teleop':
             return
-        # GUI setup is complete. Switch back to IK, which tracks live feedback
-        # while inactive, then exercise the operator-facing Cartesian input.
-        client = self.node.create_client(SetBool, f'{self.prefix}/joint_state_switch')
-        self.assertTrue(client.wait_for_service(timeout_sec=15))
-        future = client.call_async(SetBool.Request(data=False))
-        rclpy.spin_until_future_complete(self.node, future, timeout_sec=10)
-        self.assertTrue(future.result().success)
-        self.node.destroy_client(client)
+        # Exercise the operator-facing Cartesian input.
         measured = {}
         solutions = []
         state_sub = self.node.create_subscription(
@@ -378,7 +344,7 @@ class TestSixDofStack(unittest.TestCase):
             10,
         )
         ik_sub = self.node.create_subscription(
-            JointState, f'{self.prefix}/joint_commands_ik', solutions.append, 10
+            JointState, f'{self.prefix}/joint_commands_ext', solutions.append, 10
         )
         twist_pub = self.node.create_publisher(TwistStamped, f'{self.prefix}/target_teleop', 10)
         grip_pub = self.node.create_publisher(Float64, f'{self.prefix}/gripper_teleop', 10)

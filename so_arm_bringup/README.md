@@ -1,6 +1,6 @@
 # SO-ARM Bringup
 
-Top-level orchestration for the SO-ARM100 family. `teleop.launch.py` starts control, joystick/GUI teleop, teach-and-repeat record/replay and the optional wrist camera for a single arm; `follower.launch.py` starts control, MoveIt and the camera for a single arm, and `viz.launch.py` opens RViz and Foxglove for it; that arm can also be driven by a read-only leader arm or by your own node (see [Who commands the follower](#who-commands-the-follower-tracking)). The two are separate: teleop has no leader option. This package also holds the wrist camera driver and record/replay nodes — neither controls nor calibrates the robot, so they live here instead of `so_arm_control`.
+Top-level orchestration for the SO-ARM100 family. `teleop.launch.py` starts the follower in tracking mode plus joystick IK teleop for a single arm; `follower.launch.py` starts control, MoveIt and the camera for a single arm, and `viz.launch.py` opens RViz and Foxglove for it; that arm can also be driven by a read-only leader arm or by your own node (see [Who commands the follower](#who-commands-the-follower-tracking)). The two are separate: teleop has no leader option. This package also holds the wrist camera driver and record/replay nodes — neither controls nor calibrates the robot, so they live here instead of `so_arm_control`.
 
 ```mermaid
 flowchart TB
@@ -8,10 +8,8 @@ flowchart TB
     F["follower.launch.py"]
     V["viz.launch.py"]
 
-    T --> T1["Control<br/>ros2_control, droop compensator"]
-    T --> T2["Teleop IK<br/>joystick, GUI sliders"]
-    T --> T3["Record / replay<br/>teach and repeat"]
-    T -->|"wrist_camera:=true"| T4["Wrist camera<br/>SO101, real hardware"]
+    T -->|"tracking:=true use_leader:=false"| F
+    T --> T2["Teleop IK<br/>joystick, publishes joint_commands_ext"]
 
     F --> F1["Control<br/>ros2_control, droop compensator"]
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
@@ -27,7 +25,7 @@ flowchart TB
 
 | Path | Purpose |
 |------|---------|
-| `launch/teleop.launch.py` | Single-arm teleop bringup: composes `so_arm_control`'s control + teleop with record/replay and the wrist camera |
+| `launch/teleop.launch.py` | Single-arm teleop bringup: `follower.launch.py` in tracking mode (`tracking:=true use_leader:=false`) plus `so_arm_control`'s `teleop.launch.py`, which publishes the joystick IK on `joint_commands_ext` |
 | `launch/follower.launch.py` | Single-arm bringup: control + `so_arm_moveit`'s `move_group`, the wrist camera, and the tracking path that lets a leader arm or your own node drive the arm instead of MoveIt (`tracking`, `use_leader`) |
 | `launch/viz.launch.py` | RViz with the MoveIt MotionPlanning panel and `foxglove_bridge`, for a running follower (`rviz:=false` / `foxglove:=false` leave one out) |
 | `launch/leader.launch.py` | A read-only leader arm under `/leader` (torque off, moved by hand); `follower.launch.py leader:=local` starts it for you |
@@ -52,7 +50,7 @@ The other SO-ARM packages (`colcon build --packages-up-to so_arm_bringup` brings
 ## Running
 
 ```bash
-ros2 launch so_arm_bringup teleop.launch.py                                    # joystick/GUI IK teleop + record/replay, real hardware
+ros2 launch so_arm_bringup teleop.launch.py                                    # follower in tracking mode + joystick IK teleop, real hardware
 ros2 launch so_arm_bringup teleop.launch.py model:=so100 wrist_camera:=false   # so100, no camera
 ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo
@@ -73,8 +71,7 @@ No wrist camera fitted? Leave `wrist_camera` at its `true` default — the drive
 ### Optional SO101 six-DOF wrist
 
 Add `6dof:=true` to `teleop.launch.py` or `follower.launch.py`. The flag defaults to false and
-is supported only for SO101. Bringup passes it to control, teleop IK and record/replay, or to
-control and MoveIt. `follower.launch.py` refuses it together with a leader arm (`leader:=local|remote`):
+is supported only for SO101. Bringup passes it to control, MoveIt and teleop IK. `follower.launch.py` refuses it together with a leader arm (`leader:=local|remote`):
 the leader's joint list is the five-joint arm. Tracking your own node's commands works with `6dof:=true`.
 
 ```bash
@@ -121,13 +118,13 @@ Every launch starts the SO101 at the rest pose (the SO100 starts at zero unless 
 
 ### MoveIt
 
-`follower.launch.py` is `teleop.launch.py`'s MoveIt counterpart, not an add-on to it: one launch is teleop or MoveIt, and this one has no teleop or record/replay. It starts the control stack in the `moveit` [controller mode](../so_arm_control/README.md#controller-modes) and `so_arm_moveit`'s `move_group.launch.py` alongside it, plus the wrist camera as in `teleop.launch.py`. Switching between teleop and this launch needs a relaunch; switching between MoveIt, the leader and an external client does not (see below).
+`teleop.launch.py` is this launch in tracking mode plus the joystick IK nodes. `follower.launch.py` on its own starts the control stack in the `moveit` [controller mode](../so_arm_control/README.md#controller-modes) and `so_arm_moveit`'s `move_group.launch.py` alongside it, plus the wrist camera, and no teleop nodes. Switching between MoveIt, the leader, your own node and the joystick IK does not need a relaunch (see below). The joystick IK is an external client of the follower: start `follower.launch.py` yourself and run `so_arm_control`'s `teleop.launch.py` next to it, or let `teleop.launch.py` of this package do both.
 
-`6dof` and `wrist_camera_urdf` reach both the control stack and MoveIt's planning model, so they can't disagree. It needs MoveIt installed; `so_arm_bringup` doesn't depend on it, so `teleop.launch.py` runs without it. See [`so_arm_moveit`](../so_arm_moveit/README.md) for what to do once it is up.
+`6dof` and `wrist_camera_urdf` reach both the control stack and MoveIt's planning model, so they can't disagree. It needs MoveIt installed (`teleop.launch.py` starts it too); `so_arm_bringup` doesn't depend on it. See [`so_arm_moveit`](../so_arm_moveit/README.md) for what to do once it is up.
 
 ### Namespacing
 
-`namespace:=arm1` on `teleop.launch.py` puts control, teleop, record/replay and the wrist camera all under `/arm1`, with TF frames prefixed `arm1/` (set `frame_prefix` to override that). `record_replay.launch.py` and `wrist_camera.launch.py` take `namespace` too, for launching them on their own. The leader always sits under `/leader` (frames `leader/`), whatever `namespace` the follower gets.
+`namespace:=arm1` on `teleop.launch.py` puts control, MoveIt, tracking, teleop and the wrist camera all under `/arm1`, with TF frames prefixed `arm1/` (set `frame_prefix` to override that). `record_replay.launch.py` and `wrist_camera.launch.py` take `namespace` too, for launching them on their own. The leader always sits under `/leader` (frames `leader/`), whatever `namespace` the follower gets.
 
 ```bash
 ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1 use_mock:=true
@@ -156,7 +153,7 @@ The rest of the system is configured in the packages that own it — see `so_arm
 - The leader runs `robot_state_publisher`, `controller_manager` and `joint_state_broadcaster`
   under `/leader`. It has no motion controllers, `droop_compensator` or
   `joint_trajectory_bridge`, since nothing is commanded.
-- Joystick teleop (`teleop.launch.py`) is separate and has no leader option. The follower can be
+- Joystick teleop (`teleop.launch.py`) starts the follower without a leader. The follower can be
   real or mocked; the leader is always real.
 
 ## Who commands the follower (tracking)
@@ -254,7 +251,7 @@ ros2 service call /tracking std_srvs/srv/SetBool "{data: false}"    # back to Mo
 
 - `move_group` keeps running while tracking, but cannot execute until `tracking` is false.
 - The follower can be real or mocked (`use_mock:=true`); the leader is always real.
-  Joystick teleop (`teleop.launch.py`) is separate and has no leader option.
+  Joystick teleop (`teleop.launch.py`) starts the follower without a leader.
 
 **E-stop:**
 
@@ -385,7 +382,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests insid
 
 ## Design
 
-`teleop.launch.py` includes `so_arm_control`'s `control.launch.py` and `teleop.launch.py`, then adds `record_replay.launch.py` (always) and `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`, and mock mode disabled). `follower.launch.py` starts `control.launch.py` directly in the `moveit` mode and `so_arm_moveit`'s `move_group.launch.py` alongside it; each controller manager sequences its own spawners, and MoveIt waits for the action servers.
+`teleop.launch.py` includes `follower.launch.py` (with `tracking:=true use_leader:=false`) and `so_arm_control`'s `teleop.launch.py`. The follower includes `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`, and mock mode disabled). `follower.launch.py` starts `control.launch.py` directly in the `moveit` mode and `so_arm_moveit`'s `move_group.launch.py` alongside it; each controller manager sequences its own spawners, and MoveIt waits for the action servers.
 
 - With `leader:=local`, `follower.launch.py` includes `leader.launch.py`.
 - The tracking nodes (`joint_state_switch_node`, `tracking_manager_node`, `bool_toggle_node`
@@ -395,7 +392,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests insid
 
 Teach-and-repeat records the realized joint states rather than the commanded targets, so a replay reproduces what the arm actually did.
 
-**Tests.** Unit and config tests cover the bag recorder/player round trip, the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack and the record/replay round trip, `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
+**Tests.** Unit and config tests cover the bag recorder/player round trip, the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack (the follower in tracking mode, the teleop nodes and the IK output on `joint_commands_ext`), `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
 
 For the expanded launch audit, set `SO_ARM_TEST_MATRIX=full` when running
 `test_six_dof_launch.py`. It covers SO100, normal SO101 and 6DOF SO101; teleop and MoveIt;

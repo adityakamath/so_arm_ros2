@@ -1,57 +1,39 @@
-#!/usr/bin/env python3
 """
-Launch one arm with control, teleop, record/replay and an optional wrist camera.
+Launch one arm with joystick IK teleop: the follower in tracking mode plus the teleop nodes.
 
-Single-arm SO-ARM teleop bringup (was so_arm.launch.py): composes so_arm_control's
-control.launch.py + teleop.launch.py with so_arm_bringup's own record_replay.launch.py and
-(wrist_camera:=true + real hardware + wrist_camera_urdf:=true) wrist_camera.launch.py.
-wrist_camera_urdf also gates the URDF-side mount/links, and disabling it implies no camera node
-either. follower.launch.py is the MoveIt counterpart; the two are separate on purpose (the
-leader arm belongs to that one only).
+Single-arm SO-ARM teleop bringup in one command. It composes so_arm_bringup's follower.launch.py
+(tracking:=true use_leader:=false, no leader arm) with so_arm_control's teleop.launch.py. The
+follower does the control, the droop compensation, the wrist camera and the writing to the
+hardware, the mock or MuJoCo; the teleop nodes publish joint positions on joint_commands_ext, the
+follower's external input. Both can also be started in two terminals: follower.launch.py with
+tracking:=true use_leader:=false, then so_arm_control's teleop.launch.py.
+
+Needs MoveIt installed (follower.launch.py starts it); the arm is under MoveIt's control until
+tracking starts, and the teleop starts it. Record/replay is the separate record_replay.launch.py.
 """
 
-from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.substitutions import FindPackageShare
 from so_arm_control.utilities import VALID_MODELS
-import yaml
 
 
 def generate_launch_description():
-    # Match control.launch.py when use_mock is left empty: use the xacro YAML default.
-    description_share = get_package_share_directory('so_arm_description')
-    with open(f'{description_share}/config/urdf_config.yaml') as stream:
-        mock_default = str(yaml.safe_load(stream).get('use_mock', False)).lower()
-
     model = LaunchConfiguration('model')
     six_dof = LaunchConfiguration('6dof')
     pgripper = LaunchConfiguration('pgripper')
-    allow_unverified_hardware = LaunchConfiguration('allow_unverified_hardware')
-    serial_port = LaunchConfiguration('serial_port')
-    use_mock = LaunchConfiguration('use_mock')
     use_sim_time = LaunchConfiguration('use_sim_time')
-    ros2_control_hardware_type = LaunchConfiguration('ros2_control_hardware_type')
-    mujoco_headless = LaunchConfiguration('mujoco_headless')
-    mujoco_arena = LaunchConfiguration('mujoco_arena')
-    # Each included launch pushes the namespace itself and derives frame_prefix from it
-    # in their launch files; passing it below, rather than pushing it here too, avoids
-    # the doubled /ns/ns that parent-config inheritance would otherwise cause.
-    namespace = LaunchConfiguration('namespace')
     frame_prefix = LaunchConfiguration('frame_prefix')
-    replay_loops = LaunchConfiguration('replay_loops')
-    wrist_camera = LaunchConfiguration('wrist_camera')
-    wrist_camera_urdf = LaunchConfiguration('wrist_camera_urdf')
+    namespace = LaunchConfiguration('namespace')
 
-    pkg_ctrl = FindPackageShare('so_arm_control')
-    pkg_bringup = FindPackageShare('so_arm_bringup')
-    control_launch = PathJoinSubstitution([pkg_ctrl, 'launch', 'control.launch.py'])
-    teleop_launch = PathJoinSubstitution([pkg_ctrl, 'launch', 'teleop.launch.py'])
-    record_replay_launch = PathJoinSubstitution([pkg_bringup, 'launch', 'record_replay.launch.py'])
-    wrist_camera_launch = PathJoinSubstitution([pkg_bringup, 'launch', 'wrist_camera.launch.py'])
+    follower_launch = PathJoinSubstitution(
+        [FindPackageShare('so_arm_bringup'), 'launch', 'follower.launch.py']
+    )
+    teleop_launch = PathJoinSubstitution(
+        [FindPackageShare('so_arm_control'), 'launch', 'teleop.launch.py']
+    )
 
     declared_arguments = [
         DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
@@ -118,8 +100,8 @@ def generate_launch_description():
             ),
         ),
         DeclareLaunchArgument(
-                'namespace', default_value='', description='ROS namespace for this arm'
-            ),
+            'namespace', default_value='', description='ROS namespace for this arm'
+        ),
         DeclareLaunchArgument(
             'use_sim_time',
             default_value=PythonExpression(
@@ -134,14 +116,6 @@ def generate_launch_description():
             ),
         ),
         DeclareLaunchArgument(
-            'replay_loops',
-            default_value='',
-            description=(
-                "Override record_replay_node's replay_loops (0 = loop forever, N>0 = exactly "
-                'N total passes); empty uses yaml value.'
-            ),
-        ),
-        DeclareLaunchArgument(
             'wrist_camera',
             default_value='true',
             description=(
@@ -152,22 +126,25 @@ def generate_launch_description():
         ),
     ]
 
-    control = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(control_launch),
+    follower = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(follower_launch),
         launch_arguments={
+            'tracking': 'true',
+            'use_leader': 'false',
             'model': model,
             '6dof': six_dof,
             'pgripper': pgripper,
-            'allow_unverified_hardware': allow_unverified_hardware,
-            'serial_port': serial_port,
-            'use_mock': use_mock,
+            'allow_unverified_hardware': LaunchConfiguration('allow_unverified_hardware'),
+            'serial_port': LaunchConfiguration('serial_port'),
+            'use_mock': LaunchConfiguration('use_mock'),
             'use_sim_time': use_sim_time,
-            'ros2_control_hardware_type': ros2_control_hardware_type,
-            'mujoco_headless': mujoco_headless,
-            'mujoco_arena': mujoco_arena,
+            'ros2_control_hardware_type': LaunchConfiguration('ros2_control_hardware_type'),
+            'mujoco_headless': LaunchConfiguration('mujoco_headless'),
+            'mujoco_arena': LaunchConfiguration('mujoco_arena'),
             'frame_prefix': frame_prefix,
             'namespace': namespace,
-            'wrist_camera_urdf': wrist_camera_urdf,
+            'wrist_camera_urdf': LaunchConfiguration('wrist_camera_urdf'),
+            'wrist_camera': LaunchConfiguration('wrist_camera'),
         }.items(),
     )
     teleop = IncludeLaunchDescription(
@@ -181,46 +158,5 @@ def generate_launch_description():
             'namespace': namespace,
         }.items(),
     )
-    record_replay = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(record_replay_launch),
-        launch_arguments={
-            'model': model,
-            '6dof': six_dof,
-            'replay_loops': replay_loops,
-            'use_sim_time': use_sim_time,
-            'namespace': namespace,
-        }.items(),
-    )
-    # Gated here, not in control.launch.py (a camera isn't control) - mock/mujoco has no camera.
-    # Also requires wrist_camera_urdf:=true - no mount in the URDF means no camera to talk to.
-    wrist_camera_node = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(wrist_camera_launch),
-        launch_arguments={'namespace': namespace}.items(),
-        condition=IfCondition(
-            PythonExpression(
-                [
-                    "'",
-                    wrist_camera,
-                    "' == 'true' and '",
-                    ros2_control_hardware_type,
-                    "' == 'real' and ('",
-                    use_mock,
-                    "' or '",
-                    mock_default,
-                    "').lower() not in ('true', '1') and '",
-                    wrist_camera_urdf,
-                    "' == 'true'",
-                ]
-            )
-        ),
-    )
 
-    return LaunchDescription(
-        [
-            *declared_arguments,
-            control,
-            teleop,
-            record_replay,
-            wrist_camera_node,
-        ]
-    )
+    return LaunchDescription([*declared_arguments, follower, teleop])

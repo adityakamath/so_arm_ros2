@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """
-SO-ARM teleop stack: joystick/GUI IK+gripper teleop.
+SO-ARM joystick IK + gripper teleop for a follower stack that is already running.
 
-Record/replay moved to so_arm_bringup's own record_replay.launch.py - it neither controls nor
-calibrates the robot, unlike everything else launched here.
+Starts only the teleop nodes: joy_teleop, teleop_ik_node and target_visualizer_node. They publish
+joint positions on joint_commands_ext, the external input of so_arm_bringup's follower.launch.py.
+Start the follower in tracking mode first (tracking:=true use_leader:=false, or the
+`tracking` service); it does the control, the droop compensation and the writing to the hardware,
+the mock or MuJoCo. This file starts no controller, no joint-state switch and no e-stop node.
+The joy node is not started either: run `ros2 run joy joy_node` on the machine with the
+controller plugged in. so_arm_bringup's teleop.launch.py starts both in one command.
 """
 
 from launch import LaunchDescription
@@ -88,7 +93,8 @@ def launch_setup(context):
                 # yaml lookup.
                 Node(
                     package='so_arm_control',
-                    executable='teleop_support_node',
+                    executable='target_visualizer_node',
+                    name='target_visualizer_node',
                     output='screen',
                     parameters=[config, visualizer_frame_overrides],
                 ),

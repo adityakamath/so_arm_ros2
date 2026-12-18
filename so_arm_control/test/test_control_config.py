@@ -203,45 +203,32 @@ class TestTeleopYaml:
         assert len(teleop_deadman) > 0
         assert teleop_deadman == gripper_deadman
 
-    def test_toggle_services_present(self):
-        actions = self.cfg['joy_teleop']['ros__parameters']
-        for svc in ('estop_toggle', 'joint_state_switch_toggle'):
-            assert svc in actions, f"Missing toggle service '{svc}' in teleop.yaml"
+    def test_only_the_estop_service_is_called(self):
+        """follower.launch.py serves the e-stop toggle and nothing else teleop could call."""
+        params = self.cfg['joy_teleop']['ros__parameters']
+        services = {
+            value['service_name']
+            for value in params.values()
+            if isinstance(value, dict) and value.get('type') == 'service'
+        }
+        assert services == {'emergency_stop_toggle'}
 
-    def test_bool_toggle_node_has_emergency_stop(self):
-        toggles = self.cfg['bool_toggle_node']['ros__parameters']['toggles']
-        assert 'emergency_stop' in toggles
-        assert 'joint_state_switch' in toggles
+    def test_ik_publishes_to_the_followers_external_input(self):
+        """The follower's switch calls its input 'ext'; the node drives only while it is active."""
+        params = self.cfg['teleop_ik_node']['ros__parameters']
+        assert params['output_topic'] == 'joint_commands_ext'
+        assert params['own_input_name'] == 'ext'
 
-    def test_each_toggle_has_required_fields(self):
-        params = self.cfg['bool_toggle_node']['ros__parameters']
-        for name in params['toggles']:
-            assert name in params, f"Toggle '{name}' missing from params"
-            assert 'trigger_service' in params[name]
-            assert 'target_service' in params[name]
-            assert 'initial_state' in params[name]
+    def test_teleop_yaml_starts_no_switch_or_toggle_node(self):
+        """The follower owns the switch and the e-stop toggle; teleop must not configure them."""
+        assert 'joint_state_switch_node' not in self.cfg
+        assert 'bool_toggle_node' not in self.cfg
 
-    def test_emergency_stop_toggle_targets_hardware_service(self):
-        """Emergency_stop's target_service is owned by the hardware interface, not this pkg."""
-        estop = self.cfg['bool_toggle_node']['ros__parameters']['emergency_stop']
-        target = estop['target_service']
-        assert target == 'emergency_stop'
-
-    def test_joint_state_switch_node_priority_order(self):
-        """Ik is the fallback (last); replay is highest so it can lock out teleop."""
-        inputs = self.cfg['joint_state_switch_node']['ros__parameters']['inputs']
-        assert inputs[-1] == 'ik'
-        assert inputs[0] == 'replay'
-
-    def test_replay_input_watches_record_replay_nodes_status_topic(self):
-        params = self.cfg['joint_state_switch_node']['ros__parameters']
-        assert params['replay.status_topic'] == 'replay_active'
-
-    def test_ik_input_has_no_switch_service(self):
-        """The fallback input has neither service - _active_input_name() treats it as default."""
-        params = self.cfg['joint_state_switch_node']['ros__parameters']
-        assert 'ik.own_service' not in params
-        assert 'ik.status_topic' not in params
+    def test_visualizer_modes_have_complete_settings(self):
+        params = self.cfg['target_visualizer_node']['ros__parameters']
+        for mode in params['modes']:
+            for key in ('status_topic', 'active_value', 'color'):
+                assert f'{mode}.{key}' in params, f'{mode}.{key}'
 
     def test_teleop_ik_publish_rate_matches_control_yaml_update_rate(self):
         """Check that teleop IK and the controller manager use the same publication rate."""

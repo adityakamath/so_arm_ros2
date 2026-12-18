@@ -3,19 +3,12 @@
 launch_testing integration test for teleop.launch.py.
 
 Needs no hardware and no physical joystick: this launch file only starts joy_teleop (a
-topic/service remapper), not joy_node itself, so it never receives real /joy input during the
-test - and none of these nodes require the control.launch.py stack to be running.
+topic/service remapper), teleop_ik_node and target_visualizer_node, not joy_node itself, so it
+never receives real /joy input during the test - and none of these nodes require the follower
+stack to be running (so_arm_bringup's tests cover them together with it).
 
-Scope note: this only checks that every expected service/topic comes up and that publishing
-to the teleop topics doesn't crash the process - it does NOT call the toggle services and
-check their response values. That was tried here first, but launch_testing's in-process launch
-service made request/response round trips to bool_toggle_node's nested-service-call handler
-(_handle_trigger -> await call_async(...))
-hang indefinitely, while the identical call against the identical code succeeds instantly both
-via a plain `ros2 launch` subprocess and via test_bool_toggle_node.py's node-level tests (which
-don't go through launch_testing) - pointing at launch_testing, not a bug in
-bool_toggle_node itself. The actual trigger/target-service response behavior (success,
-graceful-failure-when-target-missing, external-sync) is already covered there instead.
+Scope note: this only checks that the three nodes come up and that publishing to the teleop
+topics doesn't crash the process.
 """
 
 import time
@@ -32,7 +25,6 @@ import launch_testing.actions
 import pytest
 import rclpy
 from std_msgs.msg import Float64
-from std_srvs.srv import Trigger
 
 
 @pytest.mark.launch_test
@@ -67,10 +59,20 @@ class TestTeleopNodesComeUp(unittest.TestCase):
     def tearDownClass(cls):
         cls._node.destroy_node()
 
-    def test_expected_trigger_services_available(self):
-        for svc in ('/emergency_stop_toggle', '/joint_state_switch_toggle'):
-            client = self._node.create_client(Trigger, svc)
-            self.assertTrue(client.wait_for_service(timeout_sec=30.0), f'{svc} never available')
+    def test_the_three_teleop_nodes_come_up(self):
+        expected = {'joy_teleop', 'teleop_ik_node', 'target_visualizer_node'}
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline and not expected <= set(self._node.get_node_names()):
+            rclpy.spin_once(self._node, timeout_sec=0.2)
+        self.assertLessEqual(expected, set(self._node.get_node_names()))
+
+    def test_no_switch_or_toggle_node_is_started(self):
+        # Those belong to follower.launch.py; a second joint_state_switch_node would fight it.
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            rclpy.spin_once(self._node, timeout_sec=0.2)
+        names = set(self._node.get_node_names())
+        self.assertFalse({'joint_state_switch_node', 'bool_toggle_node'} & names, names)
 
 
 class TestTeleopTopicsAcceptInput(unittest.TestCase):
