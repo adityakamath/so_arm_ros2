@@ -111,8 +111,8 @@ modified hardware.
 
 The launch flag is the authoritative variant switch; `urdf_config.yaml` remains the
 place for servo IDs, PID, calibration bounds and start positions. The 6DOF wrist defaults
-to yaw ID 5, roll ID 6 and gripper ID 7 (`wrist_yaw_motor_id`,
-`wrist_roll_6dof_motor_id`, `gripper_6dof_motor_id`). Bounds are clamped to the description's six-DOF envelope. MuJoCo receives the
+to yaw ID 5, roll ID 6 and gripper ID 7 (the xacro arguments `wrist_yaw_motor_id`,
+`wrist_roll_6dof_motor_id`, `gripper_6dof_motor_id`; the 6DOF and pinion-gripper values are not in `urdf_config.yaml` yet). Bounds are clamped to the description's six-DOF envelope. MuJoCo receives the
 same flag, wrist bounds and camera selection. `model:=so100 6dof:=true` is rejected.
 The YAML files keep the stock-wrist values. What differs for the 6-DoF wrist (the joint lists of
 the controllers, the droop compensator and the bridge, and the yaw tracking goal) is in

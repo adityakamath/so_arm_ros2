@@ -106,7 +106,7 @@ identified on the modified hardware.
 
 URDF and MJCF share the wrist envelope in `so101.common.xacro`: yaw ±70°, roll ±150°,
 and wrist flex −1.65806 to +80°. The MJCF's optional `wrist_yaw_lower`/`upper`,
-`wrist_roll_lower`/`upper` and `wrist_flex_upper` arguments can narrow these bounds.
+`wrist_roll_lower`/`upper` and `wrist_flex_6dof_lower`/`upper` arguments can narrow these bounds.
 See the [mesh clearance notes](../so_arm_description/meshes/so101/6dof/README.md)
 for the sampled geometry checks and their scope. MuJoCo uses convex mesh hulls for
 contact response, with the two adjacent wrist interfaces excluded as mechanical mates.

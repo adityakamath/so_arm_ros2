@@ -26,6 +26,8 @@
        meshes/so101/6dof/README.md. The gripper is the normal SO-101 gripper and keeps the normal limits. -->
   <xacro:property name="wrist_yaw_safe_lower" value="${-70*pi/180}"/>
   <xacro:property name="wrist_yaw_safe_upper" value="${70*pi/180}"/>
+  <xacro:property name="wrist_flex_6dof_safe_lower" value="${-1.65806}"/>
+  <xacro:property name="wrist_flex_6dof_safe_upper" value="${80*pi/180}"/>
   <xacro:property name="wrist_roll_6dof_safe_lower" value="${-150*pi/180}"/>
   <xacro:property name="wrist_roll_6dof_safe_upper" value="${150*pi/180}"/>
 
@@ -34,6 +36,10 @@
   <xacro:arg name="gripper_6dof_motor_id" default="7"/>
 
   <xacro:arg name="wrist_yaw_motor_id" default="5"/>
+  <!-- Wrist flex limits with 6dof:=true (the stock ones, wrist_flex_lower/_upper, apply without it); like the
+       yaw they are clipped to the safe range, so they can only narrow it. -->
+  <xacro:arg name="wrist_flex_6dof_lower" default="${wrist_flex_6dof_safe_lower}"/>
+  <xacro:arg name="wrist_flex_6dof_upper" default="${wrist_flex_6dof_safe_upper}"/>
   <xacro:arg name="wrist_yaw_lower" default="${wrist_yaw_safe_lower}"/>
   <xacro:arg name="wrist_yaw_upper" default="${wrist_yaw_safe_upper}"/>
   <xacro:arg name="wrist_yaw_p_coefficient" default="14"/>
@@ -50,9 +56,9 @@
   <!-- The new yaw-servo body hits the forearm near +90 degrees of wrist flex. Only the 6dof wrist flex (its lower limit
        here, its upper limit below), the wrist yaw and the wrist roll are specific to the 6dof arm: every other joint
        has the normal SO-101 limits. -->
-  <xacro:property name="limit_wrist_flex_lower" value="${-1.65806 if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_lower)')}"/>
-  <xacro:property name="wrist_flex_6dof_safe_upper" value="${80*pi/180}"/>
-  <xacro:property name="wrist_flex_limit_upper" value="${min(float('$(arg wrist_flex_upper)'), wrist_flex_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_upper)')}"/>
+  <xacro:property name="wrist_flex_6dof_limit_lower" value="${max(float('$(arg wrist_flex_6dof_lower)'), wrist_flex_6dof_safe_lower)}"/>
+  <xacro:property name="limit_wrist_flex_lower" value="${wrist_flex_6dof_limit_lower if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_lower)')}"/>
+  <xacro:property name="wrist_flex_limit_upper" value="${min(float('$(arg wrist_flex_6dof_upper)'), wrist_flex_6dof_safe_upper) if '$(arg 6dof)' == 'true' else float('$(arg wrist_flex_upper)')}"/>
 
   <!-- wrist_link (rear bracket) and wrist_yaw_link (front bracket and two servos) -->
   <xacro:macro name="so101_6dof_links">

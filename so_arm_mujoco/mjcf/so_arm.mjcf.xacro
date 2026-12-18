@@ -450,7 +450,7 @@
                     mesh="sts3215_03a_v1" material="charcoal"/>
 
               <body name="wrist_link" pos="-0.1349 0.0052 0" quat="0.707388 0 0 -0.706825">
-                <joint axis="0 0 -1" name="wrist_flex_joint" range="${'-1.65806' if '$(arg 6dof)' == 'true' else '-1.72'} ${wrist_flex_limit_upper}" class="sts3215"
+                <joint axis="0 0 -1" name="wrist_flex_joint" range="${wrist_flex_6dof_limit_lower if '$(arg 6dof)' == 'true' else '-1.72'} ${wrist_flex_limit_upper}" class="sts3215"
                        damping="${round(sts3215_damping * kscale['wrist_flex'] * tune['wrist_flex']['damping'], 4)}" frictionloss="${round(max(sts3215_frictionloss * kscale['wrist_flex'], fl_floor), 4)}"
                        armature="${round(sts3215_armature * kscale['wrist_flex'] * tune['wrist_flex']['armature'], 5)}"/>
                 <xacro:unless value="$(arg 6dof)">

@@ -217,14 +217,20 @@ def test_every_urdf_config_key_is_a_declared_xacro_argument():
         undeclared = set(section) - _declared_args(model, 'common')
         assert not undeclared, (model, sorted(undeclared))
     # The speed caps are shared: the SO100 xacro must declare them too, or they are ignored.
-    caps = {key for key in keys if key.endswith('_max_velocity_steps')}
+    caps = {  # wrist_yaw is the SO101 6-DoF motor: the SO100 has none
+        key for key in keys if key.endswith('_max_velocity_steps') and 'wrist_yaw' not in key
+    }
     assert caps and caps <= _declared_args('so100', 'common'), sorted(caps)
 
 
 def test_both_models_set_the_same_joint_limit_keys():
     _, sections = _urdf_config()
-    limits = {
-        model: {key for key in section if key.endswith(('_lower', '_upper'))}
+    limits = {  # the stock joints: the 6-DoF yaw and the pinion belong to the SO101 variants
+        model: {
+            key
+            for key in section
+            if key.endswith(('_lower', '_upper')) and not key.startswith(('wrist_yaw', 'pgripper'))
+        }
         for model, section in sections.items()
     }
     assert limits['so100'] == limits['so101'], sorted(limits['so100'] ^ limits['so101'])
@@ -272,6 +278,48 @@ def test_wrist_yaw_has_its_own_position_centre():
     centres = _centres(root)
     assert centres['wrist_yaw_joint'] == 2100
     assert centres['wrist_roll_joint'] == 2048
+
+
+_VARIANT_KEYS = {
+    'wrist_yaw_lower': -0.5,
+    'wrist_yaw_upper': 0.5,
+    'wrist_yaw_initial_position': 0.3,
+    'wrist_yaw_max_velocity_steps': 3072,
+    'wrist_yaw_position_center_steps': 1000,
+    'wrist_flex_6dof_lower': -0.5,
+    'wrist_flex_6dof_upper': 0.5,
+    'pgripper_lower': 0.2,
+    'pgripper_upper': 1.0,
+}
+
+
+def test_the_6dof_and_pinion_keys_do_nothing_without_their_variant():
+    assert ET.tostring(_process_urdf('so101', **_VARIANT_KEYS)) == ET.tostring(
+        _process_urdf('so101')
+    )
+
+
+def test_the_6dof_wrist_yaw_keys_apply_with_6dof():
+    root = _process_urdf('so101', **{'6dof': 'true', **_VARIANT_KEYS})
+    assert _limit(root, 'wrist_yaw_joint') == (-0.5, 0.5)
+    joint = root.find("ros2_control/joint[@name='wrist_yaw_joint']")
+    params = {p.get('name'): p.text for p in joint.findall('param')}
+    assert float(params['initial_position']) == 0.3
+    assert int(params['max_velocity_steps']) == 3072
+    assert int(params['position_center_steps']) == 1000
+    assert _limit(root, 'wrist_flex_joint') == (-0.5, 0.5)  # the 6dof limits, not the stock ones
+
+
+def test_the_6dof_and_pinion_defaults_come_from_the_modules():
+    # urdf_config.yaml has no 6-DoF or pinion keys yet: the modules' own defaults apply.
+    keys, sections = _urdf_config()
+    names = set(keys) | set(sections['so101'])
+    assert not {n for n in names if 'wrist_yaw' in n or '6dof' in n or 'pgripper' in n}, names
+    yaw = _limit(_process_urdf('so101', **{'6dof': 'true'}), 'wrist_yaw_joint')
+    assert yaw == pytest.approx((-math.radians(70), math.radians(70)))
+    flex = _limit(_process_urdf('so101', **{'6dof': 'true'}), 'wrist_flex_joint')
+    assert flex == pytest.approx((-1.65806, math.radians(80)))
+    assert _limit(_process_urdf('so101', pgripper='true'), 'gripper_joint') == (0.0, 2.17)
 
 
 def test_so100_limits_follow_the_config():
@@ -400,12 +448,13 @@ def test_six_dof_limits_clamp_calibration_overrides_in_urdf_and_hardware():
             'wrist_yaw_upper': 10,
             'wrist_roll_lower': -10,
             'wrist_roll_upper': 10,
-            'wrist_flex_upper': 10,
+            'wrist_flex_6dof_lower': -10,
+            'wrist_flex_6dof_upper': 10,
         },
     )
     for name, degrees in [('wrist_yaw_joint', (-70, 70)), ('wrist_roll_joint', (-150, 150))]:
         assert _limit(root, name) == pytest.approx(tuple(map(math.radians, degrees)))
-    assert _limit(root, 'wrist_flex_joint')[1] == pytest.approx(math.radians(80))
+    assert _limit(root, 'wrist_flex_joint') == pytest.approx((-1.65806, math.radians(80)))
     for name in ('wrist_yaw_joint', 'wrist_roll_joint', 'wrist_flex_joint'):
         low, high = _limit(root, name)
         params = {
@@ -537,9 +586,11 @@ def test_so101_pgripper_limits_reach_the_servo_but_arm_limits_are_untouched():
     }
     assert float(params['min_position']) == 0.0
     assert float(params['max_position']) == 2.17
-    # The pinion range is only the default: the gripper limits stay overridable.
-    custom = _process_urdf('so101', pgripper='true', gripper_lower='0.1', gripper_upper='2.0')
+    # The pinion range has its own arguments; the stock claw's gripper_lower/_upper skip it.
+    custom = _process_urdf('so101', pgripper='true', pgripper_lower='0.1', pgripper_upper='2.0')
     assert _limit(custom, 'gripper_joint') == (0.1, 2.0)
+    claw = _process_urdf('so101', pgripper='true', gripper_lower='-1', gripper_upper='1')
+    assert _limit(claw, 'gripper_joint') == (0.0, 2.17)
 
 
 def test_so101_pgripper_camera_sits_on_the_mount_and_looks_along_the_tool():
