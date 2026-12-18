@@ -139,7 +139,8 @@ def launch_setup(context):
                 'wrist_yaw_upper',
                 'wrist_roll_lower',
                 'wrist_roll_upper',
-                'wrist_flex_upper',
+                'wrist_flex_6dof_lower',
+                'wrist_flex_6dof_upper',
             ):
                 if name in urdf_args:
                     mujoco_args[name] = urdf_args[name]
@@ -204,10 +205,6 @@ def launch_setup(context):
         urdf_args.update(
             {'wrist_camera_urdf': wrist_camera, '6dof': six_dof, 'pgripper': pgripper}
         )
-        if pgripper:
-            # The stock claw range does not describe the pinion: use the module's own range.
-            urdf_args.pop('gripper_lower', None)
-            urdf_args.pop('gripper_upper', None)
 
     command = [
         xacro,

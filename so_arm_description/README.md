@@ -58,6 +58,7 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `<joint>_position_center_steps` (same joints; SO101 also `wrist_yaw` with `6dof`) | `2048` | The raw encoder step (0–4095) that is 0 rad on that joint, set per joint. Joint states and the joint limits are relative to it, and `sts_hardware_interface` writes the limits to each servo relative to it. See [Calibrating the joint centres](#calibrating-the-joint-centres) |
 | `deadband` | `10` | Position insensitive-area (steps, one step is 0.088°); `urdf_config.yaml` sets 4, which held the SO101 without hunting. Raise it if a joint wobbles at rest |
 | `shoulder_pan_lower`, `_upper`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…`, `gripper_…` (both arms; each has its own values in `urdf_config.yaml`) | the calibrated limits in `*.control.xacro` | Joint limits in rad: the URDF's own and, through `sts_hardware_interface`, the angle limits written to each servo's EEPROM at startup. Set them to what your calibration allows; a limit that is too tight stops a joint short of its target |
+| `pgripper_lower`, `pgripper_upper` | `0`, `2.17` | SO101 only, with `pgripper:=true`: the pinion's joint limits in rad, used instead of `gripper_lower`/`gripper_upper` (which describe the stock claw and are ignored with the pinion gripper). Without `pgripper:=true` they do nothing |
 | `shoulder_pan_initial_position`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…` (both arms) | *(empty: omitted)* | Start pose in rad: the arm is sent there at startup instead of to zero (position mode only). Supplied by this package's `config/urdf_config.yaml`: set for the SO101, commented out for the SO100 (which starts at zero); empty means zero |
 | `ros2_control_hardware_type` | `real` | Hardware plugin: `real`, `mujoco` or `mock_components` |
 | `mujoco_model`, `mujoco_headless` | `""`, `false` | `mujoco` only: the generated MJCF and whether to skip the viewer |
@@ -128,12 +129,16 @@ The chain becomes `wrist_link` (replacement rear bracket) → `wrist_yaw_joint` 
 The stock arm, gripper, TCP and optional camera stay attached through that chain.
 Yaw uses joint-frame +Z; roll retains the original -Z convention. With `6dof:=true`,
 the defaults are yaw **5**, roll **6**, and gripper **7**. The normal arm keeps roll 5
-and gripper 6. In `urdf_config.yaml`, use `wrist_yaw_motor_id`,
-`wrist_roll_6dof_motor_id`, and `gripper_6dof_motor_id` for the modified arm's bus IDs.
-Override `wrist_yaw_motor_id`,
+and gripper 6. These settings are xacro arguments only: the 6-DoF and pinion-gripper values are
+not in `urdf_config.yaml` yet (they are added after they are tested on hardware), so pass them to
+xacro as `name:=value`. They do nothing without `6dof:=true`. Bus IDs: `wrist_yaw_motor_id`,
+`wrist_roll_6dof_motor_id` and `gripper_6dof_motor_id`. Also available:
 `wrist_yaw_lower`/`upper` (defaults ±70°, supplied in radians),
-`wrist_yaw_p_coefficient`/`d_coefficient`/`i_coefficient` (14/24/0), and
-`wrist_yaw_initial_position` (empty) as needed. Its control interfaces follow
+`wrist_flex_6dof_lower`/`upper` (the wrist flex limits with `6dof:=true`, default −1.65806 to +80°;
+the stock `wrist_flex_lower`/`upper` apply without it),
+`wrist_yaw_p_coefficient`/`d_coefficient`/`i_coefficient` (14/24/0),
+`wrist_yaw_initial_position` (empty), `wrist_yaw_max_velocity_steps` (65535) and
+`wrist_yaw_position_center_steps` (2048). Its control interfaces follow
 `arm_operating_mode`. Calibrate the new wrist's limits and motor directions on your arm.
 
 The six-DOF variant caps yaw at ±70° and roll at ±150°. Wrist flex is capped at −1.65806
@@ -191,18 +196,6 @@ and real hardware is **not** calibrated for it: `gripper_position_center_steps` 
 a pinion angle of 0, fully open. Check how the pinion sits on the servo horn and set the limits before
 you drive a real gripper.
 
-### SO101 mounting plate
-
-The base sits on `meshes/so101/seeedstudio_mounting_plate_so101.stl`, the plate for the Seeed Studio
-bus servo driver board. It is `STL/SO101/Individual/Seeedstudio_Mounting_Plate_SO101.stl` from
-[TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100) (commit
-`141aea7bcac2744d92998e30268c413202a56f96`, Apache-2.0), scaled by 0.001 (millimetres to metres)
-and otherwise unmodified. It replaces the Waveshare plate (`WaveShare_Mounting_Plate_SO101.stl`),
-and both come out of the same CAD frame: they have the same 51 x 42 x 7.6 mm footprint, bottom face
-and top face, and a rigid fit of one onto the other gives a translation of at most 0.014 mm and a
-rotation of 0.034 degrees. So the pose in `so101.urdf.xacro` and in the MuJoCo model is unchanged.
-The plate is visual and collision geometry of `base_link` only.
-
 ## Regenerating the pre-built URDFs
 
 The checked-in `.urdf` files are the xacro's output with default arguments, with the `package://so_arm_description/` mesh URIs rewritten to paths relative to the file (`../../meshes/...`) so they open without a ROS install. After any xacro change, regenerate and commit them:
@@ -228,11 +221,9 @@ pytest test -q
 `<joint>_position_center_steps` is the raw encoder step that is 0 rad on that joint, and it is a separate value for each joint: the joint limits are relative to it. The default is 2048, the middle of the encoder range. If your arm is not calibrated, set each joint's centre to where that joint really is at the pose you call zero:
 
 1. Move the arm by hand to its zero pose (servo torque off).
-2. Read each joint's raw position step (present position, 0–4095) with [STSLab](https://stslab.kamathrobotics.com) or a similar tool that shows the servo's data.
+2. Read each joint's raw position step (present position, 0–4095) with [STSLab](https://stslab.kamathrobotics.com) or a similar tool that shows the servo's register data.
 3. Put that number in `config/urdf_config.yaml` as the joint's `<joint>_position_center_steps`.
 4. Rebuild this package (the config is installed, not linked), restart, and check that every joint reads about 0 rad at that pose.
-
-Without such a tool, start the stack with the defaults, move the arm to its zero pose, read each joint's position `p` (rad) from `joint_states`, and use `2048 - round(p * 4096 / (2 * pi))`. The raw step runs opposite to the angle (REP-103), hence the minus sign.
 
 The value must be 0–4095. Check the joint limits again afterwards: they are written to the servos relative to the new centre.
 

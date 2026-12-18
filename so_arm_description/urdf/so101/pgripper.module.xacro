@@ -138,8 +138,8 @@
         xyz="${pgripper_pinion_xyz}"
         rpy="0 0 0"
         axis="0 0 -1"
-        lower="$(arg gripper_lower)"
-        upper="$(arg gripper_upper)"
+        lower="$(arg pgripper_lower)"
+        upper="$(arg pgripper_upper)"
         effort="${max_torque_nm}"/>
     <!-- Both jaws close with the pinion: the left one (x = -14 mm) slides +X, the right one -X. -->
     <joint name="left_jaw_joint" type="prismatic">
