@@ -185,9 +185,9 @@ class TestTeleopLaunchArgs:
         passed = {
             key: value if isinstance(value, str) else perform_substitutions(context, value)
             for key, value in follower[0].launch_arguments
-            if key in ('tracking', 'use_leader')
+            if key in ('teleop', 'use_leader')
         }
-        assert passed == {'tracking': 'true', 'use_leader': 'false'}
+        assert passed == {'teleop': 'true', 'use_leader': 'false'}
 
 
 def _follower_leader_actions(leader, **arguments):
@@ -258,7 +258,7 @@ class TestFollowerLaunchArgs:
         'wrist_camera',
         'wrist_camera_urdf',
         'kinematics_solver',
-        'tracking',
+        'teleop',
         'use_leader',
     ]
 
@@ -453,7 +453,7 @@ class TestTrackingAndUseLeaderArguments:
         assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is False
 
     def test_tracking_true_starts_tracking_the_leader(self):
-        result = _follower_leader_actions('true', tracking='true')
+        result = _follower_leader_actions('true', teleop='true')
         assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is True
         assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == [
             'leader'

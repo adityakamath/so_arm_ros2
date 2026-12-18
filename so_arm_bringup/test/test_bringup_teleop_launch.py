@@ -93,7 +93,7 @@ class TestComposedStack(unittest.TestCase):
         return predicate()
 
     def test_the_follower_tracks_instead_of_planning(self):
-        # tracking:=true: so_arm_controller, not MoveIt's trajectory controller, is in control.
+        # teleop:=true: so_arm_controller, not MoveIt's trajectory controller, is in control.
         states = controller_states(self._node, self._controllers, timeout=10.0)
         for name, state in self._controllers.items():
             self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')

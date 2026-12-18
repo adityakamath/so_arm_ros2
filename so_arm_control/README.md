@@ -57,7 +57,7 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 `teleop.launch.py` starts only the joystick IK nodes. They publish on `joint_commands_ext`, so run them next to a follower in tracking mode, which does the control and the writing to the hardware. For example, in two terminals:
 
 ```bash
-ros2 launch so_arm_bringup follower.launch.py tracking:=true use_leader:=false
+ros2 launch so_arm_bringup follower.launch.py teleop:=true use_leader:=false
 # in a separate terminal, once that's up:
 ros2 launch so_arm_control teleop.launch.py
 ```
@@ -86,7 +86,7 @@ ros2 launch so_arm_control teleop.launch.py
 `teleop.launch.py` takes `model`, `6dof`, `pgripper`, `frame_prefix` and `namespace`, which must match whatever the follower was given. For example, a namespaced arm:
 
 ```bash
-ros2 launch so_arm_bringup follower.launch.py tracking:=true use_leader:=false namespace:=arm1   # nodes under /arm1, tf frames "arm1/..."
+ros2 launch so_arm_bringup follower.launch.py teleop:=true use_leader:=false namespace:=arm1   # nodes under /arm1, tf frames "arm1/..."
 ros2 launch so_arm_control teleop.launch.py namespace:=arm1
 ```
 
@@ -136,7 +136,7 @@ flowchart LR
     A["always active"] --> A1["joint_state_broadcaster<br/>state_interfaces_broadcaster<br/>droop_compensator"]
 ```
 
-- `follower.launch.py` starts in `moveit`, and `tracking:=true` swaps to `teleop` (so `so_arm_bringup`'s `teleop.launch.py` runs in `teleop`);
+- `follower.launch.py` starts in `moveit`, and `teleop:=true` swaps to `teleop` (so `so_arm_bringup`'s `teleop.launch.py` runs in `teleop`);
   `move_group.launch.py launch_control:=true` starts in `moveit`.
 - Only `follower.launch.py` switches modes at runtime: `tracking_manager_node` swaps `moveit`
   and `teleop` controllers when `tracking` changes. See the
@@ -152,9 +152,9 @@ flowchart LR
         TM["Teleop mode, default<br/>so_arm_controller"]
         MM["MoveIt mode<br/>arm_trajectory_controller<br/>gripper_controller"]
     end
-    T["so_arm_bringup teleop.launch.py"] -->|"tracking:=true"| TM
-    F["follower.launch.py"] -->|"tracking:=true"| TM
-    F -->|"tracking:=false"| MM
+    T["so_arm_bringup teleop.launch.py"] -->|"teleop:=true"| TM
+    F["follower.launch.py"] -->|"teleop:=true"| TM
+    F -->|"teleop:=false"| MM
     S["move_group.launch.py"] -->|"launch_control:=true"| MM
 ```
 
@@ -241,7 +241,7 @@ One command fits the compensator to your arm, writes the result into its config 
 
 ```mermaid
 flowchart LR
-    S["Start<br/>tracking:=false"] --> MS["Measure<br/>rounds:=N"]
+    S["Start<br/>teleop:=false"] --> MS["Measure<br/>rounds:=N"]
     MS --> F["Fit<br/>k_eff, friction_offset, bias"]
     F --> W["Write<br/>source and installed yaml, backups"]
     W --> VF["Verify<br/>verify_rounds:=N"]
@@ -265,7 +265,7 @@ It starts the MoveIt stack (`follower.launch.py`), then `droop_calibration_node`
 
 | Argument | Default | Meaning |
 |----------|---------|---------|
-| `serial_port`, `model`, `use_mock`, `wrist_camera`, `wrist_camera_urdf` | as `follower.launch.py`, but `wrist_camera:=false`; it always starts the follower with `tracking:=false` (the sweep runs through MoveIt) | The stack. Keep `wrist_camera_urdf` as it is on the arm: the gravity model the fit uses must match what is mounted |
+| `serial_port`, `model`, `use_mock`, `wrist_camera`, `wrist_camera_urdf` | as `follower.launch.py`, but `wrist_camera:=false`; it always starts the follower with `teleop:=false` (the sweep runs through MoveIt) | The stack. Keep `wrist_camera_urdf` as it is on the arm: the gravity model the fit uses must match what is mounted |
 | `rounds`, `verify_rounds` | `3`, `1` | Sweeps to measure, and to verify |
 | `fractions` | `0.25,0.5,0.75,1.0` | Poses on the way out, as fractions of `rest → ready`: strictly increasing, ending at `1.0`. The way back retraces them |
 | `rest`, `ready` | `""` | Five comma-separated joint values; empty uses MoveIt's `rest` and `ready` named states |

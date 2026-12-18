@@ -11,15 +11,15 @@ position) and MoveIt plans and executes through the arm trajectory controller (c
 
 Who commands the arm is explicit, one at a time (tracking_manager_node):
 
-  tracking false          MoveIt plans and executes, in RViz or from your own code (the default).
-  tracking true           the arm tracks joint positions. Two sources are always
-                          subscribed: your own node's sensor_msgs/JointState on
+  teleop false            MoveIt plans and executes, in RViz or from your own code (the default).
+  teleop true             so_arm_controller writes joint positions to the arm. Two sources
+                          are always subscribed: your own node's sensor_msgs/JointState on
                           `joint_commands_ext` (visual servoing, a learned policy, ...; any
                           subset of the joints, capped at ext.max_velocity), and with a leader the
                           leader arm's /leader/joint_states. `use_leader` picks the leader (true,
                           the default) or your node (false).
 
-Both are launch arguments (`tracking:=true`, `use_leader:=false`) for the start-up choice and
+Both are launch arguments (`teleop:=true`, `use_leader:=false`) for the start-up choice and
 SetBool services (`tracking`, `use_leader`) to change it while running; the latched
 `tracking_active` and `use_leader_active` topics report the current state. Starting to track stops
 MoveIt's controllers and starts so_arm_controller; stopping reverses that. It is refused while the
@@ -82,7 +82,7 @@ def launch_setup(context):
     frame_prefix = cfg('frame_prefix')
     wrist_camera_urdf = cfg('wrist_camera_urdf')
     use_sim_time = cfg('use_sim_time')
-    tracking = cfg('tracking') == 'true'
+    teleop = cfg('teleop') == 'true'
     use_leader = cfg('use_leader') == 'true'
 
     def control() -> IncludeLaunchDescription:
@@ -187,7 +187,7 @@ def launch_setup(context):
                     {
                         'moveit_controllers': controller_modes['moveit'],
                         'tracking_controllers': controller_modes['teleop'],
-                        'initial_tracking': tracking,
+                        'initial_tracking': teleop,
                         'use_sim_time': use_sim,
                     },
                     *user_config,
@@ -290,14 +290,14 @@ def generate_launch_description():
                 ),
             ),
             DeclareLaunchArgument(
-                'tracking',
+                'teleop',
                 default_value='false',
                 choices=['true', 'false'],
                 description=(
-                    'true: start with the arm tracking joint positions (the leader arm, or your '
-                    'own node on joint_commands_ext) instead of MoveIt. Change it while running '
-                    'with the `tracking` SetBool service; false (default) = MoveIt plans and '
-                    'executes.'
+                    'true: so_arm_controller writes joint positions to the arm (from the leader '
+                    'arm, or your own node on joint_commands_ext) instead of MoveIt. Change it '
+                    'while running with the `tracking` SetBool service; false (default) = MoveIt '
+                    'plans and executes.'
                 ),
             ),
             DeclareLaunchArgument(

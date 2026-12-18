@@ -79,8 +79,8 @@ ros2 launch so_arm_moveit move_group.launch.py
 
 `follower.launch.py` supports both MoveIt and tracking:
 
-- `tracking:=false` (default): MoveIt can plan and execute.
-- `tracking:=true` at launch, or the `tracking` service: track the leader
+- `teleop:=false` (default): MoveIt can plan and execute.
+- `teleop:=true` at launch, or the `tracking` service: track the leader
   (`leader:=true`) or your own node's commands.
   - MoveIt's controllers stop, so plans cannot execute until `tracking` is set to false
     (`{data: false}`).
@@ -92,8 +92,8 @@ See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-fol
 
 ```mermaid
 flowchart LR
-    F["follower.launch.py"] --> TR1["tracking:=false<br/>MoveIt in control"]
-    F --> TR2["tracking:=true<br/>so_arm_controller in control"]
+    F["follower.launch.py"] --> TR1["teleop:=false<br/>MoveIt in control"]
+    F --> TR2["teleop:=true<br/>so_arm_controller in control"]
     TR1 -->|"plan and execute"| MG["move_group"]
     TR2 -.->|"plans can't execute"| MG
 ```

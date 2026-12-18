@@ -1,4 +1,4 @@
-# Joystick IK teleop for a running follower.launch.py (tracking:=true use_leader:=false).
+# Joystick IK teleop for a running follower.launch.py (teleop:=true use_leader:=false).
 # teleop.launch.py starts only the teleop nodes below. They publish joint positions on
 # `joint_commands_ext`, the follower's external input, so the follower's own stack does the rest
 # (speed cap, joint limits, self-collision check, stale-input guard, droop compensation, and the
