@@ -37,9 +37,11 @@ def load_config(path, six_dof: bool = False) -> dict:
 
 def load_urdf_config(path, model: str) -> dict:
     """
-    Return urdf_config.yaml for `model`: the top-level keys (the SO101 values), then the section
-    named after the model (a map, e.g. `so100:`) merged over them. Sections are never returned,
-    so the result is flat and can be passed to xacro as `key:=value`.
+    Return urdf_config.yaml for `model`, flat.
+
+    The top-level keys (shared by both arms) come first, then the section named after the model
+    (a map, e.g. `so100:`) is merged over them. Sections are never returned, so the result can be
+    passed to xacro as `key:=value`.
     """
     with open(path, encoding='utf-8') as stream:
         config = yaml.safe_load(stream)
