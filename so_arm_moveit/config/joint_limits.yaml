@@ -1,13 +1,13 @@
 # MoveIt's velocity/acceleration limits. Position limits are not repeated here - MoveIt reads
 # them from the URDF. The URDF's own <limit velocity> is a deliberate 1e6 placeholder and its
-# ros2_control max_velocity is the motor's no-load speed (4.71 rad/s for the STS3215 at 12 V, set per
-# joint in urdf_config.yaml). The velocity limit below repeats that speed; the acceleration limits
-# come from the repo's MuJoCo motor model.
+# ros2_control max_velocity is by default the servo protocol maximum (65535 steps/s = 100.5 rad/s, i.e.
+# no cap; see *_max_velocity_steps in so_arm_description/config/urdf_config.yaml). The velocity limit
+# below is what MoveIt plans with; the acceleration limits come from the repo's MuJoCo motor model.
 #
-# max_velocity: 4.71 rad/s = the STS3215 no-load speed at 12 V, the same cap the URDF's ros2_control
-#   max_velocity uses (urdf_config.yaml). The MuJoCo motor model saturates higher (8.07 rad/s =
-#   forcerange / damping, 8.537717 / 1.057835), so it is not used here: the real motor cannot
-#   reach it, and a plan above 4.71 rad/s would only lag.
+# max_velocity: 4.71 rad/s = the STS3215 no-load speed at 12 V (3072 steps/s, 45 rpm), the speed the
+#   real motor cannot exceed. The MuJoCo motor model saturates higher (8.07 rad/s =
+#   forcerange / damping, 8.537717 / 1.057835), so it is not used here: a plan above 4.71 rad/s would
+#   only lag the motor.
 # max_acceleration: per joint, (effort - gravity torque - friction loss) / the joint's diagonal
 #   mass-matrix entry, taken as the 5th percentile over 3000 random poses within the joint
 #   limits of so_arm_mujoco's so101 model, using the URDF's effort (max_torque_nm = 2.942 N*m,
