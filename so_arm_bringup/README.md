@@ -15,7 +15,7 @@ flowchart TB
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
     F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
     F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
-    F -.->|"leader:=local"| F5["Leader arm<br/>leader.launch.py"]
+    L["leader.launch.py<br/>started separately"] -.->|"leader:=true"| F
 
     V -->|"rviz:=true"| V1["RViz<br/>MotionPlanning panel"]
     V -->|"foxglove:=true"| V2["Foxglove<br/>foxglove_bridge"]
@@ -28,7 +28,7 @@ flowchart TB
 | `launch/teleop.launch.py` | Single-arm teleop bringup: `follower.launch.py` in tracking mode (`tracking:=true use_leader:=false`) plus `so_arm_control`'s `teleop.launch.py`, which publishes the joystick IK on `joint_commands_ext` |
 | `launch/follower.launch.py` | Single-arm bringup: control + `so_arm_moveit`'s `move_group`, the wrist camera, and the tracking path that lets a leader arm or your own node drive the arm instead of MoveIt (`tracking`, `use_leader`) |
 | `launch/viz.launch.py` | RViz with the MoveIt MotionPlanning panel and `foxglove_bridge`, for a running follower (`rviz:=false` / `foxglove:=false` leave one out) |
-| `launch/leader.launch.py` | A read-only leader arm under `/leader` (torque off, moved by hand); `follower.launch.py leader:=local` starts it for you |
+| `launch/leader.launch.py` | A read-only leader arm under `/leader` (torque off, moved by hand). Always started separately; `follower.launch.py leader:=true` tracks it |
 | `launch/record_replay.launch.py` | `record_replay_node` alone |
 | `launch/wrist_camera.launch.py` | The wrist camera driver alone |
 | `launch/droop_calibration.launch.py` | The MoveIt stack plus `so_arm_control`'s `droop_calibration_node`: fits, writes and verifies the droop compensator for your arm, then shuts down |
@@ -57,8 +57,8 @@ ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco #
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + cubes/tray
 ros2 launch so_arm_bringup follower.launch.py                                 # MoveIt, real hardware (tracking:=true hands the arm to a leader or your node)
 ros2 launch so_arm_bringup follower.launch.py tracking:=true use_leader:=false  # tracking your own node on joint_commands_ext
-ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true   # a leader arm on COM5 drives the follower
-ros2 launch so_arm_bringup follower.launch.py leader:=remote tracking:=true     # the leader runs elsewhere (leader.launch.py)
+ros2 launch so_arm_bringup leader.launch.py serial_port:=COM5                  # the leader arm (this computer or another one)
+ros2 launch so_arm_bringup follower.launch.py leader:=true tracking:=true      # the leader arm drives the follower
 ros2 launch so_arm_bringup viz.launch.py                                       # RViz (MotionPlanning panel) + Foxglove for a running follower
 ros2 launch so_arm_bringup leader.launch.py serial_port:=COM5                  # ... the leader arm's own launch
 ros2 launch so_arm_bringup follower.launch.py tracking_config:=/path/my.yaml   # your own tracking parameters
@@ -71,7 +71,7 @@ No wrist camera fitted? Leave `wrist_camera` at its `true` default — the drive
 ### Optional SO101 six-DOF wrist
 
 Add `6dof:=true` to `teleop.launch.py` or `follower.launch.py`. The flag defaults to false and
-is supported only for SO101. Bringup passes it to control, MoveIt and teleop IK. `follower.launch.py` refuses it together with a leader arm (`leader:=local|remote`):
+is supported only for SO101. Bringup passes it to control, MoveIt and teleop IK. `follower.launch.py` refuses it together with a leader arm (`leader:=true`):
 the leader's joint list is the five-joint arm. Tracking your own node's commands works with `6dof:=true`.
 
 ```bash
@@ -99,11 +99,10 @@ Both `teleop.launch.py` and `follower.launch.py` share `model`, `serial_port`, `
 |----------|---------|---------|
 | `kinematics_solver` | `pick_ik` | `pick_ik`, or `kdl` as the fallback |
 | `tracking` | `false` | `false` starts with MoveIt in control; `true` starts with the arm tracking joint positions. The `tracking` service changes it while running |
-| `use_leader` | `true` | Tracking source at start-up: the leader (with `leader:=local\|remote`; ignored without one) or, when `false`, your node on `joint_commands_ext`. The `use_leader` service changes it while tracking |
-| `leader` | `false` | `local` also starts `leader.launch.py`; `remote` expects it to be started separately, on this computer or another one on the same network — see [Leader arm](#leader-arm) |
+| `use_leader` | `true` | Tracking source at start-up: the leader (with `leader:=true`; ignored without one) or, when `false`, your node on `joint_commands_ext`. The `use_leader` service changes it while tracking |
+| `leader` | `false` | `true` adds the leader input; start `leader.launch.py` separately, on this computer or another one on the same network — see [Leader arm](#leader-arm) |
 | `tracking_config` | `""` | Path of a parameters YAML for the tracking stack (the external input, the tracking manager, the leader watchdog), loaded after the shipped defaults — see [Who commands the follower](#who-commands-the-follower-tracking) |
 | `diagnostic_aggregator` | `false` | `true` also starts `diagnostic_aggregator` for the tracking diagnostics — see [Who commands the follower](#who-commands-the-follower-tracking) |
-| `leader_serial_port` | `""` | `leader:=local` only: the leader's serial port; empty uses the xacro default. The leader is always real hardware — `use_mock` applies to the follower only |
 
 `leader.launch.py` takes `model`, `serial_port` and `use_sim_time`. `wrist_camera.launch.py` takes `index_or_path` and `camera_info_url` (both empty by default, falling back to yaml).
 
@@ -142,12 +141,13 @@ The rest of the system is configured in the packages that own it — see `so_arm
 
 ## Teach-and-repeat
 
-`record_replay_node` records the arm's realized joint states (not the commanded targets) plus TF to an mcap bag under `recordings/`, and replays the most recent one as joint commands through `joint_state_switch_node`'s `replay` input — which, on a single arm, outranks live teleop while active. Toggle recording and replay from the joystick (Y / A — see the [repository README](../so_arm_control/README.md#joystick)) or by calling the node's services directly.
+`record_replay_node` records the arm's realized joint states (not the commanded targets) plus TF to an mcap bag under `recordings/`, and replays the most recent one as joint commands on `joint_commands_ext`, the follower's external input, so the follower must be tracking (`tracking:=true use_leader:=false`). Do not run the joystick IK teleop at the same time: both publish on that topic. Start and stop recording and replay by calling the node's services (`/record`, `/replay`); the joystick buttons for them were removed.
 
 ## Leader arm
 
-- `follower.launch.py leader:=local` starts a second, read-only arm; `leader:=remote` expects
-  `leader.launch.py` to run elsewhere.
+- `leader.launch.py` starts a second, read-only arm. It is always started separately, on this
+  computer or another one on the same network; `follower.launch.py leader:=true` tracks it. The
+  leader is always real hardware: `use_mock` applies to the follower only.
 - The leader's URDF has no `<command_interface>` entries. `sts_hardware_interface` reads the
   joints with torque off, so the leader can be moved by hand.
 - The leader runs `robot_state_publisher`, `controller_manager` and `joint_state_broadcaster`
@@ -194,7 +194,7 @@ Tracking sources:
 
 - **Your node:** publish `sensor_msgs/JointState` names and positions on `joint_commands_ext`
   at about 10-60 Hz. Send any subset of joints; the rest hold their position.
-- **Leader:** with `leader:=local|remote`, follow `/leader/joint_states`. The leader is selected
+- **Leader:** with `leader:=true`, follow `/leader/joint_states`. The leader is selected
   by default (`use_leader:=true`); the `use_leader` service switches sources while tracking.
 
 ```bash
@@ -384,7 +384,6 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests insid
 
 `teleop.launch.py` includes `follower.launch.py` (with `tracking:=true use_leader:=false`) and `so_arm_control`'s `teleop.launch.py`. The follower includes `wrist_camera.launch.py` (real hardware, `wrist_camera:=true`, `wrist_camera_urdf:=true`, and mock mode disabled). `follower.launch.py` starts `control.launch.py` directly in the `moveit` mode and `so_arm_moveit`'s `move_group.launch.py` alongside it; each controller manager sequences its own spawners, and MoveIt waits for the action servers.
 
-- With `leader:=local`, `follower.launch.py` includes `leader.launch.py`.
 - The tracking nodes (`joint_state_switch_node`, `tracking_manager_node`, `bool_toggle_node`
   and `leader_watchdog_node`) always start, including with `leader:=false`.
 - `tracking_manager_node` starts tracking according to the `tracking` argument once the

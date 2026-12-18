@@ -105,7 +105,7 @@ ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco #
 ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + graspable cubes/tray
 ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1                    # everything under /arm1, tf frames "arm1/..."
 ros2 launch so_arm_bringup follower.launch.py                                  # MoveIt in control; tracking:=true = the arm tracks a leader or your own node
-ros2 launch so_arm_bringup follower.launch.py leader:=local leader_serial_port:=COM5 tracking:=true  # a read-only leader arm drives this one
+ros2 launch so_arm_bringup follower.launch.py leader:=true tracking:=true      # a read-only leader arm (leader.launch.py, started separately) drives this one
 ```
 
 `so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick IK teleop (the follower in tracking mode plus the teleop nodes), `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
@@ -123,7 +123,7 @@ flowchart TB
     F -->|"in control when tracking:=false"| F2["MoveIt<br/>move_group"]
     F -->|"in control when tracking:=true"| F3["Tracking<br/>switch, bridge, e-stop<br/>source: use_leader:=true or false"]
     F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
-    F -.->|"leader:=local"| F5["Leader arm<br/>leader.launch.py"]
+    L["leader.launch.py<br/>started separately"] -.->|"leader:=true"| F
 
     V -->|"rviz:=true"| V1["RViz<br/>MotionPlanning panel"]
     V -->|"foxglove:=true"| V2["Foxglove<br/>foxglove_bridge"]

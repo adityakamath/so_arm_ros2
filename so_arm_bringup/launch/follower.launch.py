@@ -25,9 +25,9 @@ SetBool services (`tracking`, `use_leader`) to change it while running; the latc
 MoveIt's controllers and starts so_arm_controller; stopping reverses that. It is refused while the
 e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in
 control. Tracking goes through a joint_state_switch_node (speed-limited ramp, freezes on the
-e-stop) and joint_trajectory_bridge (joint limits, self-collision check). `leader:=local` also
-starts a read-only leader arm (leader.launch.py, under /leader) on this machine; `leader:=remote`
-expects it to be started separately, on this computer or another one on the same Zenoh network.
+e-stop) and joint_trajectory_bridge (joint limits, self-collision check). `leader:=true` adds the
+leader input. The leader arm itself is always started separately (leader.launch.py, under
+/leader), on this computer or another one on the same Zenoh network.
 RViz with the MotionPlanning panel is the separate viz.launch.py; it works whoever is in control.
 
 The follower always starts at the rest pose. While the leader is tracked and stops publishing for
@@ -46,12 +46,7 @@ teleop.launch.py, which starts this launch, needs it too.
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (
-    DeclareLaunchArgument,
-    GroupAction,
-    IncludeLaunchDescription,
-    OpaqueFunction,
-)
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
@@ -59,8 +54,6 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from so_arm_control.utilities import load_config, VALID_MODELS
 import yaml
-
-LEADERS = ('', 'false', 'local', 'remote')  # '' and 'false' both mean no leader
 
 
 def launch_setup(context):
@@ -75,12 +68,12 @@ def launch_setup(context):
             PythonLaunchDescriptionSource(path), launch_arguments=arguments.items()
         )
 
-    leader = cfg('leader') or 'false'
+    leader = cfg('leader') == 'true'
     six_dof = cfg('6dof')
-    if leader != 'false' and six_dof == 'true':
+    if leader and six_dof == 'true':
         raise ValueError('6dof is not supported with a leader arm yet')
     pgripper = cfg('pgripper')
-    if leader != 'false' and pgripper == 'true':
+    if leader and pgripper == 'true':
         raise ValueError('pgripper is not supported with a leader arm yet')
     # MoveIt's controllers and so_arm_controller (tracking) can't command the same joints. The
     # stack starts in MoveIt's mode; tracking_manager_node swaps them when tracking starts.
@@ -156,7 +149,7 @@ def launch_setup(context):
             'rest.status_topic': 'fallback_active',
         }
         inputs = ['rest', 'ext']
-        if leader != 'false':
+        if leader:
             switch_inputs.update(
                 {
                     'leader.topic': '/leader/joint_states',
@@ -225,7 +218,7 @@ def launch_setup(context):
                         'use_sim_time': use_sim,
                         'hardware_id': namespace.strip('/') or cfg('model'),
                         'model': cfg('model'),
-                        'leader_enabled': leader != 'false',
+                        'leader_enabled': leader,
                         'joint_names': bridge_joints,
                     },
                     *user_config,
@@ -246,22 +239,7 @@ def launch_setup(context):
             )
         return nodes
 
-    actions = [control(), moveit, *tracking_nodes()]
-    if leader == 'local':
-        # Scoped (GroupAction) so the leader's serial_port/model don't leak back to this arm.
-        actions.append(
-            GroupAction(
-                [
-                    include(
-                        share('so_arm_bringup', 'launch', 'leader.launch.py'),
-                        model=cfg('model'),
-                        serial_port=cfg('leader_serial_port'),
-                        use_sim_time=use_sim_time,
-                    )
-                ]
-            )
-        )
-    return actions
+    return [control(), moveit, *tracking_nodes()]
 
 
 def generate_launch_description():
@@ -303,13 +281,12 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'leader',
                 default_value='false',
-                choices=list(LEADERS),
+                choices=['true', 'false'],
                 description=(
-                    'false or empty: no leader arm, MoveIt only. local: also start '
-                    'leader.launch.py (read-only leader arm under /leader); remote: the leader '
-                    'is started separately (this computer or another on the same network). '
-                    'Either way the arm tracks it through so_arm_controller and the bridge '
-                    'instead of MoveIt.'
+                    'true: a leader arm is running (leader.launch.py, started separately, on '
+                    'this computer or another on the same network); the arm can track '
+                    '/leader/joint_states through so_arm_controller and the bridge instead of '
+                    'MoveIt. false: no leader arm.'
                 ),
             ),
             DeclareLaunchArgument(
@@ -328,8 +305,8 @@ def generate_launch_description():
                 default_value='true',
                 choices=['true', 'false'],
                 description=(
-                    'Tracking source at start-up: true = the leader arm (needs leader:=local or '
-                    'remote; ignored without one), false = your own node on joint_commands_ext. '
+                    'Tracking source at start-up: true = the leader arm (needs leader:=true; '
+                    'ignored without it), false = your own node on joint_commands_ext. '
                     'Change it while tracking with the `use_leader` SetBool service.'
                 ),
             ),
@@ -342,11 +319,6 @@ def generate_launch_description():
                     'config/tracking.yaml and config/leader_watchdog.yaml, so it only needs '
                     'the keys it changes.'
                 ),
-            ),
-            DeclareLaunchArgument(
-                'leader_serial_port',
-                default_value='',
-                description='leader:=local only: serial port of the leader arm; empty = default.',
             ),
             DeclareLaunchArgument('6dof', default_value='false', choices=['true', 'false']),
             DeclareLaunchArgument(

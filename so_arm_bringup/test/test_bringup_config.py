@@ -16,7 +16,6 @@ from unittest.mock import patch
 from launch import LaunchContext
 from launch.actions import (
     DeclareLaunchArgument,
-    GroupAction,
     IncludeLaunchDescription,
 )
 from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
@@ -195,8 +194,8 @@ def _follower_leader_actions(leader, **arguments):
     """
     Return what follower.launch.py sets up for `leader`.
 
-    The dict has: nodes (executables), modes (the control launch's controller_mode) and
-    starts_leader.
+    The dict has: nodes (executables), modes (the control launch's controller_mode) and the
+    nodes' parameters.
     """
     path = Path(_PKG_SRC) / 'launch' / 'follower.launch.py'
     spec = importlib.util.spec_from_file_location('follower_launch', path)
@@ -233,14 +232,18 @@ def _follower_leader_actions(leader, **arguments):
         'nodes': names,
         'modes': modes,
         'parameters': parameters,
-        'starts_leader': any(isinstance(a, GroupAction) for a in actions),
+        # No launch file of the leader is included: it is always started separately.
+        'includes_leader_launch': any(
+            isinstance(a, IncludeLaunchDescription)
+            and 'leader.launch.py' in str(a.launch_description_source.location)
+            for a in actions
+        ),
     }
 
 
 class TestFollowerLaunchArgs:
     EXPECTED_ARGS = [
         'leader',
-        'leader_serial_port',
         'model',
         '6dof',
         'pgripper',
@@ -270,24 +273,24 @@ class TestFollowerLaunchArgs:
         assert 'replay_loops' not in output
         assert "'mode':" not in output
 
-    def test_leader_modes_start_in_moveit_mode_and_track_at_start(self):
-        for leader in ('local', 'remote'):
-            result = _follower_leader_actions(leader)
-            assert result['modes'] == ['moveit']  # tracking_manager_node swaps the controllers
-            assert 'joint_state_switch_node' in result['nodes']  # leader -> bridge
-            assert 'tracking_manager_node' in result['nodes']
-            assert 'bool_toggle_node' in result['nodes']  # emergency_stop_toggle + status
-            assert 'leader_watchdog_node' in result['nodes']  # back to rest if the leader stops
+    def test_the_leader_is_always_started_separately(self):
+        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
+        assert "'leader_serial_port'" not in output
+        for leader in ('true', 'false'):
+            assert not _follower_leader_actions(leader)['includes_leader_launch']
 
-    def test_local_starts_the_leader_and_remote_does_not(self):
-        assert _follower_leader_actions('local')['starts_leader']
-        assert not _follower_leader_actions('remote')['starts_leader']
+    def test_leader_true_starts_in_moveit_mode_and_tracks_at_start(self):
+        result = _follower_leader_actions('true')
+        assert result['modes'] == ['moveit']  # tracking_manager_node swaps the controllers
+        assert 'joint_state_switch_node' in result['nodes']  # leader -> bridge
+        assert 'tracking_manager_node' in result['nodes']
+        assert 'bool_toggle_node' in result['nodes']  # emergency_stop_toggle + status
+        assert 'leader_watchdog_node' in result['nodes']  # back to rest if the leader stops
 
     def test_no_leader_still_offers_tracking_and_guards_the_ext_input(self):
-        for leader in ('', 'false'):
+        for leader in ('false',):
             result = _follower_leader_actions(leader)
             assert result['modes'] == ['moveit']
-            assert not result['starts_leader']
             assert 'joint_state_switch_node' in result['nodes']  # your own tracking input
             assert 'tracking_manager_node' in result['nodes']
             assert 'bool_toggle_node' in result['nodes']
@@ -446,18 +449,18 @@ def _dict_parameters(result, executable):
 class TestTrackingAndUseLeaderArguments:
 
     def test_defaults_start_with_moveit_in_control(self):
-        result = _follower_leader_actions('remote')
+        result = _follower_leader_actions('true')
         assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is False
 
     def test_tracking_true_starts_tracking_the_leader(self):
-        result = _follower_leader_actions('remote', tracking='true')
+        result = _follower_leader_actions('true', tracking='true')
         assert _dict_parameters(result, 'tracking_manager_node')['initial_tracking'] is True
         assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == [
             'leader'
         ]
 
     def test_use_leader_false_starts_with_your_own_node(self):
-        result = _follower_leader_actions('remote', use_leader='false')
+        result = _follower_leader_actions('true', use_leader='false')
         assert _dict_parameters(result, 'joint_state_switch_node')['initially_active'] == ['']
 
     def test_rviz_is_not_a_follower_argument(self):

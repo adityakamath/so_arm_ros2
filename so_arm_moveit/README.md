@@ -81,7 +81,7 @@ ros2 launch so_arm_moveit move_group.launch.py
 
 - `tracking:=false` (default): MoveIt can plan and execute.
 - `tracking:=true` at launch, or the `tracking` service: track the leader
-  (`leader:=local|remote`) or your own node's commands.
+  (`leader:=true`) or your own node's commands.
   - MoveIt's controllers stop, so plans cannot execute until `tracking` is set to false
     (`{data: false}`).
   - `move_group` and RViz keep running and plan from the measured pose.
