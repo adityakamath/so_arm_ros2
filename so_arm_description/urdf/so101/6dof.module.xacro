@@ -39,6 +39,7 @@
   <xacro:arg name="wrist_yaw_p_coefficient" default="14"/>
   <xacro:arg name="wrist_yaw_d_coefficient" default="24"/>
   <xacro:arg name="wrist_yaw_i_coefficient" default="0"/>
+  <xacro:arg name="wrist_yaw_position_center_steps" default="2048"/>
   <xacro:arg name="wrist_yaw_initial_position" default=""/>
 
   <xacro:property name="wrist_yaw_limit_lower" value="${max(float('$(arg wrist_yaw_lower)'), wrist_yaw_safe_lower)}"/>
@@ -127,6 +128,7 @@
           p="$(arg wrist_yaw_p_coefficient)"
           d="$(arg wrist_yaw_d_coefficient)"
           i="$(arg wrist_yaw_i_coefficient)"
+          position_center_steps="$(arg wrist_yaw_position_center_steps)"
           initial_position="$(arg wrist_yaw_initial_position)"/>
 
   </xacro:macro>

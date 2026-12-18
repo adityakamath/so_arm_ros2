@@ -83,7 +83,7 @@
        joint: internal_max_vel, internal_max_acc, internal_acc_coeff in [0,254] and
        internal_control_period in [1,254]. -->
   <xacro:macro name="sts_ros2_control_joint"
-               params="name motor_id operating_mode lower upper max_velocity_steps max_velocity p d i initial_position:='' initial_value:=''">
+               params="name motor_id operating_mode lower upper max_velocity_steps max_velocity p d i position_center_steps:=2048 initial_position:='' initial_value:=''">
     <joint name="${name}">
       <param name="motor_id">${motor_id}</param>
       <param name="operating_mode">${operating_mode}</param>
@@ -92,7 +92,7 @@
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">${max_velocity_steps}</param>
       <param name="max_velocity">${max_velocity}</param>
-      <param name="position_center_steps">2048</param>
+      <param name="position_center_steps">${position_center_steps}</param>
       <xacro:unless value="${str(initial_position) == ''}">
         <param name="initial_position">${initial_position}</param>
       </xacro:unless>

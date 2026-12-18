@@ -38,14 +38,13 @@ from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
-from so_arm_control.utilities import joint_positions
+from so_arm_control.utilities import joint_positions, load_urdf_config
 from so_arm_control.utilities.ros import (
     LATCHED_BOOL_QOS,
     require_parameter,
     spin_and_shutdown,
 )
 from std_msgs.msg import Bool
-import yaml
 
 GRIPPER_JOINT = 'gripper_joint'
 ON_STALE = ('hold', 'rest', 'none')
@@ -140,6 +139,7 @@ class LeaderWatchdogNode(Node):
         # Absolute: diagnostics are global, so one aggregator serves every namespace.
         self.declare_parameter('diagnostics_topic', '/diagnostics')
         self.declare_parameter('hardware_id', 'so_arm')  # identifies this arm in diagnostics
+        self.declare_parameter('model', 'so101')  # so100 or so101: whose start pose to rest at
         # No default - follower.launch.py passes the bridge's joints.
         self.declare_parameter('joint_names', Parameter.Type.STRING_ARRAY)
 
@@ -148,10 +148,12 @@ class LeaderWatchdogNode(Node):
         self._leader = InputGuard(timeout, resume_after)
         self._ext = InputGuard(timeout, resume_after)
         share = get_package_share_directory('so_arm_description')
-        with open(f'{share}/config/urdf_config.yaml') as stream:
-            self._rest = rest_positions(
-                yaml.safe_load(stream), require_parameter(self, 'joint_names', array=True)
-            )
+        self._rest = rest_positions(
+            load_urdf_config(
+                f'{share}/config/urdf_config.yaml', str(self.get_parameter('model').value)
+            ),
+            require_parameter(self, 'joint_names', array=True),
+        )
         self._gripper = None  # the last gripper position the leader sent
         self._leader_enabled = bool(self.get_parameter('leader_enabled').value)
         self._ext_mode = str(self.get_parameter('ext_on_stale').value)

@@ -23,8 +23,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction, T
 from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.substitutions import FindPackageShare
-from so_arm_control.utilities import VALID_MODELS
-import yaml
+from so_arm_control.utilities import load_urdf_config, VALID_MODELS
 
 NAMESPACE = 'leader'
 
@@ -56,8 +55,7 @@ def launch_setup(context):
     # The follower's URDF on the real STS plugin. The leader is always real hardware - only the
     # follower can be mocked - so use_mock is pinned off. The camera isn't needed for joint
     # states.
-    with open(f'{pkg_desc}/config/urdf_config.yaml') as stream:
-        urdf_args = yaml.safe_load(stream)
+    urdf_args = load_urdf_config(f'{pkg_desc}/config/urdf_config.yaml', model)
     urdf_args['use_mock'] = 'false'
     urdf_args['ros2_control_hardware_type'] = 'real'
     if serial_port:

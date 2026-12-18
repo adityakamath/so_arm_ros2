@@ -35,6 +35,19 @@ def load_config(path, six_dof: bool = False) -> dict:
     return config
 
 
+def load_urdf_config(path, model: str) -> dict:
+    """
+    Return urdf_config.yaml for `model`: the top-level keys (the SO101 values), then the section
+    named after the model (a map, e.g. `so100:`) merged over them. Sections are never returned,
+    so the result is flat and can be passed to xacro as `key:=value`.
+    """
+    with open(path, encoding='utf-8') as stream:
+        config = yaml.safe_load(stream)
+    names = [key for key, value in config.items() if isinstance(value, dict)]
+    sections = {name: config.pop(name) for name in names}
+    return config | sections.get(model, {})
+
+
 def joint_positions(message) -> dict[str, float]:
     """Return a position map, rejecting truncated, ambiguous or non-finite messages."""
     names, positions = message.name, message.position

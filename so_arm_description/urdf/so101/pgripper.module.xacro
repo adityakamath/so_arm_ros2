@@ -14,7 +14,7 @@
   gripper_joint is the pinion: 0 = jaws fully open (fingertips 50 mm apart), closing as the angle
   increases, up to 2.17 rad, where the fingertips touch. The jaws mimic it at 11.5 mm per radian. The
   jaw closing direction matches the stock claw, where closed is the upper joint limit.
-  The pinion angle is not yet matched to a servo position (position_center_steps stays 2048 and the
+  The pinion angle is not yet matched to a servo position (gripper_position_center_steps is left at 2048 and the
   range is the ElRobot's), so real hardware needs calibrating before use.
 
   Used in so101.urdf.xacro as <xacro:if value="$(arg pgripper)"> <xacro:so101_pgripper_links/> </xacro:if>,

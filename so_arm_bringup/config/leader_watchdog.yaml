@@ -33,4 +33,5 @@
     estop_status_topic: emergency_stop_active  # shown in the diagnostic; never called
     diagnostics_topic: /diagnostics  # diagnostic_msgs/DiagnosticArray, for diagnostic_aggregator
     hardware_id: so_arm  # follower.launch.py sets the namespace, else the model
+    model: so101  # follower.launch.py sets it: whose start pose (urdf_config.yaml) is the rest pose
     leader_enabled: true  # follower.launch.py sets false when there is no leader arm
