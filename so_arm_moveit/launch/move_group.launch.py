@@ -140,10 +140,6 @@ def launch_setup(context):
         urdf_args.update(
             {'wrist_camera_urdf': wrist_camera_urdf, '6dof': six_dof, 'pgripper': pgripper}
         )
-        if pgripper:
-            # The stock claw range does not describe the pinion: use the module's own range.
-            urdf_args.pop('gripper_lower', None)
-            urdf_args.pop('gripper_upper', None)
     command = [
         xacro,
         f'{pkg_desc}/urdf/{model}/{model}.urdf.xacro',

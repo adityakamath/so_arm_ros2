@@ -36,8 +36,11 @@
   <xacro:arg name="wrist_flex_upper" default="${wrist_flex_upper}"/>
   <xacro:arg name="wrist_roll_lower" default="${wrist_roll_lower}"/>
   <xacro:arg name="wrist_roll_upper" default="${wrist_roll_upper}"/>
-  <xacro:arg name="gripper_lower" default="${pgripper_pinion_lower if '$(arg pgripper)' == 'true' else gripper_lower}"/>
-  <xacro:arg name="gripper_upper" default="${pgripper_pinion_upper if '$(arg pgripper)' == 'true' else gripper_upper}"/>
+  <xacro:arg name="gripper_lower" default="${gripper_lower}"/>
+  <xacro:arg name="gripper_upper" default="${gripper_upper}"/>
+  <!-- The pinion's range, used instead of the two above when pgripper:=true (and ignored otherwise). -->
+  <xacro:arg name="pgripper_lower" default="${pgripper_pinion_lower}"/>
+  <xacro:arg name="pgripper_upper" default="${pgripper_pinion_upper}"/>
 
   <!-- Start pose (rad), position mode only; empty = omit the param, so the joint's position command
        starts at 0.0 as before. so_arm_control's urdf_config.yaml supplies them. -->
@@ -430,8 +433,8 @@
     <xacro:sts_ros2_control_joint name="gripper_joint"
         motor_id="$(arg gripper_motor_id)"
         operating_mode="$(arg gripper_operating_mode)"
-        lower="$(arg gripper_lower)"
-        upper="$(arg gripper_upper)"
+        lower="${'$(arg pgripper_lower)' if '$(arg pgripper)' == 'true' else '$(arg gripper_lower)'}"
+        upper="${'$(arg pgripper_upper)' if '$(arg pgripper)' == 'true' else '$(arg gripper_upper)'}"
         max_velocity_steps="$(arg gripper_max_velocity_steps)"
         max_velocity="${float('$(arg gripper_max_velocity_steps)') * 2 * pi / 4096}"
         p="$(arg gripper_p_coefficient)"
