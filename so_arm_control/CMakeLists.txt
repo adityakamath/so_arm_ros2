@@ -50,8 +50,8 @@ foreach(entry ${PYTHON_ENTRY_POINTS})
     file(WRITE ${script} "#!/usr/bin/env python3\n${body}")
     # --symlink-install links the installed script to this file, so it must be executable itself
     # (a copying install sets the mode on the copy).
-    file(CHMOD ${script} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
-         WORLD_READ WORLD_EXECUTE)
+    file(CHMOD ${script} PERMISSIONS
+      OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
     install(PROGRAMS ${script} DESTINATION lib/${PROJECT_NAME})
   endif()
 endforeach()
