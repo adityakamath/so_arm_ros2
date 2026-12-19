@@ -34,9 +34,19 @@ def _feed(guard, start, stop, rate=0.1):
     return lost
 
 
-def test_nothing_is_lost_before_the_first_message():
-    guard = InputGuard(TIMEOUT, RESUME)
-    assert not any(guard.tick(t) for t in (0.0, 5.0, 60.0))
+def test_an_input_that_never_publishes_is_lost_after_the_timeout():
+    """No leader, or no node on joint_commands_ext: the follower must go to rest."""
+    guard = InputGuard(TIMEOUT, RESUME, start=0.0)
+    assert not guard.tick(0.5)  # given the timeout to show up
+    assert guard.tick(1.2)
+    assert guard.tick(60.0)
+
+
+def test_an_input_that_appears_late_is_followed_after_it_publishes_steadily():
+    guard = InputGuard(TIMEOUT, RESUME, start=0.0)
+    assert guard.tick(5.0)  # lost: never seen
+    assert _feed(guard, 10.0, 11.5)  # publishing, but not for the resume time yet
+    assert not _feed(guard, 11.5, 13.0)
 
 
 def test_a_steady_input_is_never_lost():
@@ -108,7 +118,7 @@ def test_fallback_does_not_invent_a_gripper_position():
     assert fallback_pose('rest', REST, {}, {}, None) == REST
 
 
-def test_tracking_status_levels():
+def test_teleop_status_levels():
     assert guard_summary(False, 'ext', False, False, 'hold')[0] == 0
     assert guard_summary(True, 'ext', False, False, 'hold')[0] == 0
     assert guard_summary(True, 'ext', True, False, 'hold')[0] == 1
@@ -167,11 +177,9 @@ def test_watchdog_uses_configured_six_dof_joints():
 @pytest.fixture
 def node():
     """Return a node with no leader arm, tracking your own node, and mocked publishers."""
-    node = LeaderWatchdogNode(parameter_overrides=[
-        JOINT_NAMES,
-        Parameter('leader_enabled', Parameter.Type.BOOL, False),
-    ])
-    node._tracking = True
+    node = LeaderWatchdogNode(parameter_overrides=[JOINT_NAMES])
+    node._selected = False
+    node._teleop = True
     node._status_pub = Mock()
     node._fallback_pub = Mock()
     node._rest_pub = Mock()
@@ -200,13 +208,14 @@ def _published_pose(node):
 
 def test_diagnostic_names_the_node_and_the_arm(node):
     status, values = _status(node)
-    assert status.name == 'leader_watchdog_node: tracking'
+    assert status.name == 'leader_watchdog_node: teleop'
     assert status.hardware_id == node.get_parameter('hardware_id').value
     assert status.level == DiagnosticStatus.OK
     assert values['source'] == 'ext' and values['stale'] == 'false'
 
 
 def test_silent_own_node_is_held_at_the_measured_pose_and_resumes(node):
+    node._ext_mode = 'hold'
     node._on_measured(
         JointState(name=['shoulder_pan_joint', 'gripper_joint'], position=[0.2, 0.5])
     )
@@ -224,6 +233,27 @@ def test_silent_own_node_is_held_at_the_measured_pose_and_resumes(node):
     node._fallback_pub.publish.assert_called_with(Bool(data=False))
 
 
+def test_silent_own_node_goes_to_rest_by_default(node):
+    assert node._ext_mode == 'rest'
+    node._on_measured(JointState(name=['gripper_joint'], position=[0.5]))
+    _tick(node, 0.0, message=True)
+    _tick(node, 1.1)
+    assert node._ext_stale
+    pose = _published_pose(node)
+    assert pose['gripper_joint'] == 0.5  # the gripper stays where it is
+    assert pose['shoulder_lift_joint'] == node._rest['shoulder_lift_joint']  # the rest pose
+
+
+def test_own_node_that_never_publishes_goes_to_rest(node):
+    node._ext = InputGuard(1.0, 2.0, start=0.0)
+    _tick(node, 0.5)
+    assert not node._ext_stale  # given the timeout to show up
+    _tick(node, 1.5)
+    assert node._ext_stale
+    node._fallback_pub.publish.assert_called_with(Bool(data=True))
+    assert _published_pose(node)['shoulder_lift_joint'] == node._rest['shoulder_lift_joint']
+
+
 def test_on_stale_none_never_falls_back(node):
     node._ext_mode = 'none'
     _tick(node, 0.0, message=True)
@@ -232,7 +262,7 @@ def test_on_stale_none_never_falls_back(node):
 
 
 def test_own_node_is_not_guarded_while_moveit_is_in_control(node):
-    node._tracking = False
+    node._teleop = False
     _tick(node, 0.0, message=True)
     _tick(node, 5.0)
     assert not node._ext_stale
@@ -255,9 +285,9 @@ def test_watchdog_timer_works_when_simulated_clock_is_paused():
     node = LeaderWatchdogNode(parameter_overrides=[
         JOINT_NAMES,
         Parameter('use_sim_time', Parameter.Type.BOOL, True),
-        Parameter('leader_enabled', Parameter.Type.BOOL, False),
     ])
-    node._tracking = True
+    node._selected = False
+    node._teleop = True
     node._ext.on_message(time.monotonic() - 2.0)
     try:
         deadline = time.monotonic() + 1.0
@@ -296,14 +326,32 @@ def test_invalid_leader_message_does_not_refresh_the_guard(node):
     assert node._gripper == 0.1
 
 
+def test_a_missing_leader_sends_the_follower_to_rest_once_teleop_is_on():
+    node = LeaderWatchdogNode(parameter_overrides=[JOINT_NAMES])
+    node._rest_pub, node._fallback_pub, node._status_pub = Mock(), Mock(), Mock()
+    try:
+        node._leader = InputGuard(1.0, 2.0, start=0.0)  # never published
+        node._on_selected(Bool(data=True))
+        node._on_teleop(Bool(data=True))  # moveit_active: the missing leader does not matter
+        _tick(node, 5.0)
+        assert not node._fallback_published
+        node._on_teleop(Bool(data=False))  # moveit_active false: teleop on, no leader, so rest
+        _tick(node, 5.1)
+        assert node._fallback_published
+        assert 'shoulder_lift_joint' in _published_pose(node)
+    finally:
+        node.destroy_node()
+
+
 def test_leader_is_lost_only_while_it_is_tracked_and_selected():
     node = LeaderWatchdogNode(parameter_overrides=[JOINT_NAMES])
     node._rest_pub, node._fallback_pub, node._status_pub = Mock(), Mock(), Mock()
     try:
         node._on_leader(JointState(name=['gripper_joint'], position=[0.1]))
-        node._on_tracking(Bool(data=True))
+        node._on_teleop(Bool(data=False))
         node._on_selected(Bool(data=False))  # leader not selected: silence does not matter
-        _tick(node, time.monotonic() + 5.0)
+        # (your own node is the source then, and it is publishing)
+        _tick(node, time.monotonic() + 5.0, message=True)
         assert not node._fallback_published
         node._on_selected(Bool(data=True))
         _tick(node, time.monotonic() + 5.0)

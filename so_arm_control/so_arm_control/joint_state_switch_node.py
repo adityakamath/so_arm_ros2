@@ -1,13 +1,26 @@
 #!/usr/bin/env python3
 """
-Priority-ordered N-way JointState switcher: forwards the highest-priority active input.
+JointState switch of the follower: forwards one of three inputs, speed-limited.
+
+The inputs are fixed:
+
+- `leader`: the leader arm's joint states;
+- `ext`: your own node's joint commands (the joystick IK, a policy, a replay, ...);
+- `rest`: the fallback pose of the leader watchdog. It outranks the other two while its latched
+  Bool (`rest.status_topic`) is true.
+
+`active_input_topic` (latched String) names the forwarded input, or `none` while the node is off
+(MoveIt is in control), so a node that drives `ext` knows when to follow the arm instead.
+
+The SetBool service `use_leader` chooses between `leader` (true) and `ext` (false); the latched
+`use_leader_active` topic reports it. It is refused while the node is off (MoveIt is in control),
+so the source cannot change behind your back.
 
 Output is velocity-limited (per-joint limits from /robot_description, same source as
 joint_trajectory_bridge), not a raw passthrough - a timer continuously steps the last
-published position toward whichever input is currently active. This smooths every handover
-(teleop -> replay, replay -> whatever takes over next, and any jump the active input's own
-stream makes, e.g. record_replay_node looping back to its first sample) with one generic
-mechanism, rather than each input having to smooth its own transitions.
+published position toward the forwarded input. This smooths every handover (a different input
+takes over, and any jump the forwarded input's own stream makes) with one generic mechanism,
+rather than each input having to smooth its own transitions.
 """
 
 import functools
@@ -27,6 +40,8 @@ from so_arm_control.utilities.ros import (
 )
 from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
+
+INPUTS = ('rest', 'leader', 'ext')
 
 
 def velocity_clamped_step(
@@ -60,7 +75,7 @@ def velocity_clamped_step(
 
 
 class JointStateSwitchNode(Node):
-    """Forwards whichever active input (highest-priority first) is currently selected."""
+    """Forwards `rest` while the fallback is active, else the leader or `ext`, speed-limited."""
 
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('joint_state_switch_node', parameter_overrides=parameter_overrides)
@@ -69,8 +84,9 @@ class JointStateSwitchNode(Node):
         topic_output = require_parameter(self, 'output_topic')
 
         self.declare_parameter('active_input_topic', 'active_joint_input')
-        active_input_topic = self.get_parameter('active_input_topic').value
-        self._active_pub = self.create_publisher(String, active_input_topic, LATCHED_BOOL_QOS)
+        self._active_pub = self.create_publisher(
+            String, self.get_parameter('active_input_topic').value, LATCHED_BOOL_QOS
+        )
 
         self.declare_parameter('publish_rate', 50.0)
         self.declare_parameter('default_velocity', 2.0)  # rad/s, used until URDF limits arrive
@@ -79,19 +95,8 @@ class JointStateSwitchNode(Node):
         self._default_velocity = float(self.get_parameter('default_velocity').value)
         self._max_velocity: dict[str, float] = {}  # rad/s/joint, filled in from /robot_description
 
-        # Priority order: first = highest. Each name has '.topic' + either '.own_service' or
-        # '.status_topic'; a service-less entry is the always-active fallback and must be last.
-        self.declare_parameter('inputs', [''])
-        input_names = [name for name in self.get_parameter('inputs').value if name]
-        if not input_names:
-            raise RuntimeError(
-                "Required parameter 'inputs' is empty or unset - pass it via a parameters "
-                'yaml (e.g. so_arm_control/config/teleop.yaml) or -p inputs:="[...]" on the '
-                'command line.'
-            )
-
         # Published by bool_toggle_node's emergency_stop toggle. Empty = disabled (no e-stop
-        # awareness); set per-namespace (leader/follower each get their own bool_toggle_node).
+        # awareness); set per-namespace.
         self.declare_parameter('estop_status_topic', '')
         estop_status_topic = self.get_parameter('estop_status_topic').value
         self._estop_active = False
@@ -114,91 +119,68 @@ class JointStateSwitchNode(Node):
                 JointState, joint_states_topic, self._on_measured, REALTIME_QOS
             )
 
-        # A latched Bool that turns the whole node on and off (follower.launch.py:
-        # `tracking_active`).
-        # While it is false nothing is published; when it turns true the ramp starts from the
-        # arm's measured pose. '' = always on.
+        # A latched Bool that turns the whole node on and off. While the node is off nothing is
+        # published; when it turns on the ramp starts from the arm's measured pose. With
+        # `enabled_invert` the Bool means "off" (follower.launch.py: `moveit_active`, true while
+        # MoveIt is in control). '' = always on.
         self.declare_parameter('enabled_topic', '')
+        self.declare_parameter('enabled_invert', False)
         enabled_topic = self.get_parameter('enabled_topic').value
+        self._enabled_invert = bool(self.get_parameter('enabled_invert').value)
         self._enabled = not enabled_topic
         if enabled_topic:
             self.create_subscription(Bool, enabled_topic, self._on_enabled, LATCHED_BOOL_QOS)
 
         self._pub = self.create_publisher(JointState, topic_output, 10)
         self._last_output: dict[str, float] | None = None  # last position actually published
-        self._inputs = []
-        self._own_service_pubs: dict[str, Bool] = {}  # name -> its own_service's status publisher
-        for name in input_names:
-            self.declare_parameter(f'{name}.topic', Parameter.Type.STRING)
-            self.declare_parameter(f'{name}.own_service', '')
-            # status_topic: a latched Bool this input's owner publishes elsewhere (e.g.
-            # record_replay_node's 'replay_active'), used instead of own_service when this
-            # node doesn't own the underlying SetBool itself.
-            self.declare_parameter(f'{name}.status_topic', '')
-            # rad/s cap on every joint while this input is active (0 = only the joint limits).
-            self.declare_parameter(f'{name}.max_velocity', 0.0)
-            topic = require_parameter(self, f'{name}.topic')
-            own_service = self.get_parameter(f'{name}.own_service').value
-            status_topic = self.get_parameter(f'{name}.status_topic').value
-            self._inputs.append(
-                {
-                    'name': name,
-                    'active': False,
-                    'latest': None,
-                    'own_service': own_service,
-                    'status_topic': status_topic,
-                    'max_velocity': float(self.get_parameter(f'{name}.max_velocity').value),
-                }
-            )
 
+        # The three inputs. `latest` is kept up to date whether or not the input is forwarded, so
+        # there is a ramp target the moment it takes over.
+        self.declare_parameter('leader.topic', Parameter.Type.STRING)
+        self.declare_parameter('ext.topic', Parameter.Type.STRING)
+        self.declare_parameter('rest.topic', 'leader_rest_pose')
+        self.declare_parameter('rest.status_topic', 'fallback_active')  # latched Bool
+        self._inputs = {}
+        for name in INPUTS:
+            # rad/s cap on every joint while this input is forwarded (0 = only the joint limits).
+            self.declare_parameter(f'{name}.max_velocity', 0.0)
+            self._inputs[name] = {
+                'latest': None,
+                'max_velocity': float(self.get_parameter(f'{name}.max_velocity').value),
+            }
             self.create_subscription(
                 JointState,
-                topic,
+                require_parameter(self, f'{name}.topic'),
                 functools.partial(self._handle, name=name),
                 10,
             )
-            if own_service:
-                self.create_service(
-                    SetBool,
-                    own_service,
-                    functools.partial(self._own_switch_cb, name=name),
-                )
-                pub = self.create_publisher(Bool, f'{own_service}_active', LATCHED_BOOL_QOS)
-                pub.publish(Bool(data=False))
-                self._own_service_pubs[name] = pub
-            elif status_topic:
-                self.create_subscription(
-                    Bool,
-                    status_topic,
-                    functools.partial(self._on_status_topic, name),
-                    LATCHED_BOOL_QOS,
-                )
+        self._rest_active = False
+        self.create_subscription(
+            Bool,
+            self.get_parameter('rest.status_topic').value,
+            self._on_rest_status,
+            LATCHED_BOOL_QOS,
+        )
 
-        # Inputs that start out active (e.g. the leader arm when there is one).
-        self.declare_parameter('initially_active', [''])
-        for name in self.get_parameter('initially_active').value:
-            if not name:
-                continue
-            for inp in self._inputs:
-                if inp['name'] == name:
-                    inp['active'] = True
-            if name in self._own_service_pubs:
-                self._own_service_pubs[name].publish(Bool(data=True))
+        # `use_leader`: leader (true) or ext (false).
+        self.declare_parameter('initial_use_leader', True)
+        self._use_leader = bool(self.get_parameter('initial_use_leader').value)
+        self.create_service(SetBool, 'use_leader', self._on_use_leader)
+        self._use_leader_pub = self.create_publisher(Bool, 'use_leader_active', LATCHED_BOOL_QOS)
+        self._use_leader_pub.publish(Bool(data=self._use_leader))
 
-        robot_description_topic = self.get_parameter('robot_description_topic').value
         self.create_subscription(
             String,
-            robot_description_topic,
+            self.get_parameter('robot_description_topic').value,
             self._on_robot_description,
             ROBOT_DESCRIPTION_QOS,
         )
-        self._active_pub.publish(String(data=self._active_input_name()))
+        self._active_pub.publish(String(data=self._reported_input()))
         self._timer = self.create_timer(1.0 / publish_rate, self._on_timer)
 
         self.get_logger().info(
-            'joint_state_switch_node ready\n'
-            + '\n'.join(f"  {i['name']}: {i}" for i in self._inputs)
-            + f'\n  output: {topic_output}'
+            f'joint_state_switch_node ready: forwarding {self._active_input_name()!r} '
+            f'(use_leader={self._use_leader}) to {topic_output}'
         )
 
     def _on_robot_description(self, msg: String) -> None:
@@ -215,19 +197,40 @@ class JointStateSwitchNode(Node):
         self.get_logger().info(f'Loaded per-joint velocity limits from URDF: {max_velocity}')
 
     def _active_input_name(self) -> str:
-        """Return the highest-priority active input or the service-free fallback."""
-        for inp in self._inputs:
-            if not (inp['own_service'] or inp['status_topic']) or inp['active']:
-                return inp['name']
-        return self._inputs[-1]['name']
+        """Return `rest` while the fallback is active, else the leader or ext."""
+        if self._rest_active:
+            return 'rest'
+        return 'leader' if self._use_leader else 'ext'
 
-    def _on_status_topic(self, name: str, msg: Bool) -> None:
-        self._set_active(name, msg.data)
+    def _reported_input(self) -> str:
+        """Return the forwarded input for `active_input_topic`, or `none` while the node is off."""
+        return self._active_input_name() if self._enabled else 'none'
+
+    def _publish_selection(self, was_active: str) -> None:
+        """Ramp from the real pose after a change of the forwarded input, and report it."""
+        now_active = self._active_input_name()
+        if self._measured and now_active != was_active:
+            # A different input takes over: ramp from where the arm really is.
+            self._last_output = dict(self._measured)
+        self._active_pub.publish(String(data=self._reported_input()))
+
+    def _on_rest_status(self, msg: Bool) -> None:
+        was_active = self._active_input_name()
+        self._rest_active = msg.data
+        self.get_logger().info(
+            f"'rest' -> {'active' if msg.data else 'inactive'} "
+            f'(now forwarding {self._active_input_name()!r})'
+        )
+        self._publish_selection(was_active)
 
     def _on_enabled(self, msg: Bool) -> None:
-        if msg.data and not self._enabled:
+        enabled = msg.data != self._enabled_invert
+        if enabled and not self._enabled:
             self._last_output = dict(self._measured) if self._measured else None
-        self._enabled = msg.data
+        changed = enabled != self._enabled
+        self._enabled = enabled
+        if changed:
+            self._active_pub.publish(String(data=self._reported_input()))
 
     def _on_measured(self, msg: JointState) -> None:
         try:
@@ -235,28 +238,13 @@ class JointStateSwitchNode(Node):
         except ValueError:
             pass
 
-    def _set_active(self, name: str, active: bool) -> None:
-        was_active = self._active_input_name()
-        for inp in self._inputs:
-            if inp['name'] == name:
-                inp['active'] = active
-        if self._measured and self._active_input_name() != was_active:
-            # A different input takes over: ramp from where the arm really is.
-            self._last_output = dict(self._measured)
-        new_active = self._active_input_name()
-        self.get_logger().info(
-            f"'{name}' -> {'active' if active else 'inactive'} (now forwarding '{new_active}')"
-        )
-        self._active_pub.publish(String(data=new_active))
-
     def _handle(self, msg: JointState, *, name: str) -> None:
         """
-        Record msg as the latest sample from `name`, regardless of whether it's active.
+        Record msg as the latest sample from `name`, regardless of whether it is forwarded.
 
-        Kept up to date even while inactive so there's an immediate ramp target the moment
-        this input becomes active - no stalling on the first tick after a switch.
+        Kept up to date even while another input is forwarded so there's an immediate ramp
+        target the moment this input is chosen - no stalling on the first tick after a switch.
         """
-        inp = next(i for i in self._inputs if i['name'] == name)
         try:
             positions = joint_positions(msg)
         except ValueError as exc:
@@ -264,55 +252,54 @@ class JointStateSwitchNode(Node):
                 f'Ignoring invalid {name} joint command: {exc}', throttle_duration_sec=5.0
             )
             return
-        inp['latest'] = positions
+        self._inputs[name]['latest'] = positions
 
-    def _own_switch_cb(
-        self,
-        request: SetBool.Request,
-        response: SetBool.Response,
-        *,
-        name: str,
+    def _on_use_leader(
+        self, request: SetBool.Request, response: SetBool.Response
     ) -> SetBool.Response:
-        """Handle an input's SetBool switch service, such as the GUI switch."""
+        """Choose the leader (true) or ext (false); refused while MoveIt is in control."""
         if not self._enabled:
-            # Something else (MoveIt) is in control: a source chosen now would decide where the
-            # arm goes the moment tracking is started.
+            # A source chosen now would decide where the arm goes the moment teleop starts.
             response.success = False
-            response.message = f"'{name}' not changed: tracking is off (MoveIt is in control)"
+            response.message = 'use_leader not changed: MoveIt is in control'
             return response
-        self._set_active(name, request.data)
-        self._own_service_pubs[name].publish(Bool(data=request.data))
+        was_active = self._active_input_name()
+        self._use_leader = bool(request.data)
+        self._use_leader_pub.publish(Bool(data=self._use_leader))
+        self._publish_selection(was_active)
         response.success = True
-        response.message = f"'{name}' -> {'active' if request.data else 'inactive'}"
+        response.message = (
+            f"use_leader -> {self._use_leader} (forwarding '{self._active_input_name()}')"
+        )
         return response
 
     def _on_estop_change(self, value: bool) -> None:
         self._estop_active = value
 
     def _on_timer(self) -> None:
-        """Step self._last_output toward the active input's latest sample, velocity-limited."""
+        """Step self._last_output toward the forwarded input's latest sample, velocity-limited."""
         if self._estop_active or not self._enabled:
-            # Freeze in place during e-stop instead of chasing the active input; and publish
+            # Freeze in place during e-stop instead of chasing the input; and publish
             # nothing while something else (MoveIt) is in control.
             return
-        active = next(i for i in self._inputs if i['name'] == self._active_input_name())
+        active = self._inputs[self._active_input_name()]
         target = active['latest']
         if target is None:
-            return  # nothing published on the active input yet
+            return  # nothing published on the forwarded input yet: the arm holds
 
         if self._last_output is None:
             self._last_output = dict(target)
         else:
             dt = self._timer.timer_period_ns * 1e-9
             max_velocity, default_velocity = self._max_velocity, self._default_velocity
-            cap = active.get('max_velocity', 0.0)
+            cap = active['max_velocity']
             if cap > 0.0:
                 max_velocity = {
                     joint: min(max_velocity.get(joint, default_velocity), cap) for joint in target
                 }
                 default_velocity = min(default_velocity, cap)
             # velocity_clamped_step's output only has target's keys, so joints no longer
-            # present in the active input's own message shape are dropped for free.
+            # present in the forwarded input's own message shape are dropped for free.
             self._last_output = velocity_clamped_step(
                 self._last_output,
                 target,

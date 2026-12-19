@@ -77,26 +77,19 @@ ros2 launch so_arm_moveit move_group.launch.py
 
 ## MoveIt with a leader arm or your own node
 
-`follower.launch.py` supports both MoveIt and tracking:
+`follower.launch.py` supports both MoveIt and teleop:
 
-- `tracking:=false` (default): MoveIt can plan and execute.
-- `tracking:=true` at launch, or the `tracking` service: track the leader
-  (`leader:=local|remote`) or your own node's commands.
-  - MoveIt's controllers stop, so plans cannot execute until `tracking` is set to false
-    (`{data: false}`).
+- `moveit:=true` (default): MoveIt can plan and execute.
+- `moveit:=false` at launch, or the `moveit` service with `{data: false}`: `so_arm_controller`
+  writes the joint positions, from the leader arm (`use_leader`, the default) or your own
+  node's commands on `joint_commands_ext`.
+  - MoveIt's controllers stop, so plans cannot execute until `moveit` is set to true
+    (`{data: true}`).
   - `move_group` and RViz keep running and plan from the measured pose.
-  - Starting tracking is refused while MoveIt is executing a trajectory.
+  - Starting teleop is refused while MoveIt is executing a trajectory.
 - Open RViz with `ros2 launch so_arm_bringup viz.launch.py`.
 
-See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-follower-tracking).
-
-```mermaid
-flowchart LR
-    F["follower.launch.py"] --> TR1["tracking:=false<br/>MoveIt in control"]
-    F --> TR2["tracking:=true<br/>so_arm_controller in control"]
-    TR1 -->|"plan and execute"| MG["move_group"]
-    TR2 -.->|"plans can't execute"| MG
-```
+See [`so_arm_bringup`'s README](../so_arm_bringup/README.md#who-commands-the-follower-teleop).
 
 ## Namespaces and frames
 

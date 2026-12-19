@@ -1,0 +1,45 @@
+# Who commands the follower: MoveIt (default, `moveit:=true`) or teleop (`moveit:=false`), chosen
+# with the `moveit` argument or service. While in teleop, the source is your own node's
+# joint_commands_ext or the leader arm (`use_leader` argument or service). follower.launch.py loads this first, then the file passed as
+# `follower_config:=<path>`, so a file of your own only needs the keys it changes.
+
+/**/joint_state_switch_node:
+  ros__parameters:
+    output_topic: joint_commands  # joint_trajectory_bridge's input
+    publish_rate: 50.0  # matches controller_manager's update_rate (control.yaml)
+    estop_status_topic: emergency_stop_active  # this namespace's own bool_toggle_node
+    # Where your own node publishes joint positions: sensor_msgs/JointState with joint names and
+    # positions, any subset of the arm's joints (the rest hold their position).
+    ext.topic: joint_commands_ext
+    # The leader arm's joint states (leader.launch.py publishes them, namespaced `leader`).
+    leader.topic: /leader/joint_states
+    # rad/s cap per joint for both sources, on top of joint limits. 0 = no additional cap.
+    ext.max_velocity: 1.5
+    leader.max_velocity: 1.5
+
+/**/teleop_manager_node:
+  ros__parameters:
+    # Seconds to wait for the controller manager when switching.
+    service_timeout: 5.0
+
+# bool_toggle_node: one Trigger `<name>_toggle` per switch, for the joystick buttons and one-click
+# buttons in Foxglove. follower.launch.py passes `toggles`. The e-stop is served by the hardware
+# interface, outside so_arm_control, so its state is read from the service's introspection events;
+# the other two switches publish their own latched `<name>_active` topic.
+/**/bool_toggle_node:
+  ros__parameters:
+    emergency_stop:
+      trigger_service: emergency_stop_toggle
+      target_service: emergency_stop
+      initial_state: false
+      publish_status_topic: emergency_stop_active
+    moveit:
+      trigger_service: moveit_toggle
+      target_service: moveit  # teleop_manager_node
+      initial_state: true
+      status_topic: moveit_active
+    use_leader:
+      trigger_service: use_leader_toggle
+      target_service: use_leader  # joint_state_switch_node
+      initial_state: true
+      status_topic: use_leader_active

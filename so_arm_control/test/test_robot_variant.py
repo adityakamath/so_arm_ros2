@@ -90,7 +90,7 @@ def test_joint_lists_match_the_selected_urdf(model, enabled):
     'package, filename',
     [
         ('so_arm_control', 'control.launch.py'),
-        ('so_arm_control', 'teleop.launch.py'),
+        ('so_arm_bringup', 'teleop.launch.py'),
         ('so_arm_moveit', 'move_group.launch.py'),
         ('so_arm_bringup', 'record_replay.launch.py'),
     ],

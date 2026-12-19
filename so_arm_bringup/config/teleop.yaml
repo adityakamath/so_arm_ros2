@@ -1,0 +1,27 @@
+# Joystick IK for a running follower.launch.py (moveit:=false use_leader:=false).
+# teleop.launch.py starts only teleop_ik_node, which integrates the target twist that the
+# follower's always-running joy_teleop publishes (config/joy_teleop.yaml) and publishes joint
+# positions on `joint_commands_ext`, the follower's external input. The follower's own stack does
+# the rest (speed cap, joint limits, self-collision check, stale-input guard, droop compensation,
+# and the motors, the mock or MuJoCo), and its target_visualizer_node shows the target. Another
+# node can publish on `joint_commands_ext` instead, with this launch not started.
+
+/**/teleop_ik_node:
+  ros__parameters:
+    twist_topic: target_teleop  # joy_teleop's own output (so_arm_bringup's joy_teleop.yaml)
+    # The follower's external input (so_arm_bringup's follower.yaml `ext.topic`).
+    output_topic: joint_commands_ext
+    # The name of the follower switch's external input (follower.launch.py: 'ext'). While another
+    # input is active (the leader, the rest pose) the node follows the arm instead of driving it.
+    own_input_name: ext
+    end_effector_link: end_effector_link  # same name on both so100 and so101
+    # roll, pitch, yaw (rad) - roll is just the starting value, driven live by twist-angular-x.
+    default_orientation: [0.0, 0.0, 0.0]
+    publish_rate: 50.0  # matches the follower switch's publish rate (follower.yaml)
+    max_acceleration: 400.0  # rad/s^2 - caps velocity change tick to tick, see _kinematic_limit
+    # meters - caps ik_target distance from base; 0 disables.
+    max_target_reach: 0.45
+    # rad per unit of normalized gripper load - compliant setpoint-shaping, disabled by default.
+    # Tune empirically (sign included) starting from 0 if enabling - see README's Gripper
+    # Compliance.
+    effort_gain: 0.0

@@ -9,6 +9,14 @@ Visualization Manager:
     - Class: rviz_default_plugins/Grid
       Name: Grid
       Enabled: true
+    # target_visualizer_node's sphere (follower.launch.py): the IK target, or the end effector.
+    # Its size and colour come from so_arm_bringup's config/target_visualizer.yaml, the same
+    # marker Foxglove shows.
+    - Class: rviz_default_plugins/Marker
+      Name: Target
+      Enabled: true
+      Topic:
+        Value: /ik_target_marker
     - Class: moveit_rviz_plugin/MotionPlanning
       Name: MotionPlanning
       Enabled: true

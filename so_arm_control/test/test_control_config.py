@@ -187,70 +187,6 @@ class TestJointTrajectoryBridgeYaml:
         assert self.params['output_topic'] == 'so_arm_controller/joint_trajectory'
 
 
-# ── teleop.yaml ──────────────────────────────────────────────────────────────
-
-
-class TestTeleopYaml:
-
-    def setup_method(self):
-        self.cfg = _load('teleop.yaml')
-
-    def test_deadman_buttons_defined_and_shared(self):
-        """Cartesian and gripper teleop must share a deadman - else one moves unsafely alone."""
-        params = self.cfg['joy_teleop']['ros__parameters']
-        teleop_deadman = params['teleop']['deadman_buttons']
-        gripper_deadman = params['gripper_teleop']['deadman_buttons']
-        assert len(teleop_deadman) > 0
-        assert teleop_deadman == gripper_deadman
-
-    def test_toggle_services_present(self):
-        actions = self.cfg['joy_teleop']['ros__parameters']
-        for svc in ('estop_toggle', 'joint_state_switch_toggle'):
-            assert svc in actions, f"Missing toggle service '{svc}' in teleop.yaml"
-
-    def test_bool_toggle_node_has_emergency_stop(self):
-        toggles = self.cfg['bool_toggle_node']['ros__parameters']['toggles']
-        assert 'emergency_stop' in toggles
-        assert 'joint_state_switch' in toggles
-
-    def test_each_toggle_has_required_fields(self):
-        params = self.cfg['bool_toggle_node']['ros__parameters']
-        for name in params['toggles']:
-            assert name in params, f"Toggle '{name}' missing from params"
-            assert 'trigger_service' in params[name]
-            assert 'target_service' in params[name]
-            assert 'initial_state' in params[name]
-
-    def test_emergency_stop_toggle_targets_hardware_service(self):
-        """Emergency_stop's target_service is owned by the hardware interface, not this pkg."""
-        estop = self.cfg['bool_toggle_node']['ros__parameters']['emergency_stop']
-        target = estop['target_service']
-        assert target == 'emergency_stop'
-
-    def test_joint_state_switch_node_priority_order(self):
-        """Ik is the fallback (last); replay is highest so it can lock out teleop."""
-        inputs = self.cfg['joint_state_switch_node']['ros__parameters']['inputs']
-        assert inputs[-1] == 'ik'
-        assert inputs[0] == 'replay'
-
-    def test_replay_input_watches_record_replay_nodes_status_topic(self):
-        params = self.cfg['joint_state_switch_node']['ros__parameters']
-        assert params['replay.status_topic'] == 'replay_active'
-
-    def test_ik_input_has_no_switch_service(self):
-        """The fallback input has neither service - _active_input_name() treats it as default."""
-        params = self.cfg['joint_state_switch_node']['ros__parameters']
-        assert 'ik.own_service' not in params
-        assert 'ik.status_topic' not in params
-
-    def test_teleop_ik_publish_rate_matches_control_yaml_update_rate(self):
-        """Check that teleop IK and the controller manager use the same publication rate."""
-        ik_rate = self.cfg['teleop_ik_node']['ros__parameters']['publish_rate']
-        control_cfg = _load('control.yaml')
-        update_rate = control_cfg['controller_manager']['ros__parameters']['update_rate']
-        assert ik_rate == update_rate
-
-
 # record_replay.yaml moved to so_arm_bringup along with record_replay_node itself - see
 # so_arm_bringup/test/test_bringup_config.py's TestRecordReplayYaml.
 
@@ -284,23 +220,6 @@ class TestControlLaunchArgs:
         output = _show_arguments('so_arm_control', 'control.launch.py')
         assert 'so100' in output
         assert 'so101' in output
-
-
-class TestTeleopLaunchArgs:
-    EXPECTED_ARGS = ['frame_prefix', 'namespace']
-
-    def test_expected_args_declared(self):
-        """
-        Check that teleop exposes its expected launch arguments.
-
-        teleop.launch.py loads teleop.yaml directly, plus this leader-follower override arg -
-        see control.launch.py's own frame_prefix for the matching control-side arg.
-        record/replay args moved to so_arm_bringup's record_replay.launch.py along with
-        record_replay_node.
-        """
-        output = _show_arguments('so_arm_control', 'teleop.launch.py')
-        for arg in self.EXPECTED_ARGS:
-            assert arg in output, f"Expected argument '{arg}' not in teleop.launch.py"
 
 
 # ── six_dof.yaml ─────────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@
 """Unit tests for ModeColorResolver - pure logic, no rclpy."""
 
 import pytest
-from so_arm_control.target_visualizer_node import ModeColorResolver
+from so_arm_bringup.target_visualizer_node import ModeColorResolver
 
 _RED = (1.0, 0.0, 0.0, 1.0)
 _ORANGE = (1.0, 0.5, 0.0, 1.0)

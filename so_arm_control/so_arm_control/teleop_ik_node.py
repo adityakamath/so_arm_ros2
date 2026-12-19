@@ -385,6 +385,9 @@ class TeleopIkNode(Node):
                 if self._joint_names[-1] in current:
                     self._target_roll = current[self._joint_names[-1]]
                 self._limiter.prev_solution = dict(current)
+                # A heartbeat at the measured pose: leader_watchdog_node counts a silent `ext`
+                # as lost and holds the arm at rest, and this node would never publish again.
+                self._publish_pose(stamp, current)
             return
 
         if not self._motion_requested:
@@ -417,10 +420,20 @@ class TeleopIkNode(Node):
         solution = self._limiter.kinematic_limit(solution, current)
         self._limiter.prev_solution = dict(solution)
 
+        self._publish_pose(stamp, solution)
+
+    def _publish_pose(self, stamp, pose: dict) -> None:
+        """Publish the arm joints of `pose` (plus the gripper, when known) as the ext command."""
+        pose = dict(pose)
+        if self._gripper_joint not in pose:
+            gripper = (self._limiter.latest_joint_state or {}).get(self._gripper_joint)
+            if gripper is None:
+                return
+            pose[self._gripper_joint] = gripper
         joint_state = JointState()
         joint_state.header.stamp = stamp
         joint_state.name = list(self._all_joint_names)
-        joint_state.position = [solution[name] for name in self._all_joint_names]
+        joint_state.position = [pose[name] for name in self._all_joint_names]
         self._joint_pub.publish(joint_state)
 
 

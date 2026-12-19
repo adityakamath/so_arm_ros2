@@ -31,7 +31,8 @@ setup(
             'record_replay_node = so_arm_bringup.record_replay_node:main',
             'opencv_camera_node = so_arm_bringup.opencv_camera_node:main',
             'leader_watchdog_node = so_arm_bringup.leader_watchdog_node:main',
-            'tracking_manager_node = so_arm_bringup.tracking_manager_node:main',
+            'teleop_manager_node = so_arm_bringup.teleop_manager_node:main',
+            'target_visualizer_node = so_arm_bringup.target_visualizer_node:main',
         ],
     },
 )
