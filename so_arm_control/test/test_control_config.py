@@ -187,40 +187,6 @@ class TestJointTrajectoryBridgeYaml:
         assert self.params['output_topic'] == 'so_arm_controller/joint_trajectory'
 
 
-# ── teleop.yaml ──────────────────────────────────────────────────────────────
-
-
-class TestTeleopYaml:
-
-    def setup_method(self):
-        self.cfg = _load('teleop.yaml')
-
-    def test_ik_publishes_to_the_followers_joystick_input(self):
-        """The follower's switch calls its input 'joystick'; the node drives only while chosen."""
-        params = self.cfg['teleop_ik_node']['ros__parameters']
-        assert params['output_topic'] == 'joint_commands_joystick'
-        assert params['own_input_name'] == 'joystick'
-
-    def test_teleop_yaml_starts_no_switch_toggle_or_joystick_node(self):
-        """The follower owns the switch, toggles and joy_teleop; teleop must not configure them."""
-        assert 'joy_teleop' not in self.cfg
-        assert 'joint_state_switch_node' not in self.cfg
-        assert 'bool_toggle_node' not in self.cfg
-
-    def test_visualizer_modes_have_complete_settings(self):
-        params = self.cfg['target_visualizer_node']['ros__parameters']
-        for mode in params['modes']:
-            for key in ('status_topic', 'active_value', 'color'):
-                assert f'{mode}.{key}' in params, f'{mode}.{key}'
-
-    def test_teleop_ik_publish_rate_matches_control_yaml_update_rate(self):
-        """Check that teleop IK and the controller manager use the same publication rate."""
-        ik_rate = self.cfg['teleop_ik_node']['ros__parameters']['publish_rate']
-        control_cfg = _load('control.yaml')
-        update_rate = control_cfg['controller_manager']['ros__parameters']['update_rate']
-        assert ik_rate == update_rate
-
-
 # record_replay.yaml moved to so_arm_bringup along with record_replay_node itself - see
 # so_arm_bringup/test/test_bringup_config.py's TestRecordReplayYaml.
 
@@ -254,23 +220,6 @@ class TestControlLaunchArgs:
         output = _show_arguments('so_arm_control', 'control.launch.py')
         assert 'so100' in output
         assert 'so101' in output
-
-
-class TestTeleopLaunchArgs:
-    EXPECTED_ARGS = ['frame_prefix', 'namespace']
-
-    def test_expected_args_declared(self):
-        """
-        Check that teleop exposes its expected launch arguments.
-
-        teleop.launch.py loads teleop.yaml directly, plus this leader-follower override arg -
-        see control.launch.py's own frame_prefix for the matching control-side arg.
-        record/replay args moved to so_arm_bringup's record_replay.launch.py along with
-        record_replay_node.
-        """
-        output = _show_arguments('so_arm_control', 'teleop.launch.py')
-        for arg in self.EXPECTED_ARGS:
-            assert arg in output, f"Expected argument '{arg}' not in teleop.launch.py"
 
 
 # ── six_dof.yaml ─────────────────────────────────────────────────────────────

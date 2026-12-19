@@ -20,7 +20,7 @@ def test_control_and_teleop_frame_prefixes_match(namespace, explicit, expected):
     publisher = next(node for node in nodes if node['package'] == 'robot_state_publisher')
     assert publisher['parameters'][1]['frame_prefix'] == expected
     nodes, _ = _capture_launch(
-        'so_arm_control', 'teleop.launch.py', namespace=namespace, frame_prefix=explicit
+        'so_arm_bringup', 'teleop.launch.py', namespace=namespace, frame_prefix=explicit
     )
     ik = next(node for node in nodes if node.get('executable') == 'teleop_ik_node')
     if expected:

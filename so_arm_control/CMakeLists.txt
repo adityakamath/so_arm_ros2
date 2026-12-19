@@ -17,7 +17,6 @@ set(PYTHON_ENTRY_POINTS
   joint_trajectory_bridge:joint_trajectory_bridge_node
   bool_toggle_node:bool_toggle_node
   teleop_ik_node:teleop_ik_node
-  target_visualizer_node:target_visualizer_node
   joint_state_switch_node:joint_state_switch_node
   droop_calibration_node:droop_calibration_node
 )

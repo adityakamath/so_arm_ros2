@@ -1,12 +1,28 @@
-# joy_teleop (follower.launch.py): always running, in every mode. The sticks publish the target
-# twist and the gripper value for the joystick IK (teleop_ik_node, so_arm_control's
-# teleop.launch.py); the buttons call the Triggers of bool_toggle_node, so the joystick switches
-# between the modes. The joy node itself is not started: run `ros2 run joy joy_node` on the
-# machine with the controller plugged in.
+# joy_teleop (follower.launch.py): always running, in every mode. It subscribes to /joy, which
+# comes from outside (a joy_node on this computer or another one, such as a Steam Deck), and
+#   - publishes geometry_msgs/TwistStamped on `target_teleop` and std_msgs/Float64 on
+#     `gripper_teleop`, the target twist and the gripper value for the joystick IK
+#     (teleop_ik_node, so_arm_control's teleop.launch.py);
+#   - calls the Triggers of bool_toggle_node (config/follower.yaml), so the buttons switch modes.
+# A controller of another type: pass your own file as `joy_teleop_config:=<yaml>`; it only needs the
+# keys it changes.
 #
 # Button and axis numbers are for a Steam Deck used as a generic joystick (not through Steam
-# Input). L1 (9) is the deadman for the sticks. The button numbers below the e-stop are a first
-# choice: change them here.
+# Input). L1 (9) is the deadman for the sticks. The numbers for the mode buttons are a first
+# choice: check them with `ros2 topic echo /joy` and change them here. The mode buttons are plain
+# presses; the e-stop (B) always works.
+
+# The controller driver's settings: used only with `joy:=true`, or as the parameter file of a
+# joy_node you start yourself:
+#   ros2 run joy joy_node --ros-args --params-file joy_teleop.yaml
+# The sticks need autorepeat above 0: the joystick IK moves its target by twist times the time
+# between /joy messages, so a steadily held stick must keep sending.
+/**/joy_node:
+  ros__parameters:
+    device_id: 0
+    deadzone: 0.1
+    autorepeat_rate: 20.0
+
 /**/joy_teleop:
   ros__parameters:
     teleop:
@@ -53,26 +69,14 @@
       service_name: emergency_stop_toggle
       buttons: [1]  # B
 
-    teleop_toggle:  # MoveIt <-> teleop
+    moveit_toggle:  # MoveIt <-> teleop
       type: service
       interface_type: std_srvs/srv/Trigger
-      service_name: teleop_toggle
+      service_name: moveit_toggle
       buttons: [3]  # Y
 
-    autonomous_toggle:  # your autonomous node <-> a person drives
-      type: service
-      interface_type: std_srvs/srv/Trigger
-      service_name: autonomous_toggle
-      buttons: [2]  # X
-
-    use_leader_toggle:  # leader arm <-> joystick IK (a person drives)
+    use_leader_toggle:  # leader arm <-> joint_commands_ext (the joystick IK)
       type: service
       interface_type: std_srvs/srv/Trigger
       service_name: use_leader_toggle
       buttons: [0]  # A
-
-    debug_toggle:  # GUI sliders <-> the leader or the joystick (a person drives)
-      type: service
-      interface_type: std_srvs/srv/Trigger
-      service_name: debug_toggle
-      buttons: [10]  # R1

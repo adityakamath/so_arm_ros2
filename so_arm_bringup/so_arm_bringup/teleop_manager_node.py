@@ -6,15 +6,16 @@ The motion controllers MoveIt uses (arm_trajectory_controller, gripper_controlle
 the teleop path uses (so_arm_controller) claim the same joints, so only one set can be active.
 This node owns the switch between them, as one SetBool service:
 
-  teleop true   : so_arm_controller writes joint positions to the arm (a leader arm's joint
+  moveit true   : MoveIt is in control (the default).
+  moveit false  : so_arm_controller writes joint positions to the arm (a leader arm's joint
                   states, or the JointState messages your own node publishes). MoveIt's
                   controllers stop and so_arm_controller starts.
-  teleop false  : MoveIt is in control again.
 
-Starting teleop is refused while the e-stop is active and while MoveIt is executing a
-trajectory. The latched `teleop_active` topic tells everything else (joint_state_switch_node,
-source_watchdog_node, clients) which of the two is in control. `initial_teleop` starts teleop
-once everything is up (follower.launch.py's `teleop` argument).
+Starting teleop (moveit false) is refused while the e-stop is active and while MoveIt is
+executing a trajectory. A latched Bool topic tells everything else which of the two is in
+control: `moveit_active` (true while MoveIt is; joint_state_switch_node and the leader watchdog
+invert it). `initial_moveit` false starts teleop
+once everything is up (follower.launch.py's `moveit` argument).
 """
 
 from dataclasses import dataclass
@@ -68,7 +69,7 @@ class TeleopManagerNode(Node):
             'moveit_status_topic',
             'arm_trajectory_controller/follow_joint_trajectory/_action/status',
         )
-        self.declare_parameter('initial_teleop', False)
+        self.declare_parameter('initial_moveit', True)
         self.declare_parameter('service_timeout', 5.0)
 
         self._state = TeleopState()
@@ -87,9 +88,9 @@ class TeleopManagerNode(Node):
         self._list_controllers = self.create_client(
             ListControllers, f'{manager}/list_controllers', callback_group=group
         )
-        self.create_service(SetBool, 'teleop', self._on_request, callback_group=group)
-        self._pub = self.create_publisher(Bool, 'teleop_active', LATCHED_BOOL_QOS)
-        self._pub.publish(Bool(data=False))
+        self.create_service(SetBool, 'moveit', self._on_request, callback_group=group)
+        self._moveit_pub = self.create_publisher(Bool, 'moveit_active', LATCHED_BOOL_QOS)
+        self._moveit_pub.publish(Bool(data=True))
         self.create_subscription(
             Bool,
             self.get_parameter('estop_status_topic').value,
@@ -108,7 +109,7 @@ class TeleopManagerNode(Node):
         self._lock = threading.Lock()  # one switch at a time; a repeated request is a no-op
         self._initial_timer = (
             self.create_timer(1.0, self._track_initial, callback_group=group)
-            if self.get_parameter('initial_teleop').value
+            if not self.get_parameter('initial_moveit').value
             else None
         )
         self.get_logger().info('teleop_manager_node ready (MoveIt in control)')
@@ -127,7 +128,10 @@ class TeleopManagerNode(Node):
         client = self._list_controllers
         if not client.wait_for_service(timeout_sec=0.5):
             return False
-        result = client.call(ListControllers.Request(), timeout_sec=self._timeout)
+        try:
+            result = client.call(ListControllers.Request(), timeout_sec=self._timeout)
+        except TimeoutError:
+            return False  # a busy controller manager: not ready yet
         if result is None:
             return False
         states = {c.name: c.state for c in result.controller}
@@ -155,7 +159,8 @@ class TeleopManagerNode(Node):
             self._initial_timer.reset()
 
     def _on_request(self, request, response):
-        response.success, response.message = self._set(request.data)
+        # The service is `moveit`: data true = MoveIt in control, false = teleop.
+        response.success, response.message = self._set(not request.data)
         return response
 
     def _set_controllers(self, teleop: bool) -> None:
@@ -167,7 +172,12 @@ class TeleopManagerNode(Node):
         request.deactivate_controllers = self._moveit if teleop else self._teleop
         request.strictness = SwitchController.Request.STRICT
         request.timeout.sec = int(self._timeout)
-        result = client.call(request, timeout_sec=self._timeout)
+        try:
+            result = client.call(request, timeout_sec=self._timeout)
+        except TimeoutError:
+            # The controller manager can take longer than the timeout on real hardware. Treat it
+            # like a refusal (and check the result below) instead of crashing this node.
+            result = None
         if (result is None or not result.ok) and not self._controllers_ready(teleop):
             raise RuntimeError('controller_manager refused the controller switch')
 
@@ -197,7 +207,7 @@ class TeleopManagerNode(Node):
 
     def _publish(self, teleop: bool) -> None:
         self._state.teleop = teleop
-        self._pub.publish(Bool(data=teleop))
+        self._moveit_pub.publish(Bool(data=not teleop))
 
 
 def main(args=None):

@@ -2,13 +2,13 @@
 """
 launch_testing integration test for teleop.launch.py.
 
-Needs no hardware and no physical joystick: this launch file only starts joy_teleop (a
-topic/service remapper), teleop_ik_node and target_visualizer_node, not joy_node itself, so it
-never receives real /joy input during the test - and none of these nodes require the follower
-stack to be running (so_arm_bringup's tests cover them together with it).
+Needs no hardware and no physical joystick: this launch file only starts teleop_ik_node (joy_teleop
+and the target visualizer run inside follower.launch.py), so it never receives real stick input
+during the test - and the node does not require the follower stack to be running (the other
+launch tests cover them together).
 
-Scope note: this only checks that the three nodes come up and that publishing to the teleop
-topics doesn't crash the process.
+Scope note: this only checks that the node comes up alone and that publishing to the teleop topics
+doesn't crash the process.
 """
 
 import time
@@ -33,7 +33,7 @@ def generate_test_description():
     # no longer writes anywhere on disk, so there's no recordings_dir to isolate here anymore.
     teleop_launch = launch.substitutions.PathJoinSubstitution(
         [
-            launch_ros.substitutions.FindPackageShare('so_arm_control'),
+            launch_ros.substitutions.FindPackageShare('so_arm_bringup'),
             'launch',
             'teleop.launch.py',
         ]
@@ -59,20 +59,26 @@ class TestTeleopNodesComeUp(unittest.TestCase):
     def tearDownClass(cls):
         cls._node.destroy_node()
 
-    def test_the_three_teleop_nodes_come_up(self):
-        expected = {'joy_teleop', 'teleop_ik_node', 'target_visualizer_node'}
+    def test_the_ik_node_comes_up(self):
         deadline = time.monotonic() + 30.0
-        while time.monotonic() < deadline and not expected <= set(self._node.get_node_names()):
+        while time.monotonic() < deadline and 'teleop_ik_node' not in self._node.get_node_names():
             rclpy.spin_once(self._node, timeout_sec=0.2)
-        self.assertLessEqual(expected, set(self._node.get_node_names()))
+        self.assertIn('teleop_ik_node', self._node.get_node_names())
 
-    def test_no_switch_or_toggle_node_is_started(self):
-        # Those belong to follower.launch.py; a second joint_state_switch_node would fight it.
+    def test_no_joystick_switch_or_toggle_node_is_started(self):
+        # Those belong to follower.launch.py; a second joint_state_switch_node would fight it,
+        # and a second joy_teleop would call every toggle twice.
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
             rclpy.spin_once(self._node, timeout_sec=0.2)
         names = set(self._node.get_node_names())
-        self.assertFalse({'joint_state_switch_node', 'bool_toggle_node'} & names, names)
+        started = {
+            'joint_state_switch_node',
+            'bool_toggle_node',
+            'joy_teleop',
+            'target_visualizer_node',
+        }
+        self.assertFalse(started & names, names)
 
 
 class TestTeleopTopicsAcceptInput(unittest.TestCase):

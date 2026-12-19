@@ -102,7 +102,7 @@ def generate_launch_description():
         # tracking.
         launch_arguments={
             **{name: LaunchConfiguration(name) for name in STACK_ARGUMENTS},
-            'teleop': 'false',
+            'moveit': 'true',
         }.items(),
     )
 

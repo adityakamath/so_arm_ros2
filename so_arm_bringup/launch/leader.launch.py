@@ -4,7 +4,7 @@ Launch a read-only leader arm under /leader.
 
 The servos are read but never commanded (torque off), so the arm is moved by hand.
 Start it separately, on the follower's computer or another one on the same network, and start
-follower.launch.py (teleop:=true, use_leader on): the follower follows /leader/joint_states
+follower.launch.py with leader:=true: the follower tracks /leader/joint_states
 through so_arm_controller and joint_trajectory_bridge, so the bridge's limits and self-collision
 check apply. The leader runs on the follower's URDF; only the joint states are used, so the
 different leader geometry doesn't matter.

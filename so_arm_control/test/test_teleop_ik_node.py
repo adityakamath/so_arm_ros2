@@ -320,3 +320,18 @@ class TestIkFailureKeepsTheGripperLive:
             node._joint_pub.publish.assert_not_called()
         finally:
             node.destroy_node()
+
+    def test_an_inactive_node_publishes_the_measured_pose_as_a_heartbeat(self):
+        node = self._node(solution=None)
+        node._active_input = 'none'  # not the forwarded input: it follows the arm
+        try:
+            node._on_timer()
+            msg = node._joint_pub.publish.call_args.args[0]
+            command = dict(zip(msg.name, msg.position))
+            assert command == {
+                'shoulder_pan_joint': 0.1,
+                'wrist_roll_joint': 0.2,
+                'gripper_joint': 0.0,
+            }
+        finally:
+            node.destroy_node()
