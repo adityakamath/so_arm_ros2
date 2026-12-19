@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Test namespace and TF prefixes on the composed teleop stack.
+Test namespace and TF prefixes on the follower with the teleop launch.
 
-launch_testing integration test for teleop.launch.py's `namespace` option - the composed stack
-(control + teleop + record/replay) pushed into /arm1.
+launch_testing integration test for the `namespace` option of follower.launch.py (teleop mode)
+and so_arm_bringup's teleop.launch.py, pushed into /arm1 together.
 
 Regression guard for a real bug: the composite used to push the namespace itself *and* let each
 included launch push it again (included launches inherit the parent's configuration), putting
@@ -33,23 +33,28 @@ _NAMESPACE = 'arm1'
 @pytest.mark.launch_test
 @launch_testing.parametrize('parent_namespace', ['', 'fleet'])
 def generate_test_description(parent_namespace):
-    so_arm_launch = launch.substitutions.PathJoinSubstitution(
-        [
-            launch_ros.substitutions.FindPackageShare('so_arm_bringup'),
-            'launch',
-            'teleop.launch.py',
-        ]
+    def include(package, name, **arguments):
+        return launch.actions.IncludeLaunchDescription(
+            launch.launch_description_sources.PythonLaunchDescriptionSource(
+                launch.substitutions.PathJoinSubstitution(
+                    [launch_ros.substitutions.FindPackageShare(package), 'launch', name]
+                )
+            ),
+            launch_arguments=arguments.items(),
+        )
+
+    follower = include(
+        'so_arm_bringup',
+        'follower.launch.py',
+        model='so101',
+        use_mock='true',
+        wrist_camera='false',
+        namespace=_NAMESPACE,
+        moveit='false',
+        use_leader='false',
     )
-    so_arm = launch.actions.IncludeLaunchDescription(
-        launch.launch_description_sources.PythonLaunchDescriptionSource(so_arm_launch),
-        launch_arguments={
-            'model': 'so101',
-            'use_mock': 'true',
-            'wrist_camera': 'false',
-            'namespace': _NAMESPACE,
-        }.items(),
-    )
-    stack = launch.actions.GroupAction([PushRosNamespace(parent_namespace), so_arm])
+    teleop = include('so_arm_bringup', 'teleop.launch.py', model='so101', namespace=_NAMESPACE)
+    stack = launch.actions.GroupAction([PushRosNamespace(parent_namespace), follower, teleop])
     return launch.LaunchDescription([stack, launch_testing.actions.ReadyToTest()]), {}
 
 

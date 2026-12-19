@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """
-Publishes the IK target marker, colored by whichever configured mode is currently active.
+Publishes the target marker, colored by whichever configured mode is currently active.
 
-Reads the target's pose from TF (broadcast by teleop_ik_node, whether or not teleop_ik_node is
-the currently-active joint_state_switch_node input) - no coupling to teleop_ik_node beyond that.
-Modes are entirely config-driven (see teleop.yaml): each watches a latched Bool status topic,
-plus a color. First active mode in priority order wins; none active falls back to default_color.
-One special case isn't config-driven: record+estop both active flashes between their two
-colors, since recording deliberately keeps running through e-stop.
+follower.launch.py always starts this node. The marker sits where the target is:
+
+- while teleop_ik_node runs (so_arm_bringup's teleop.launch.py), at its `ik_target` frame. The
+  joystick moves that frame, and the arm tracks it. When the IK node is not driving the arm, it
+  keeps that frame on the end effector;
+- without teleop_ik_node (MoveIt, the leader, your own node, or no teleop launch at all), the
+  `ik_target` frame is missing or stale, and the marker sticks to the end effector instead.
+
+Modes are entirely config-driven (see target_visualizer.yaml): each watches a latched Bool status
+topic, plus a color. First active mode in priority order wins; none active falls back to
+default_color.
 """
 
 import functools
@@ -21,6 +26,16 @@ import tf2_ros
 from visualization_msgs.msg import Marker
 
 Color = tuple[float, float, float, float]
+
+
+def uses_target_frame(target_age: float | None, stale_after: float) -> bool:
+    """
+    Return whether the marker follows the target frame, from the age of its latest transform.
+
+    No transform (None) or one older than `stale_after` seconds means teleop_ik_node is not
+    running, so the marker follows the end effector instead.
+    """
+    return target_age is not None and target_age <= stale_after
 
 
 class ModeColorResolver:
@@ -51,12 +66,15 @@ class ModeColorResolver:
 
 
 class TargetVisualizerNode(Node):
-    """Config-driven mode->color marker publisher for the IK target."""
+    """Config-driven mode->color marker publisher for the target (or the end effector)."""
 
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('target_visualizer_node', parameter_overrides=parameter_overrides)
 
         self.declare_parameter('target_frame', 'ik_target')
+        self.declare_parameter('end_effector_frame', 'end_effector_link')
+        # Seconds after which the target frame counts as gone (teleop_ik_node stopped).
+        self.declare_parameter('stale_after', 0.5)
         self.declare_parameter('parent_frame', 'base_footprint')
         self.declare_parameter('marker_topic', 'ik_target_marker')
         self.declare_parameter('publish_rate', 30.0)
@@ -67,6 +85,8 @@ class TargetVisualizerNode(Node):
         self.declare_parameter('modes', [''])
 
         self._target_frame = self.get_parameter('target_frame').value
+        self._end_effector_frame = self.get_parameter('end_effector_frame').value
+        self._stale_after = float(self.get_parameter('stale_after').value)
         self._parent_frame = self.get_parameter('parent_frame').value
         marker_topic = self.get_parameter('marker_topic').value
         publish_rate = float(self.get_parameter('publish_rate').value)
@@ -92,12 +112,6 @@ class TargetVisualizerNode(Node):
             )
 
         self._resolver = ModeColorResolver(mode_names, colors, default_color)
-        # Recording keeps running through e-stop (see record_replay_node); flash between the two
-        # colors rather than letting record's higher priority fully hide that estop is also up.
-        self._record_color = colors.get('record')
-        self._estop_color = colors.get('estop')
-        self.declare_parameter('flash_period', 0.3)
-        self._flash_period = float(self.get_parameter('flash_period').value)
 
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
@@ -112,28 +126,28 @@ class TargetVisualizerNode(Node):
     def _on_status_topic(self, name: str, active_value: bool, msg: Bool) -> None:
         self._resolver.set_active(name, msg.data == active_value)
 
-    def _resolve_color(self) -> Color:
-        if (
-            self._record_color
-            and self._estop_color
-            and self._resolver.is_active('record')
-            and self._resolver.is_active('estop')
-        ):
-            phase = int(self.get_clock().now().nanoseconds // int(self._flash_period * 1e9)) % 2
-            return self._record_color if phase == 0 else self._estop_color
-        return self._resolver.resolve()
+    def _lookup(self, frame: str):
+        try:
+            return self._tf_buffer.lookup_transform(self._parent_frame, frame, Time())
+        except tf2_ros.TransformException:
+            return None
+
+    def _target_age(self, transform) -> float | None:
+        """Return the age of `transform` in seconds on this node's clock, or None without one."""
+        if transform is None:
+            return None
+        now = self.get_clock().now()
+        stamp = Time.from_msg(transform.header.stamp, clock_type=now.clock_type)
+        return (now - stamp).nanoseconds * 1e-9
 
     def _on_timer(self) -> None:
-        try:
-            transform = self._tf_buffer.lookup_transform(
-                self._parent_frame,
-                self._target_frame,
-                Time(),
-            )
-        except tf2_ros.TransformException:
+        transform = self._lookup(self._target_frame)
+        if not uses_target_frame(self._target_age(transform), self._stale_after):
+            transform = self._lookup(self._end_effector_frame)  # stick to the end effector
+        if transform is None:
             return
 
-        color = self._resolve_color()
+        color = self._resolver.resolve()
         marker = Marker()
         marker.header.stamp = self.get_clock().now().to_msg()
         marker.header.frame_id = self._parent_frame

@@ -74,8 +74,7 @@ _PYTHON_NODES = (
     'record_replay_node',
     'target_visualizer_node',
     'teleop_ik_node',
-    'teleop_support_node',
-    'tracking_manager_node',
+    'teleop_manager_node',
 )
 
 
