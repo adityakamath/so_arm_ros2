@@ -126,7 +126,7 @@ flowchart LR
 
 ```bash
 colcon build --packages-up-to so_arm_bringup && . install/setup.bash
-ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco
+ros2 launch so_arm_bringup follower.launch.py ros2_control_hardware_type:=mujoco
 ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco mujoco_headless:=true
 ```
 

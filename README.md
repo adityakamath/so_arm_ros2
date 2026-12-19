@@ -98,36 +98,18 @@ colcon build --packages-select mujoco_ros2_plugins
 > [Droop compensator](so_arm_control/README.md#droop-compensator).
 
 ```bash
-ros2 launch so_arm_bringup teleop.launch.py                                    # follower in teleop mode + joystick IK teleop, real hardware
-ros2 launch so_arm_bringup teleop.launch.py model:=so100                       # so100 instead of so101
-ros2 launch so_arm_bringup teleop.launch.py use_mock:=true                     # no hardware, simulated motors
-ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco # MuJoCo simulation
-ros2 launch so_arm_bringup teleop.launch.py ros2_control_hardware_type:=mujoco mujoco_arena:=true  # + graspable cubes/tray
-ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1                    # everything under /arm1, tf frames "arm1/..."
-ros2 launch so_arm_bringup follower.launch.py                                  # MoveIt in control; teleop:=true = the arm tracks a leader or your own node
-ros2 launch so_arm_bringup follower.launch.py teleop:=true                    # a read-only leader arm (leader.launch.py, started separately) drives this one
+ros2 launch so_arm_bringup follower.launch.py                       # the follower: MoveIt in control (RViz Plan & Execute, or actions)
+ros2 launch so_arm_bringup follower.launch.py use_mock:=true         # no hardware, simulated motors
+ros2 launch so_arm_bringup follower.launch.py ros2_control_hardware_type:=mujoco   # MuJoCo simulation
+ros2 launch so_arm_bringup follower.launch.py model:=so100           # so100 instead of so101
+ros2 launch so_arm_bringup follower.launch.py namespace:=arm1        # everything under /arm1, tf frames "arm1/..."
+ros2 launch so_arm_bringup leader.launch.py                         # the leader arm (any computer on the network)
+ros2 launch so_arm_bringup follower.launch.py moveit:=false         # the arm follows the leader (use_leader defaults to true)
+ros2 launch so_arm_bringup teleop.launch.py                         # the joystick IK, publishing joint_commands_ext
+ros2 launch so_arm_bringup follower.launch.py moveit:=false use_leader:=false   # the arm follows joint_commands_ext
 ```
 
-`so_arm_bringup`'s launch files compose the other packages' launch files for you. MoveIt and teleop can't command the arm at once, so pick one per launch: `teleop.launch.py` for joystick IK teleop (the follower in teleop mode plus the teleop nodes), `follower.launch.py` for MoveIt, a leader arm, or your own node commanding joint positions:
-
-```mermaid
-flowchart TB
-    T["teleop.launch.py"]
-    F["follower.launch.py"]
-    V["viz.launch.py"]
-
-    T -->|"teleop:=true use_leader:=false"| F
-    T --> T2["Teleop IK<br/>joystick, publishes joint_commands_joystick"]
-
-    F --> F1["Control<br/>ros2_control, droop compensator"]
-    F -->|"in control when teleop:=false"| F2["MoveIt<br/>move_group"]
-    F -->|"in control when teleop:=true"| F3["Teleop<br/>switch, bridge, e-stop<br/>source: autonomous, debug, use_leader"]
-    F -->|"wrist_camera:=true"| F4["Wrist camera<br/>SO101, real hardware"]
-    L["leader.launch.py<br/>started separately"] -.->|"/leader/joint_states"| F
-
-    V -->|"rviz:=true"| V1["RViz<br/>MotionPlanning panel"]
-    V -->|"foxglove:=true"| V2["Foxglove<br/>foxglove_bridge"]
-```
+Three launches make the workflow, on any computers on the same Zenoh network (they can be one computer): `follower.launch.py` (the arm), `leader.launch.py` (the leader arm) and `teleop.launch.py` (the joystick IK, publishing `joint_commands_ext`). See [`so_arm_bringup`'s README](so_arm_bringup/README.md#who-commands-the-follower-teleop) for the design, the services and the joystick buttons.
 
 ## Learn more
 
