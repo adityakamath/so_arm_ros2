@@ -10,8 +10,10 @@ ROS 2 software stack for the SO-ARM100 family of 5-DOF + gripper robot arms (SO1
 
 **This arm has no hardwired emergency stop.** `/emergency_stop` is a software service and
 cannot protect against a hung or crashed stack or a lost joystick connection. On real hardware
-it releases torque, so the arm goes limp. Self-collision checking, when available, does not
-replace supervision.
+it releases torque, so the arm goes limp. A stopped stack is not always a limp arm: after SIGKILL,
+a power loss or crash of the computer, or a USB drop, the servos keep their torque and hold their
+last goal (see [When the driver stops without a clean shutdown](https://github.com/adityakamath/sts_hardware_interface#when-the-driver-stops-without-a-clean-shutdown)).
+Self-collision checking, when available, does not replace supervision.
 
 This repository is a work in progress and includes experimental and AI-generated content. Expect breaking changes and incomplete safety coverage. No warranty, express or implied — see [LICENSE](LICENSE).
 

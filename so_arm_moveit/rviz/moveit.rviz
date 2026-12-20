@@ -20,10 +20,10 @@ Visualization Manager:
     - Class: moveit_rviz_plugin/MotionPlanning
       Name: MotionPlanning
       Enabled: true
-      # The panel's own boxes: the same 0.1 as the launch's joint_limits.yaml default, which only
+      # The panel's own boxes: the same 0.2 as the launch's joint_limits.yaml default, which only
       # applies to requests that send 0.
-      Velocity_Scaling_Factor: 0.1
-      Acceleration_Scaling_Factor: 0.1
+      Velocity_Scaling_Factor: 0.2
+      Acceleration_Scaling_Factor: 0.2
       MoveIt_Planning_Time: 5
       MoveIt_Planning_Attempts: 10
       MoveIt_Use_Cartesian_Path: false

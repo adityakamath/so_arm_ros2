@@ -94,6 +94,9 @@ class TeleopIkNode(Node):
         self._target_max_reach: float | None = None
         self._seeded_from_fk = False
         self._motion_requested = False
+        # The last target the IK solved (position, roll): a failed solve puts the target back
+        # here, so a stick held into an unreachable pose does not wind the target off the arm.
+        self._good_target: tuple[list, float] | None = None
         self._frame_warned = False
         self._estop_active = False
         self._own_input_name = self.get_parameter('own_input_name').value
@@ -263,6 +266,7 @@ class TeleopIkNode(Node):
         }
         # wrist_roll_joint is last in _joint_names; avoids a jump on power-on.
         self._target_roll = self._limiter.prev_solution[self._joint_names[-1]]
+        self._good_target = (list(self._position), self._target_roll)
         self._seeded_from_fk = True
         self.get_logger().info(
             f"Seeded target start from '{self._end_effector_link}': {self._position}"
@@ -310,6 +314,10 @@ class TeleopIkNode(Node):
             self.get_logger().warning(
                 'Ignoring non-finite teleop twist', throttle_duration_sec=5.0
             )
+            return
+        if self._estop_active or self._active_input != self._own_input_name:
+            # Not in control: the target stays on the end effector, so the stick moves nothing.
+            self._last_twist_time = None
             return
         if any(value != 0.0 for value in values):
             self._motion_requested = True
@@ -384,6 +392,7 @@ class TeleopIkNode(Node):
                     self._position = list(position)
                 if self._joint_names[-1] in current:
                     self._target_roll = current[self._joint_names[-1]]
+                self._good_target = (list(self._position), self._target_roll)
                 self._limiter.prev_solution = dict(current)
                 # A heartbeat at the measured pose: leader_watchdog_node counts a silent `ext`
                 # as lost and holds the arm at rest, and this node would never publish again.
@@ -400,7 +409,12 @@ class TeleopIkNode(Node):
         else:
             warm_start = self._limiter.solve_warm_start(current)
             solution = self._ik.solve(tuple(self._position), warm_start, self._target_roll)
-            if solution is None:
+            if solution is not None:
+                self._good_target = (list(self._position), self._target_roll)
+            else:
+                if self._good_target is not None:
+                    self._position = list(self._good_target[0])
+                    self._target_roll = self._good_target[1]
                 self.get_logger().warning(
                     'No IK solution converged for current target - holding the arm',
                     throttle_duration_sec=2.0,
