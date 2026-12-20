@@ -8,7 +8,9 @@ test plays the leader and the node on joint_commands_ext with fake publishers on
 - no publisher at all: the arm goes to the rest pose;
 - joint_commands_ext publishes: the arm follows it; it stops: the arm goes back to rest;
 - use_leader true and no leader: rest; a leader appears: the arm follows it; it stops: rest;
-- the target marker is always there: without teleop_ik_node it sits on the end effector.
+- the target marker is always there: without teleop_ik_node it sits on the end effector;
+- a simulated /joy (the Steam Deck mapping of config/joy_teleop.yaml): A, Y and B flip
+  use_leader, moveit and the e-stop, and a stick publishes target_teleop only while L1 is held.
 
 Needs sts_hardware_interface built, and is skipped without MoveIt installed (the follower starts
 it). No hardware, no joy node and no camera are used.
@@ -28,7 +30,8 @@ import launch_testing.actions
 import pytest
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from sensor_msgs.msg import JointState
+from geometry_msgs.msg import TwistStamped
+from sensor_msgs.msg import Joy, JointState
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool
 import tf2_ros
@@ -43,6 +46,7 @@ for _package in ('moveit_ros_move_group', 'moveit_kinematics', 'so_arm_moveit'):
 JOINT = 'shoulder_pan_joint'
 TARGET = 0.5  # rad, inside the limits; the rest pose of the pan is 0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+A, B, Y, L1 = 0, 1, 3, 9  # button numbers in config/joy_teleop.yaml
 
 
 @pytest.mark.launch_test
@@ -177,6 +181,63 @@ class TestFollowerSources(unittest.TestCase):
         self.assertTrue(self._follows(), f'the arm did not follow the leader; pan={self._pan}')
         self._publishing.discard('leader')
         self.assertTrue(self._at_rest(), f'the leader stopped, but pan={self._pan}')
+
+    def _press(self, *buttons, axes=()):
+        joy = self._node.create_publisher(Joy, '/joy', 10)
+        try:
+            self._spin_until(lambda: False, 0.5)  # let joy_teleop discover the publisher
+            for held in (True, False):
+                msg = Joy(axes=[0.0] * 8, buttons=[0] * 16)
+                for button in buttons:
+                    msg.buttons[button] = int(held)
+                for axis, value in axes:
+                    msg.axes[axis] = value if held else 0.0
+                joy.publish(msg)
+                self._spin_until(lambda: False, 0.3)
+        finally:
+            self._node.destroy_publisher(joy)
+
+    def _latched(self, topic):
+        seen = []
+        sub = self._node.create_subscription(Bool, topic, lambda m: seen.append(m.data), LATCHED)
+        try:
+            self._spin_until(lambda: bool(seen), 5.0)
+            return seen[-1] if seen else None
+        finally:
+            self._node.destroy_subscription(sub)
+
+    def _button_flips(self, button, topic):
+        before = self._latched(topic)
+        self.assertIsNotNone(before, f'no {topic}')
+        self._press(button)
+        self.assertTrue(
+            self._spin_until(lambda: self._latched(topic) is (not before), 15.0),
+            f'button {button} did not flip {topic} from {before}',
+        )
+        self._press(button)  # and back
+        self.assertTrue(self._spin_until(lambda: self._latched(topic) is before, 15.0))
+
+    def test_40_button_a_flips_use_leader(self):
+        self._button_flips(A, 'use_leader_active')
+
+    def test_41_button_y_flips_moveit(self):
+        self._button_flips(Y, 'moveit_active')
+
+    def test_42_button_b_flips_the_e_stop(self):
+        self._button_flips(B, 'emergency_stop_active')
+
+    def test_43_a_stick_moves_the_target_only_while_l1_is_held(self):
+        twists = []
+        sub = self._node.create_subscription(
+            TwistStamped, '/target_teleop', lambda m: twists.append(m.twist.linear.x), 10
+        )
+        try:
+            self._press(axes=[(1, 1.0)])  # left stick, no L1
+            self.assertEqual([t for t in twists if t != 0.0], [])
+            self._press(L1, axes=[(1, 1.0)])
+            self.assertTrue(any(abs(t - 0.2) < 1e-6 for t in twists), twists)
+        finally:
+            self._node.destroy_subscription(sub)
 
 
 @launch_testing.post_shutdown_test()
