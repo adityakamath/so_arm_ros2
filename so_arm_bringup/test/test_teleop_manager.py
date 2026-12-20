@@ -91,6 +91,7 @@ def test_a_slow_switch_that_still_happened_is_accepted():
 
 
 class _Publisher:
+
     def __init__(self):
         self.sent = []
 
@@ -99,6 +100,7 @@ class _Publisher:
 
 
 class _CancelClient:
+
     def __init__(self):
         self.requests = []
 
@@ -128,6 +130,7 @@ class _SwitchClient:
 
 
 class _Logger:
+
     def __getattr__(self, name):
         return lambda *args, **kwargs: None
 

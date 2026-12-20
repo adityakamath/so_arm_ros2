@@ -20,6 +20,7 @@ import time
 import unittest
 
 from ament_index_python.packages import get_package_prefix, PackageNotFoundError
+from geometry_msgs.msg import TwistStamped
 import launch
 import launch.actions
 import launch.substitutions
@@ -30,8 +31,7 @@ import launch_testing.actions
 import pytest
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from geometry_msgs.msg import TwistStamped
-from sensor_msgs.msg import Joy, JointState
+from sensor_msgs.msg import JointState, Joy
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool
 import tf2_ros
