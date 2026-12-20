@@ -41,7 +41,7 @@ flowchart TB
 | `config/diagnostic_aggregator.yaml` | Groups the teleop diagnostics under `SO-ARM/Teleop` for `diagnostic_aggregator` (`diagnostic_aggregator:=true`) |
 | `config/wrist_camera.yaml`, `wrist_camera_calibration.yaml` | Camera device settings and a placeholder (FOV-derived, not measured) calibration |
 | `so_arm_bringup/record_replay_node.py` | Records `/joint_states` + `/state_interfaces_broadcaster/{names,values}` + `/tf` to mcap; replays the latest as joint commands |
-| `so_arm_bringup/teleop_manager_node.py` | The `moveit` service: swaps between MoveIt's controllers and `so_arm_controller` |
+| `so_arm_bringup/teleop_manager_node.py` | The `moveit` service: swaps between MoveIt's controllers and `so_arm_controller`; on an e-stop it also stops the commands (see "E-stop") |
 | `so_arm_bringup/target_visualizer_node.py` | The `ik_target_marker` sphere: at the IK target while `teleop_ik_node` runs, else on the end effector; coloured by mode |
 | `so_arm_bringup/leader_watchdog_node.py` | Guards the teleop input: rest pose while the tracked leader is silent; hold or rest while your own node is silent; teleop diagnostics |
 | `so_arm_bringup/opencv_camera_node.py` | Generic OpenCV camera driver; this repo's one deployment is the wrist camera |
@@ -69,6 +69,8 @@ ros2 launch so_arm_bringup wrist_camera.launch.py                              #
 ```
 
 No wrist camera fitted? Leave `wrist_camera` at its `true` default — the driver detects the missing camera, logs a warning, and exits cleanly instead of crashing; set `wrist_camera:=false` to skip it entirely.
+
+One stack per serial port: the driver takes an exclusive lock on the port. If another process holds it (a stack you forgot to stop, an orphan `ros2_control_node`), the follower stops at start-up with `Serial port not available: <port> is in use by another process`. Stop that process and start again. A tool that does not take the lock (a serial terminal, STSLab) can still open the port, so close it before you start the stack.
 
 ### Optional SO101 six-DOF wrist
 
@@ -224,6 +226,7 @@ The two sources:
   - Starting teleop (`moveit` false) stops MoveIt's controllers and starts `so_arm_controller`;
     returning to MoveIt reverses this, since the controllers claim the same joints.
   - Starting teleop is refused while the e-stop is active or MoveIt is executing a trajectory.
+  - While the e-stop has the controllers switched off, every switch is refused until you release it (see "E-stop").
   - A controller switch that the controller manager does not finish in time (5 s, the
     `teleop_manager_node` parameter `service_timeout`) is refused with a message. The node keeps
     running and you can try again.
@@ -293,9 +296,18 @@ teleop with `ext`, red = e-stop.
 **E-stop:**
 
 - `/emergency_stop` (`SetBool`) works in every mode. The launch also provides
-  `/emergency_stop_toggle` (`Trigger`) to flip it.
-- While `emergency_stop_active` is true, the switch freezes, the bridge drops commands and
-  starting teleop is refused. On release, teleop goes to wherever its input is.
+  `/emergency_stop_toggle` (`Trigger`) to flip it. On the real arm it turns the torque off, so
+  the arm goes limp: support it.
+- The e-stop also stops the commands, so that nothing resumes at the release. A MoveIt move that
+  is running is stopped and its goal is cancelled, the running controllers are switched off, the
+  switch freezes, the bridge drops commands, and every mode switch is refused.
+- On the release the controllers are switched on again and start from the present pose. The
+  driver holds each joint at its present position until the command is within about 2° of it, so
+  the arm does not jump, also when it sagged or you moved it by hand.
+- If a controller stays inactive after the release (`ros2 control list_controllers`; the
+  `teleop_manager_node` log says "would not switch on"), press and release the e-stop again.
+- The mock arm has no torque and no servo goal, so there is no jump to prevent, but the
+  controllers are still switched off and on.
 
 **Start-up:**
 
@@ -427,6 +439,19 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests insid
   `leader_watchdog_node` and `joy_teleop`) always start.
 - `teleop_manager_node` starts teleop when `moveit:=false`, once the
   control stack is up.
+- **E-stop and the controllers.** `teleop_manager_node` watches the latched `emergency_stop_active`
+  status (parameter `estop_status_topic`). On a new e-stop it publishes `stop` on
+  `trajectory_execution_event` (parameter `moveit_event_topic`; MoveIt ends its execution), sends an
+  empty cancel request to every service in `cancel_goal_services` (default
+  `arm_trajectory_controller/follow_joint_trajectory/_action/cancel_goal`), and switches the running
+  controller set off with a best-effort switch. It remembers that set even when the switch timed out,
+  because switching an active controller on again is harmless. On the release it switches the same
+  set on again, up to 3 tries 1 s apart; after that it logs an error and the controllers stay off until
+  the next press and release. While the set is off, `TeleopState.check` refuses every mode switch.
+  The controllers are restarted because a trajectory controller keeps its old trajectory during the
+  stop and would pull the arm toward it at the release. The driver covers the servo side: it resets the
+  servo goal to the present position before the torque comes back (see the design document of
+  `sts_hardware_interface`).
 
 Teach-and-repeat records the realized joint states rather than the commanded targets, so a replay reproduces what the arm actually did.
 
