@@ -145,6 +145,20 @@ class TestOnTwistIntegration:
         node._on_twist(self._twist(vx=1.0))
         assert node._position == start_position
 
+    @pytest.mark.parametrize('stop', ['not_active', 'estop'])
+    def test_the_stick_does_not_move_the_target_when_ik_is_not_in_control(self, node, stop):
+        if stop == 'estop':
+            node._estop_active = True
+        else:
+            node._active_input = 'none'
+        node._last_twist_time = node.get_clock().now() - Duration(seconds=0.1)
+        start_position = list(node._position)
+        node._on_twist(self._twist(vx=1.0, vy=1.0, vz=1.0, wx=1.0))
+        assert node._position == start_position
+        assert node._target_roll == 0.0
+        assert node._motion_requested is False
+        assert node._last_twist_time is None
+
     def test_applies_reach_clamp_after_integrating(self, node):
         node._position = [0.4, 0.0, 0.0]
         node._target_max_reach = 0.45
@@ -284,6 +298,7 @@ class TestIkFailureKeepsTheGripperLive:
         node._seeded_from_fk = True
         node._frame_warned = False
         node._motion_requested = True
+        node._good_target = None
         node._joint_names = arm
         node._all_joint_names = [*arm, 'gripper_joint']
         node._gripper_limit = (0.0, 1.0)
@@ -309,6 +324,22 @@ class TestIkFailureKeepsTheGripperLive:
             assert command['shoulder_pan_joint'] == 0.3
             assert command['wrist_roll_joint'] == 0.4
             assert command['gripper_joint'] == pytest.approx(1.0)
+        finally:
+            node.destroy_node()
+
+    def test_a_failed_solve_puts_the_target_back_on_the_last_solved_one(self):
+        node = self._node(solution=None)
+        node._good_target = ([0.1, 0.0, 0.2], 0.3)
+        node._position = [0.5, 0.0, 0.2]  # the stick pushed it out of reach
+        node._target_roll = 1.0
+        try:
+            node._on_timer()
+            assert node._position == [0.1, 0.0, 0.2]
+            assert node._target_roll == 0.3
+            node._ik.solve.return_value = {'shoulder_pan_joint': 0.0, 'wrist_roll_joint': 0.0}
+            node._position = [0.2, 0.0, 0.2]
+            node._on_timer()
+            assert node._good_target == ([0.2, 0.0, 0.2], 0.3)
         finally:
             node.destroy_node()
 

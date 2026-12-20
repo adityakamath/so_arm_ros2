@@ -107,6 +107,19 @@ class TestPinocchioIKSolve:
             assert lo <= angle <= hi
 
 
+def test_a_small_move_from_the_folded_rest_pose_still_solves(ik):
+    """The so101 rest pose sits near its joint limits; a warm start there stalls."""
+    if ik.joint_limit('elbow_flex_joint')[0] < -2.0:
+        pytest.skip('the rest pose below is the so101 one')
+    rest = dict(zip(_JOINT_NAMES, [0.0, 1.72, -1.55, -0.99, 0.0]))
+    for axis, step in [(0, 0.01), (1, 0.03), (1, -0.03), (2, 0.03)]:
+        target = list(ik.fk_position(rest))
+        target[axis] += step
+        result = ik.solve(tuple(target), current=rest, target_roll=0.0)
+        assert result is not None, f'no solution for axis {axis} step {step}'
+        assert max(abs(result[n] - rest[n]) for n in _JOINT_NAMES) < 0.5
+
+
 @pytest.mark.parametrize('seed', range(3))
 def test_six_dof_ik_round_trip_includes_yaw(seed):
     description = (
