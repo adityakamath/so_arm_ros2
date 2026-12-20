@@ -107,12 +107,21 @@ class _PinocchioIK:
 
     def solve(self, target_xyz: tuple, current: dict | None, target_roll: float) -> dict | None:
         """Solve for joint angles at the requested position and roll using a warm start."""
-        q = self._cold_start_q.copy() if current is None else self._q_from_joint_values(current)
         target_xyz = np.array(target_xyz)
         target_R = Rotation.from_euler(
             'xyz', [target_roll, self._default_pitch, self._default_yaw]
         ).as_matrix()
+        if current is None:
+            return self._solve_from(self._cold_start_q.copy(), target_xyz, target_R)
+        solution = self._solve_from(self._q_from_joint_values(current), target_xyz, target_R)
+        if solution is None:
+            # The folded rest pose sits next to its joint limits, where a warm start stalls even
+            # for a 1 cm move; the mid-range start reaches the same target (a few tenths of a rad
+            # away) - the kinematic limiter then walks the arm there.
+            solution = self._solve_from(self._cold_start_q.copy(), target_xyz, target_R)
+        return solution
 
+    def _solve_from(self, q: np.ndarray, target_xyz: np.ndarray, target_R: np.ndarray):
         for _ in range(self._MAX_ITERS):
             pin.framesForwardKinematics(self._model, self._data, q)
             oMf = self._data.oMf[self._tip_frame_id]

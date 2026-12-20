@@ -172,6 +172,10 @@ Teleoperation is configured for a **Steam Deck** used as a generic joystick, not
 | Right stick | Linear Z / wrist roll |
 | Axis 5 | Gripper open/close (also needs L1) |
 | B | Toggle emergency stop |
+| Y | Switch between MoveIt and teleop (`moveit_toggle`) |
+| A | Switch the teleop source between the leader arm and `joint_commands_ext`, the joystick IK (`use_leader_toggle`) |
+
+The e-stop always works. Y and A are plain presses, and a switch can be refused (for example while MoveIt executes a trajectory or the e-stop is active): the reason is in the service response and in the `teleop_manager_node` log.
 
 The record, replay and GUI-slider buttons are gone with the old teleop stack; recording and replay are `so_arm_bringup`'s `record_replay.launch.py`.
 
@@ -244,7 +248,7 @@ It starts the MoveIt stack (`follower.launch.py`), then `droop_calibration_node`
 
 | Argument | Default | Meaning |
 |----------|---------|---------|
-| `serial_port`, `model`, `use_mock`, `wrist_camera`, `wrist_camera_urdf` | as `follower.launch.py`, but `wrist_camera:=false`; it always starts the follower with `teleop:=false` (the sweep runs through MoveIt) | The stack. Keep `wrist_camera_urdf` as it is on the arm: the gravity model the fit uses must match what is mounted |
+| `serial_port`, `model`, `use_mock`, `wrist_camera`, `wrist_camera_urdf` | as `follower.launch.py`, but `wrist_camera:=false`; it always starts the follower with `moveit:=true` (the sweep runs through MoveIt) | The stack. Keep `wrist_camera_urdf` as it is on the arm: the gravity model the fit uses must match what is mounted |
 | `rounds`, `verify_rounds` | `3`, `1` | Sweeps to measure, and to verify |
 | `fractions` | `0.25,0.5,0.75,1.0` | Poses on the way out, as fractions of `rest → ready`: strictly increasing, ending at `1.0`. The way back retraces them |
 | `rest`, `ready` | `""` | Five comma-separated joint values; empty uses MoveIt's `rest` and `ready` named states |

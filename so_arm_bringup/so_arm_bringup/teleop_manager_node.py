@@ -16,22 +16,31 @@ executing a trajectory. A latched Bool topic tells everything else which of the 
 control: `moveit_active` (true while MoveIt is; joint_state_switch_node and the leader watchdog
 invert it). `initial_moveit` false starts teleop
 once everything is up (follower.launch.py's `moveit` argument).
+
+The e-stop also stops the commands. The hardware only stops the motors, so a running MoveIt
+trajectory would otherwise resume when the e-stop is released and pull the arm to its old target.
+On the e-stop this node stops MoveIt's execution, cancels the controller's goals and switches the
+running controllers off; after the release it switches the same controllers on again, and they
+start from the present pose. A mode switch is refused in between.
 """
 
 from dataclasses import dataclass
 import threading
+import time
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
+from action_msgs.srv import CancelGoal
 from controller_manager_msgs.srv import ListControllers, SwitchController
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from so_arm_control.utilities.ros import LATCHED_BOOL_QOS, spin_and_shutdown
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 
 EXECUTING = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING, GoalStatus.STATUS_CANCELING)
+RESUME_ATTEMPTS = 3
 
 
 @dataclass
@@ -41,11 +50,14 @@ class TeleopState:
     teleop: bool = False
     estop: bool = False
     moveit_busy: bool = False
+    stopped: bool = False  # the e-stop switched the controllers off and they are not back yet
 
     def check(self, teleop: bool) -> tuple[bool, str, bool]:
         """Return (allowed, message, nothing_to_do) for a request; changes nothing."""
         if teleop == self.teleop:
             return True, 'already in teleop mode' if teleop else 'already in MoveIt mode', True
+        if self.stopped:
+            return False, 'the e-stop switched the controllers off; release it first', False
         if not teleop:
             return True, 'MoveIt is in control', False
         if self.estop:
@@ -53,6 +65,30 @@ class TeleopState:
         if self.moveit_busy:
             return False, 'MoveIt is executing a trajectory', False
         return True, 'teleop is in control', False
+
+
+@dataclass
+class EstopGuard:
+    """
+    What to do on each e-stop status message. No ROS, so it is unit-testable.
+
+    `stopped` holds the controllers the e-stop switched off (None = none). The node sets it when
+    it switches them off, and clears it when they are back on.
+    """
+
+    estopped: bool = False
+    stopped: list[str] | None = None
+
+    def on_status(self, active: bool) -> str:
+        """Return 'stop' (a new e-stop), 'resume' (a release with controllers off) or 'none'."""
+        rising = active and not self.estopped
+        falling = self.estopped and not active
+        self.estopped = active
+        if rising and self.stopped is None:
+            return 'stop'
+        if falling and self.stopped is not None:
+            return 'resume'
+        return 'none'
 
 
 class TeleopManagerNode(Node):
@@ -71,8 +107,15 @@ class TeleopManagerNode(Node):
         )
         self.declare_parameter('initial_moveit', True)
         self.declare_parameter('service_timeout', 5.0)
+        # MoveIt stops its running trajectory on "stop" here (move_group's namespace).
+        self.declare_parameter('moveit_event_topic', 'trajectory_execution_event')
+        self.declare_parameter(
+            'cancel_goal_services',
+            ['arm_trajectory_controller/follow_joint_trajectory/_action/cancel_goal'],
+        )
 
         self._state = TeleopState()
+        self._guard = EstopGuard()
         self._moveit = list(self.get_parameter('moveit_controllers').value)
         self._teleop = list(self.get_parameter('teleop_controllers').value)
         self._timeout = float(self.get_parameter('service_timeout').value)
@@ -91,12 +134,20 @@ class TeleopManagerNode(Node):
         self.create_service(SetBool, 'moveit', self._on_request, callback_group=group)
         self._moveit_pub = self.create_publisher(Bool, 'moveit_active', LATCHED_BOOL_QOS)
         self._moveit_pub.publish(Bool(data=True))
+        self._moveit_stop_pub = self.create_publisher(
+            String, self.get_parameter('moveit_event_topic').value, 10
+        )
+        self._cancel_clients = [
+            self.create_client(CancelGoal, name, callback_group=group)
+            for name in self.get_parameter('cancel_goal_services').value
+        ]
+        # The e-stop handler blocks on the controller manager, so it has its own group.
         self.create_subscription(
             Bool,
             self.get_parameter('estop_status_topic').value,
-            lambda msg: setattr(self._state, 'estop', msg.data),
+            self._on_estop,
             LATCHED_BOOL_QOS,
-            callback_group=status_group,
+            callback_group=MutuallyExclusiveCallbackGroup(),
         )
         self.create_subscription(
             GoalStatusArray,
@@ -116,6 +167,67 @@ class TeleopManagerNode(Node):
 
     def _on_moveit_status(self, msg: GoalStatusArray) -> None:
         self._state.moveit_busy = any(s.status in EXECUTING for s in msg.status_list)
+
+    def _on_estop(self, msg: Bool) -> None:
+        self._state.estop = msg.data
+        action = self._guard.on_status(msg.data)
+        if action == 'stop':
+            self._stop_for_estop()
+        elif action == 'resume':
+            self._resume_after_estop()
+
+    def _switch_best_effort(self, activate: list[str], deactivate: list[str]) -> bool:
+        """Switch controllers; a controller already in the wanted state is not an error."""
+        client = self._switch_controller
+        if not client.wait_for_service(timeout_sec=self._timeout):
+            return False
+        request = SwitchController.Request()
+        request.activate_controllers = list(activate)
+        request.deactivate_controllers = list(deactivate)
+        request.strictness = SwitchController.Request.BEST_EFFORT
+        request.timeout.sec = int(self._timeout)
+        try:
+            result = client.call(request, timeout_sec=self._timeout)
+        except TimeoutError:
+            return False
+        return result is not None and result.ok
+
+    def _stop_for_estop(self) -> None:
+        """Stop MoveIt's execution and switch the running controllers off."""
+        self._moveit_stop_pub.publish(String(data='stop'))
+        for client in self._cancel_clients:
+            if client.service_is_ready():
+                client.call_async(CancelGoal.Request())  # an empty request cancels every goal
+        with self._lock:
+            running = list(self._teleop if self._state.teleop else self._moveit)
+            ok = self._switch_best_effort([], running)
+            # Remember them even if the switch failed or timed out: it may have happened, and
+            # switching an active controller on again is harmless.
+            self._guard.stopped = running
+            self._state.stopped = True
+        if ok:
+            self.get_logger().warning(f'e-stop: stopped the execution and switched off {running}')
+        else:
+            self.get_logger().error(
+                f'e-stop: could not confirm that {running} are off; they may still command the arm'
+            )
+
+    def _resume_after_estop(self) -> None:
+        """Switch the controllers the e-stop turned off on again, from the present pose."""
+        with self._lock:
+            controllers = list(self._guard.stopped or [])
+            for attempt in range(RESUME_ATTEMPTS):
+                if self._switch_best_effort(controllers, []):
+                    self._guard.stopped = None
+                    self._state.stopped = False
+                    self.get_logger().info(f'e-stop released: switched {controllers} on again')
+                    return
+                if attempt < RESUME_ATTEMPTS - 1:
+                    time.sleep(1.0)
+        self.get_logger().error(
+            f'e-stop released, but {controllers} would not switch on; they stay off. '
+            'Press and release the e-stop to try again.'
+        )
 
     def _controllers_ready(self, teleop: bool | None = None) -> bool:
         """

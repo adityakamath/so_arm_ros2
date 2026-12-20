@@ -18,9 +18,9 @@
 # Recompute if the MuJoCo identification or the URDF effort changes.
 #
 # These are the robot's limits; the scaling factors below are what planning actually uses
-# (0.1 -> about 0.47 rad/s). Raise them in the MotionPlanning panel or per request.
-default_velocity_scaling_factor: 0.1
-default_acceleration_scaling_factor: 0.1
+# (0.2 -> about 0.94 rad/s). Raise them in the MotionPlanning panel or per request.
+default_velocity_scaling_factor: 0.2
+default_acceleration_scaling_factor: 0.2
 
 joint_limits:
   shoulder_pan_joint:
