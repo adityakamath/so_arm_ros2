@@ -60,6 +60,7 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Pyth
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from so_arm_control.utilities import load_config, VALID_MODELS
+from so_arm_control.utilities.ros import public_service_event
 import yaml
 
 
@@ -156,6 +157,7 @@ def launch_setup(context):
                 name='joint_state_switch_node',
                 namespace=namespace,
                 output='screen',
+                remappings=[public_service_event('use_leader')],
                 parameters=[
                     share('so_arm_bringup', 'config', 'follower.yaml'),
                     {
@@ -172,6 +174,7 @@ def launch_setup(context):
                 name='teleop_manager_node',
                 namespace=namespace,
                 output='screen',
+                remappings=[public_service_event('moveit')],
                 parameters=[
                     share('so_arm_bringup', 'config', 'follower.yaml'),
                     {
@@ -189,6 +192,8 @@ def launch_setup(context):
                 name='bool_toggle_node',
                 namespace=namespace,
                 output='screen',
+                # It reads the e-stop's events, which the control stack publishes under this name.
+                remappings=[public_service_event('emergency_stop')],
                 parameters=[
                     share('so_arm_bringup', 'config', 'follower.yaml'),
                     {

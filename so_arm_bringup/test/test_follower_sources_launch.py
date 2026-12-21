@@ -32,8 +32,10 @@ import pytest
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState, Joy
+from service_msgs.msg import ServiceEventInfo
+from so_arm_control.utilities.ros import STATE_SERVICE_QOS
 from std_msgs.msg import Bool
-from std_srvs.srv import SetBool
+from std_srvs.srv import SetBool, SetBool_Event
 import tf2_ros
 from visualization_msgs.msg import Marker
 
@@ -206,25 +208,50 @@ class TestFollowerSources(unittest.TestCase):
         finally:
             self._node.destroy_subscription(sub)
 
-    def _button_flips(self, button, topic):
+    def _button_flips(self, button, topic, service):
         before = self._latched(topic)
         self.assertIsNotNone(before, f'no {topic}')
-        self._press(button)
-        self.assertTrue(
-            self._spin_until(lambda: self._latched(topic) is (not before), 15.0),
-            f'button {button} did not flip {topic} from {before}',
+        # Each switch service also reports its calls as introspection events, like the e-stop.
+        events = []
+        sub = self._node.create_subscription(
+            SetBool_Event, f'/{service}/service_event', events.append, STATE_SERVICE_QOS
         )
+        try:
+            self._press(button)
+            self.assertTrue(
+                self._spin_until(lambda: self._latched(topic) is (not before), 15.0),
+                f'button {button} did not flip {topic} from {before}',
+            )
+            self.assertTrue(
+                self._spin_until(
+                    lambda: any(
+                        e.info.event_type == ServiceEventInfo.RESPONSE_SENT
+                        and e.response
+                        and e.response[0].success
+                        for e in events
+                    ),
+                    5.0,
+                ),
+                f'/{service}/service_event reported no successful call',
+            )
+            # Visible: no hidden `_service_event` topic is left, so the Foxglove bridge needs no
+            # include_hidden.
+            topics = {name for name, _ in self._node.get_topic_names_and_types()}
+            self.assertIn(f'/{service}/service_event', topics)
+            self.assertNotIn(f'/{service}/_service_event', topics)
+        finally:
+            self._node.destroy_subscription(sub)
         self._press(button)  # and back
         self.assertTrue(self._spin_until(lambda: self._latched(topic) is before, 15.0))
 
     def test_40_button_a_flips_use_leader(self):
-        self._button_flips(A, 'use_leader_active')
+        self._button_flips(A, 'use_leader_active', 'use_leader')
 
     def test_41_button_y_flips_moveit(self):
-        self._button_flips(Y, 'moveit_active')
+        self._button_flips(Y, 'moveit_active', 'moveit')
 
     def test_42_button_b_flips_the_e_stop(self):
-        self._button_flips(B, 'emergency_stop_active')
+        self._button_flips(B, 'emergency_stop_active', 'emergency_stop')
 
     def test_43_a_stick_moves_the_target_only_while_l1_is_held(self):
         twists = []

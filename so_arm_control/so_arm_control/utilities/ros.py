@@ -12,6 +12,8 @@ from rclpy.qos import (
     QoSProfile,
     ReliabilityPolicy,
 )
+from rclpy.service import Service
+from rclpy.service_introspection import ServiceIntrospectionState
 
 # Best-effort, keep-last-1: realtime command/state streams where a stale sample should just be
 # dropped in favor of the next one, not queued or retried.
@@ -38,9 +40,9 @@ LATCHED_BOOL_QOS = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 
-# Transient-local + reliable so a late-joining subscriber replays the last service call. Used
-# by bool_toggle_node to observe emergency_stop's own introspection events (its only caller -
-# every other toggle watches a plain status_topic instead, see LATCHED_BOOL_QOS above).
+# Transient-local + reliable so a late-joining subscriber replays the last service call. The
+# same profile as the emergency_stop service of sts_hardware_interface, and the one every
+# switch service (`moveit`, `use_leader`) publishes its events with, see enable_service_events.
 STATE_SERVICE_QOS = QoSProfile(
     depth=2,
     reliability=ReliabilityPolicy.RELIABLE,
@@ -48,6 +50,31 @@ STATE_SERVICE_QOS = QoSProfile(
     liveliness=LivelinessPolicy.AUTOMATIC,
     liveliness_lease_duration=Duration(seconds=1),
 )
+
+
+def enable_service_events(service: Service, node: Node) -> None:
+    """
+    Publish the requests and responses of `service` on `<service>/_service_event`.
+
+    The same as sts_hardware_interface does for `/emergency_stop`: a subscriber such as a
+    Foxglove button sees every call and its result, and gets the last one when it connects late
+    (STATE_SERVICE_QOS).
+    """
+    service.configure_introspection(
+        node.get_clock(), STATE_SERVICE_QOS, ServiceIntrospectionState.CONTENTS
+    )
+
+
+def public_service_event(service: str) -> tuple[str, str]:
+    """
+    Return the remapping that makes `<service>/_service_event` a normal, visible topic.
+
+    ROS hides a topic whose last name part starts with an underscore, so a client such as the
+    Foxglove bridge only sees the introspection events with `include_hidden:=true`. Give this
+    remapping to every node that publishes or reads the events of `service` (a relative name,
+    so it follows the node's namespace): they then use `<service>/service_event`.
+    """
+    return (f'{service}/_service_event', f'{service}/service_event')
 
 
 def require_parameter(node: Node, name: str, array: bool = False):

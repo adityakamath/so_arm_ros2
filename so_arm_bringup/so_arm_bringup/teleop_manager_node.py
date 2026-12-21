@@ -35,7 +35,11 @@ import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from so_arm_control.utilities.ros import LATCHED_BOOL_QOS, spin_and_shutdown
+from so_arm_control.utilities.ros import (
+    enable_service_events,
+    LATCHED_BOOL_QOS,
+    spin_and_shutdown,
+)
 from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 
@@ -131,7 +135,9 @@ class TeleopManagerNode(Node):
         self._list_controllers = self.create_client(
             ListControllers, f'{manager}/list_controllers', callback_group=group
         )
-        self.create_service(SetBool, 'moveit', self._on_request, callback_group=group)
+        enable_service_events(
+            self.create_service(SetBool, 'moveit', self._on_request, callback_group=group), self
+        )
         self._moveit_pub = self.create_publisher(Bool, 'moveit_active', LATCHED_BOOL_QOS)
         self._moveit_pub.publish(Bool(data=True))
         self._moveit_stop_pub = self.create_publisher(

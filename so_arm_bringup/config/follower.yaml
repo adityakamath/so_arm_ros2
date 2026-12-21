@@ -25,7 +25,11 @@
 # bool_toggle_node: one Trigger `<name>_toggle` per switch, for the joystick buttons and one-click
 # buttons in Foxglove. follower.launch.py passes `toggles`. The e-stop is served by the hardware
 # interface, outside so_arm_control, so its state is read from the service's introspection events;
-# the other two switches publish their own latched `<name>_active` topic.
+# the other two switches publish their own latched `<name>_active` topic. All three services also
+# publish their calls and results as introspection events on `<service>/service_event` (ROS's
+# hidden `_service_event`, remapped by the launch files), for a client that reads those: the e-stop
+# one comes from the hardware interface, the other two from teleop_manager_node and
+# joint_state_switch_node.
 /**/bool_toggle_node:
   ros__parameters:
     emergency_stop:
