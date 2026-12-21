@@ -32,6 +32,7 @@ from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
 from so_arm_control.utilities import joint_positions, parse_joint_velocity_and_limits
 from so_arm_control.utilities.ros import (
+    enable_service_events,
     LATCHED_BOOL_QOS,
     REALTIME_QOS,
     require_parameter,
@@ -165,7 +166,9 @@ class JointStateSwitchNode(Node):
         # `use_leader`: leader (true) or ext (false).
         self.declare_parameter('initial_use_leader', True)
         self._use_leader = bool(self.get_parameter('initial_use_leader').value)
-        self.create_service(SetBool, 'use_leader', self._on_use_leader)
+        enable_service_events(
+            self.create_service(SetBool, 'use_leader', self._on_use_leader), self
+        )
         self._use_leader_pub = self.create_publisher(Bool, 'use_leader_active', LATCHED_BOOL_QOS)
         self._use_leader_pub.publish(Bool(data=self._use_leader))
 

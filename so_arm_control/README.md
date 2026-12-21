@@ -307,8 +307,8 @@ The small support nodes:
 
 | Node | What it does |
 |------|--------------|
-| `bool_toggle_node` | Turns a joystick button press into a toggle: `/emergency_stop`, `/moveit` and `/use_leader` flip on each press (`<name>_toggle` Triggers), and stay in sync when the services are called from elsewhere |
-| `joint_state_switch_node` | Forwards one of three fixed inputs, speed-limited: `rest` (the watchdog's fallback, highest priority), `leader` or `ext` (`joint_commands_ext`), chosen with the `use_leader` service. It only outputs while `moveit_active` is false |
+| `bool_toggle_node` | Turns a joystick button press into a toggle: `/emergency_stop`, `/moveit` and `/use_leader` flip on each press (`<name>_toggle` Triggers), and stay in sync when the services are called from elsewhere (the e-stop through the events of its service, `emergency_stop/service_event`) |
+| `joint_state_switch_node` | Forwards one of three fixed inputs, speed-limited: `rest` (the watchdog's fallback, highest priority), `leader` or `ext` (`joint_commands_ext`), chosen with the `use_leader` service, which reports its calls as events on `use_leader/service_event`. It only outputs while `moveit_active` is false |
 
 While e-stopped, or while it is not the forwarded input (MoveIt in control, or the leader or `rest` forwarded), `teleop_ik_node` tracks the arm's live pose as its target and publishes it on `joint_commands_ext` as a heartbeat, so releasing e-stop holds the arm where it was left by hand instead of snapping back. In `mujoco` mode, `mujoco_ros2_control`'s own control node runs the simulation instead of `ros2_control_node`, and loads `so_arm_mujoco`'s `config/mujoco_ros2_control_plugins*.yaml` for the simulated `/emergency_stop` and wrist camera.
 

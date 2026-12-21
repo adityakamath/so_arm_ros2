@@ -28,6 +28,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.utilities import make_namespace_absolute, prefix_namespace
 from so_arm_control.utilities import load_config, load_urdf_config, VALID_MODELS
+from so_arm_control.utilities.ros import public_service_event
 import yaml
 
 # Order of the stiffness coefficients in droop_compensator.yaml.
@@ -279,6 +280,7 @@ def launch_setup(context):
             package='mujoco_ros2_control',
             executable='ros2_control_node',
             parameters=[robot_description, control_yaml, *plugin_params, {'use_sim_time': True}],
+            remappings=[public_service_event('emergency_stop')],
             output='both',
         )
     else:
@@ -286,6 +288,8 @@ def launch_setup(context):
             package='controller_manager',
             executable='ros2_control_node',
             parameters=[robot_description, control_yaml, {'use_sim_time': use_sim_time}],
+            # The e-stop service of the hardware interface publishes its events on a visible topic.
+            remappings=[public_service_event('emergency_stop')],
             output='log',
             emulate_tty=True,
             arguments=['--ros-args', '--log-level', 'rclcpp:=ERROR'],

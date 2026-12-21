@@ -253,6 +253,16 @@ The two sources:
 | `robot_description` | `std_msgs/String`, transient-local | The URDF of the running model |
 | `emergency_stop` | `std_srvs/SetBool` | The hardware e-stop (`emergency_stop_toggle` is a `Trigger` that flips it); `emergency_stop_active` is the latched `Bool` status |
 
+- `moveit`, `use_leader` and `emergency_stop` also publish every call and its result as service
+  introspection events (`std_srvs/SetBool_Event`, transient-local, so a client that connects late
+  gets the last call) on `moveit/service_event`, `use_leader/service_event` and
+  `emergency_stop/service_event`. A client that follows a switch through its events, such as a
+  Foxglove button, can read these and needs no `include_hidden:=true` on the `foxglove_bridge`:
+  ROS names the topics `<service>/_service_event`, and the launch files remap them to a name
+  without the underscore. The remap is in `follower.launch.py` and in `control.launch.py` (for the
+  e-stop, which the hardware interface serves). If you start one of these nodes yourself, add
+  `-r moveit/_service_event:=moveit/service_event` (the same for `use_leader`), or read the hidden
+  name. The latched `<name>_active` topics report the same state.
 - Read the measured state from `joint_states` and the URDF from `robot_description`. The URDF
   provides the joint names for pinocchio and works with each model and `6dof:=true`.
 - Dataset recording can use `joint_states` for observations, `/leader/joint_states` or
