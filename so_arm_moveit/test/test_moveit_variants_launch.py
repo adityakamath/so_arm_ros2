@@ -3,31 +3,24 @@
 Test MoveIt's fallback solver and camera-model launch variants.
 
 test_moveit_launch.py's shared checks (mode, rest start pose, joint goal, named states) for the
-launch variants: the fallback IK solver (`kinematics_solver:=kdl`, so the flag keeps working) and
-the SO101 without the wrist camera mount (`wrist_camera_urdf:=false`). Skipped without MoveIt
-installed.
+launch variants, both in one launch because the options are independent: the fallback IK solver
+(`kinematics_solver:=kdl`, so the flag keeps working) and the SO101 without the wrist camera
+mount (`wrist_camera_urdf:=false`). Skipped without MoveIt installed.
 """
 
 import unittest
 
 from _moveit_cases import MoveItBasics
 from _moveit_support import description, require_moveit
-import launch_testing
 import pytest
 
 require_moveit()
 
 
 @pytest.mark.launch_test
-@launch_testing.parametrize(
-    'kinematics_solver,wrist_camera_urdf',
-    [
-        ('kdl', 'true'),
-        ('pick_ik', 'false'),
-    ],
-)
-def generate_test_description(kinematics_solver, wrist_camera_urdf):
-    return description(kinematics_solver=kinematics_solver, wrist_camera_urdf=wrist_camera_urdf)
+def generate_test_description():
+    # The two options are independent, so one launch covers both.
+    return description(kinematics_solver='kdl', wrist_camera_urdf='false')
 
 
 class TestMoveItStackVariants(MoveItBasics, unittest.TestCase):

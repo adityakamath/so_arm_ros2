@@ -27,7 +27,7 @@ from std_srvs.srv import SetBool, SetBool_Event, Trigger
 
 class TestBoolToggleInitialState:
 
-    def test_initial_state_false(self):
+    def _check_initial_state_false(self):
         node = rclpy.create_node('test_bool_toggle_initial_false')
         try:
             toggle = BoolToggle(node, 'test', '/trigger_a', '/target_a', initial_state=False)
@@ -35,13 +35,17 @@ class TestBoolToggleInitialState:
         finally:
             node.destroy_node()
 
-    def test_initial_state_true(self):
+    def _check_initial_state_true(self):
         node = rclpy.create_node('test_bool_toggle_initial_true')
         try:
             toggle = BoolToggle(node, 'test', '/trigger_b', '/target_b', initial_state=True)
             assert toggle._active is True
         finally:
             node.destroy_node()
+
+    def test_initial_state_follows_the_parameter(self):
+        self._check_initial_state_false()
+        self._check_initial_state_true()
 
 
 @pytest.fixture
@@ -263,7 +267,7 @@ class TestCorrelateServiceEvent:
     correlation used by emergency_stop's toggle, its only caller (see the module docstring).
     """
 
-    def test_full_cycle_resolves_to_request_value(self):
+    def _check_full_cycle_resolves_to_request_value(self):
         pending = {}
         assert (
             correlate_service_event(
@@ -280,7 +284,7 @@ class TestCorrelateServiceEvent:
             is True
         )
 
-    def test_failed_response_resolves_to_none(self):
+    def _check_failed_response_resolves_to_none(self):
         pending = {}
         correlate_service_event(_event(ServiceEventInfo.REQUEST_RECEIVED, data=True), pending)
         assert (
@@ -291,7 +295,7 @@ class TestCorrelateServiceEvent:
             is None
         )
 
-    def test_response_without_matching_request_is_ignored(self):
+    def _check_response_without_matching_request_is_ignored(self):
         assert (
             correlate_service_event(
                 _event(ServiceEventInfo.RESPONSE_SENT, success=True),
@@ -300,7 +304,7 @@ class TestCorrelateServiceEvent:
             is None
         )
 
-    def test_distinct_callers_do_not_collide(self):
+    def _check_distinct_callers_do_not_collide(self):
         """Check that simultaneous callers with distinct IDs resolve independently."""
         pending = {}
         correlate_service_event(
@@ -321,7 +325,7 @@ class TestCorrelateServiceEvent:
         )
         assert (first, second) == (True, False)
 
-    def test_pending_dict_is_capped(self):
+    def _check_pending_dict_is_capped(self):
         pending = {}
         for seq in range(20):
             correlate_service_event(
@@ -329,3 +333,10 @@ class TestCorrelateServiceEvent:
                 pending,
             )
         assert len(pending) <= 16
+
+    def test_service_events_are_correlated_per_caller_and_capped(self):
+        self._check_full_cycle_resolves_to_request_value()
+        self._check_failed_response_resolves_to_none()
+        self._check_response_without_matching_request_is_ignored()
+        self._check_distinct_callers_do_not_collide()
+        self._check_pending_dict_is_capped()

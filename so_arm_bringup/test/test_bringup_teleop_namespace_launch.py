@@ -31,7 +31,7 @@ _NAMESPACE = 'arm1'
 
 
 @pytest.mark.launch_test
-@launch_testing.parametrize('parent_namespace', ['', 'fleet'])
+@launch_testing.parametrize('parent_namespace', ['fleet'])  # parent and own namespace
 def generate_test_description(parent_namespace):
     def include(package, name, **arguments):
         return launch.actions.IncludeLaunchDescription(

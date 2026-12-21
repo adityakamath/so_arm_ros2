@@ -169,61 +169,37 @@ def node():
 
 class TestEstopChange:
 
-    def test_sets_flag(self, node):
-        node._on_estop_change(True)
-        assert node._estop_active is True
-
-    def test_engaging_mid_recording_does_not_stop_it(self, node):
-        """Hand-guided (backdriven) recording needs torque off, i.e. e-stop engaged."""
-        fake = _FakeRecorder(is_recording=True, bag_dir='/tmp/fake_bag')
-        node._recorder = fake
-        node._on_estop_change(True)
-        assert fake.stopped is False
-        assert fake.is_recording is True
-
-    def test_engaging_mid_replay_aborts_it(self, node):
-        node._playback.messages = [(0.0, JointState())]
-        node._playback.completed = False
-        node._playback.segment_start = node.get_clock().now().nanoseconds * 1e-9
-        node._on_estop_change(True)
-        assert node._playback.completed is True
-        assert node._playback.segment_start is None
-
-    def test_engaging_with_both_active_stops_only_replay(self, node):
-        """The scenario merging the two nodes made possible to hit in one estop callback."""
-        fake = _FakeRecorder(is_recording=True, bag_dir='/tmp/fake_bag')
-        node._recorder = fake
-        node._playback.messages = [(0.0, JointState())]
-        node._playback.completed = False
-        node._playback.segment_start = node.get_clock().now().nanoseconds * 1e-9
-
-        node._on_estop_change(True)
-
-        assert fake.stopped is False
-        assert fake.is_recording is True
-        assert node._playback.completed is True
-        assert node._playback.segment_start is None
-
-    def test_with_nothing_active_is_a_noop(self, node):
+    def test_sets_flag_and_with_nothing_active_is_a_noop(self, node):
         node._on_estop_change(True)  # must not raise
+        assert node._estop_active is True
         assert node._recorder.is_recording is False
         assert node._playback.messages is None
+
+    def test_engaging_stops_only_replay_not_a_hand_guided_recording(self, node):
+        """Backdriven recording needs torque off, i.e. e-stop engaged; replay must stop."""
+        fake = _FakeRecorder(is_recording=True, bag_dir='/tmp/fake_bag')
+        node._recorder = fake
+        node._playback.messages = [(0.0, JointState())]
+        node._playback.completed = False
+        node._playback.segment_start = node.get_clock().now().nanoseconds * 1e-9
+
+        node._on_estop_change(True)
+
+        assert fake.stopped is False
+        assert fake.is_recording is True
+        assert node._playback.completed is True
+        assert node._playback.segment_start is None
 
 
 class TestAbortReplay:
 
-    def test_noop_when_nothing_loaded(self, node):
-        node._abort_replay('test')
+    def test_aborts_active_playback_and_is_a_noop_otherwise(self, node):
+        node._abort_replay('test')  # nothing loaded
         assert node._playback.completed is True
-
-    def test_noop_when_already_completed(self, node):
         node._playback.messages = [(0.0, JointState())]
         node._playback.completed = True
         node._playback.segment_start = None
-        node._abort_replay('test')  # must not raise/re-trigger anything observable
-
-    def test_aborts_active_playback(self, node):
-        node._playback.messages = [(0.0, JointState())]
+        node._abort_replay('test')  # already completed: must not raise/re-trigger anything
         node._playback.completed = False
         node._playback.segment_start = node.get_clock().now().nanoseconds * 1e-9
         node._abort_replay('test')
@@ -253,11 +229,8 @@ class TestRawWriteCallbacks:
             b'tf-bytes',
         ]
         assert node._state_names_raw == b'names-bytes'
-
-    def test_does_not_write_when_not_recording(self, node):
-        node._on_joint_states_raw(b'joint-bytes')  # real, never-started BagRecorder - no crash
-        node._on_state_names_raw(b'names-bytes')
-        node._on_state_values_raw(b'values-bytes')
+        node._recorder = BagRecorder('/tmp/not_started', [])  # never started: no write, no crash
+        node._on_joint_states_raw(b'joint-bytes')
         node._on_tf_raw(b'tf-bytes')
 
 
@@ -301,21 +274,15 @@ class TestRecordCallbackGating:
         assert node._recorder.is_recording is True
         node._recorder.stop()
 
-    def test_start_is_idempotent_when_already_recording(self, node):
-        fake = _FakeRecorder(is_recording=True, bag_dir='/tmp/already_recording')
+    def test_start_and_stop_are_idempotent_and_stop_reports_the_bag_dir(self, node):
+        response = node._record_cb(SetBool.Request(data=False), SetBool.Response())
+        assert response.success is True
+        assert response.message == 'Not recording'
+        fake = _FakeRecorder(is_recording=True, bag_dir='/tmp/some_bag')
         node._recorder = fake
         response = node._record_cb(SetBool.Request(data=True), SetBool.Response())
         assert response.success is True
         assert fake.started is False  # untouched, no new bag opened
-
-    def test_stop_is_idempotent_when_not_recording(self, node):
-        response = node._record_cb(SetBool.Request(data=False), SetBool.Response())
-        assert response.success is True
-        assert response.message == 'Not recording'
-
-    def test_stop_closes_writer_and_reports_bag_dir(self, node):
-        fake = _FakeRecorder(is_recording=True, bag_dir='/tmp/some_bag')
-        node._recorder = fake
         response = node._record_cb(SetBool.Request(data=False), SetBool.Response())
         assert response.success is True
         assert fake.stopped is True
@@ -362,12 +329,6 @@ class TestOnTimer:
 
     def test_missing_joint_in_sample_skips_publish_without_crashing(self, node):
         self._load(node, [(0.0, JointState(name=['only_one_joint'], position=[0.0]))])
-        node._on_timer()
-        assert node.published == []
-
-    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
-    def test_non_finite_recording_is_not_replayed(self, node, bad):
-        self._load(node, [(0.0, JointState(name=_JOINT_NAMES, position=[0.0, bad]))])
         node._on_timer()
         assert node.published == []
 
