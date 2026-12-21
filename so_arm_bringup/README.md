@@ -402,7 +402,7 @@ The `launch_testing` tests start the real stack on the mock STS hardware (`use_m
 `test_six_dof_launch.py` exercises both normal and 6DOF SO101 in teleop and MoveIt
 modes, including motor IDs, controller selection, wrist motion and namespaced
 emergency-stop services. With the native MuJoCo ROS packages
-installed, run the full 12-case matrix headlessly using
+installed, run the full matrix of mock and MuJoCo cases headlessly using
 `PYTHONPATH=../../so_arm_control/test:$PYTHONPATH SO_ARM_TEST_MUJOCO=1 launch_test test_six_dof_launch.py` from the test directory.
 It uses mock or simulated hardware only. The known MoveIt shutdown segfault is
 reported as a skipped process-exit check; motion checks still run.
@@ -429,7 +429,7 @@ import-order exceptions preserve the NumPy ABI setup or optional-dependency chec
 
 Each package's README has its exact commands. Pytest finds shared test helpers through `pyproject.toml`; for direct `launch_test` invocations, add `so_arm_control/test` to `PYTHONPATH` (using its path relative to your working directory). Run one test file per `pytest` invocation, as CI does: pinocchio and python-fcl need incompatible numpy ABIs, and each launch test owns the ROS graph while it runs. The `launch_testing` pytest plugin needs `pytest<8` (see `requirements-dev.txt`). The MoveIt tests skip themselves when MoveIt isn't installed.
 
-CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:jazzy` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](../so_arm_control/README.md#controller-modes), `follower.launch.py` with `teleop.launch.py` (with and without a `namespace`), the follower's sources (no leader or no `joint_commands_ext` means rest), the SO100 as well as the SO101, and `so_arm_moveit` end to end. The tests run as four parallel jobs, each in its own container: `unit` (every test file that is not a launch test) and the `*_launch.py` files of `so_arm_control`, `so_arm_bringup` and `so_arm_moveit`. Keep logic in unit tests; a launch test takes 10 to 60 seconds.
+CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests inside the `ros:jazzy` container. Besides unit and config tests, `launch_testing` integration tests bring up the real stack on the mock STS hardware (`use_mock:=true`): the control stack in each [controller mode](../so_arm_control/README.md#controller-modes), `follower.launch.py` with `teleop.launch.py` (with and without a `namespace`), the follower's sources (no leader or no `joint_commands_ext` means rest), and `so_arm_moveit` end to end. The tests run as four parallel jobs, each in its own container: `unit` (every test file that is not a launch test) and the `*_launch.py` files of `so_arm_control`, `so_arm_bringup` and `so_arm_moveit`. Keep logic in unit tests; a launch test takes 10 to 60 seconds.
 
 ## Design
 

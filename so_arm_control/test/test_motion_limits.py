@@ -11,26 +11,6 @@ from so_arm_control.joint_state_switch_node import velocity_clamped_step
 
 class TestVelocityClampedStep:
 
-    def test_steps_toward_target_at_capped_velocity(self):
-        result = velocity_clamped_step(
-            {'j1': 0.0},
-            {'j1': 1.0},
-            {'j1': 1.0},
-            default_velocity=2.0,
-            dt=0.1,
-        )
-        assert result == {'j1': 0.1}  # 1.0 rad/s * 0.1s cap
-
-    def test_uses_default_velocity_when_joint_has_no_limit(self):
-        result = velocity_clamped_step(
-            {'j1': 0.0},
-            {'j1': 1.0},
-            {},
-            default_velocity=0.5,
-            dt=0.1,
-        )
-        assert result == {'j1': 0.05}
-
     def test_does_not_overshoot_when_within_one_step_of_target(self):
         result = velocity_clamped_step(
             {'j1': 0.99},

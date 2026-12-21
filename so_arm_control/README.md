@@ -316,7 +316,7 @@ While e-stopped, or while it is not the forwarded input (MoveIt in control, or t
 
 **Start-pose margin.** The `rest` values are commanded, not where the arm settles: the elbow overshoots a command by about 0.018 rad, so it is commanded to -1.55 to land near -1.57, where the collision model has clearance.
 
-**Tests.** Unit and config tests cover the collision-checked bridge and the FCL self-collision checker (both models), the IK solver and motion limits, the toggle logic, launch arguments, namespace and TF-prefix behavior in the launch files, and that the yaml configs agree with each other (joint names, topics, every controller mode naming declared, non-conflicting controllers). One file per `pytest` invocation because pinocchio and python-fcl need incompatible numpy ABIs. `launch_testing` tests (`test_control_launch.py`, `test_control_so100_launch.py`, `test_controller_mode_moveit_launch.py`) check which controllers are active in each mode.
+**Tests.** Unit and config tests cover the collision-checked bridge and the FCL self-collision checker, the IK solver and motion limits, the toggle logic, launch arguments, namespace and TF-prefix behavior in the launch files, and that the yaml configs agree with each other (joint names, topics, every controller mode naming declared, non-conflicting controllers). One file per `pytest` invocation because pinocchio and python-fcl need incompatible numpy ABIs. The `launch_testing` test `test_control_launch.py` checks which controllers are active in the default mode; `so_arm_moveit`'s launch tests check the `moveit` mode.
 
 
 Teleop waits for complete joint feedback and holds the seeded joint command until a nonzero

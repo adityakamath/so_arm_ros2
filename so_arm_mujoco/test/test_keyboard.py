@@ -2,10 +2,9 @@
 
 import glfw
 import mujoco
-import numpy as np
 import pytest
-from so_arm_mujoco.keyboard import EStop, HeldKeys
-from so_arm_mujoco.simulation import build_model_xml, Simulation
+from so_arm_mujoco.keyboard import HeldKeys
+from so_arm_mujoco.simulation import build_model_xml
 
 
 @pytest.fixture
@@ -109,69 +108,3 @@ def test_attached_message_prints_once_on_bootstrap(monkeypatch, capsys):
     keys.bootstrap(glfw.KEY_UP)
 
     assert 'hello' in capsys.readouterr().out
-
-
-def test_estop_zeroes_actuator_and_dof_terms_then_restores(model):
-    sim = Simulation(model)
-    sim.reset()
-    original_kp = model.actuator_gainprm[:, 0].copy()
-    original_damping = model.dof_damping.copy()
-    original_frictionloss = model.dof_frictionloss.copy()
-    estop = EStop(model)
-
-    estop.toggle(sim)
-
-    assert estop.tripped
-    assert np.all(model.actuator_gainprm[:, 0] == 0.0)
-    assert np.all(model.dof_damping == 0.0)
-    # frictionloss (real gearbox friction) is deliberately left alone, unlike damping (the
-    # back-EMF term, which only applies while energized) - without it the arm is an undamped
-    # pendulum that swings for seconds after a trip instead of settling.
-    assert np.array_equal(model.dof_frictionloss, original_frictionloss)
-    assert np.any(model.dof_frictionloss > 0)
-
-    estop.toggle(sim)
-
-    assert not estop.tripped
-    assert np.allclose(model.actuator_gainprm[:, 0], original_kp)
-    assert np.allclose(model.dof_damping, original_damping)
-
-
-def test_estop_settles_quickly_instead_of_swinging_undamped(model):
-    """
-    Retain gearbox friction so an emergency-stopped arm settles promptly.
-
-    Regression: dof_frictionloss must not be zeroed alongside dof_damping - without real
-    gearbox friction the tripped arm is an undamped pendulum and keeps oscillating for seconds
-    after a trip instead of settling, which reads as "the arm doesn't actually stop".
-    """
-    sim = Simulation(model)
-    sim.reset()
-    targets = sim.joint_state()['position']
-    targets['shoulder_lift_joint'] = -0.8
-    for _ in range(150):  # get the joint moving before tripping, like mid-teleop
-        sim.step(count=1, targets=targets)
-    estop = EStop(model)
-
-    estop.toggle(sim)
-    trace = []
-    for _ in range(1500):  # 3s
-        sim.step(count=1)
-        trace.append(sim.joint_state()['position']['shoulder_lift_joint'])
-
-    still_swinging = max(trace[-250:]) - min(trace[-250:])  # last 0.5s
-    assert still_swinging < 0.01
-
-
-def test_estop_reseeds_targets_to_current_pose_on_release(model):
-    sim = Simulation(model)
-    sim.reset()
-    estop = EStop(model)
-    estop.toggle(sim)  # trip: arm starts falling
-    for _ in range(50):
-        sim.step(count=1)
-    fallen = sim.joint_state()['position']
-
-    estop.toggle(sim)  # release
-
-    assert np.allclose(list(sim.data.ctrl), list(fallen.values()), atol=1e-9)

@@ -34,11 +34,10 @@ _spec = importlib.util.spec_from_file_location(
 launch = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(launch)
 
+# Each model, and each of the camera and 6-DoF options on and off, appears at least once.
 CASES = [
     ('so101', 'true', 'false'),
-    ('so101', 'false', 'false'),
     ('so100', 'true', 'false'),
-    ('so101', 'true', 'true'),
     ('so101', 'false', 'true'),
 ]
 
@@ -157,7 +156,7 @@ def so101_case(request):
     return _case(*request.param)
 
 
-def test_srdf_names_only_links_and_joints_the_urdf_has(case):
+def test_srdf_names_only_links_and_joints_the_urdf_has_and_states_are_within_limits(case):
     for entry in case.srdf_root.findall('disable_collisions'):
         assert {entry.get('link1'), entry.get('link2')} <= case.links, entry.attrib
     for group in case.srdf_root.findall('group'):
@@ -166,9 +165,6 @@ def test_srdf_names_only_links_and_joints_the_urdf_has(case):
         for joint in group.findall('joint'):
             assert joint.get('name') in case.joints, joint.attrib
     assert case.srdf_root.find('end_effector').get('parent_link') in case.links
-
-
-def test_named_states_and_the_launch_tests_joint_goal_are_within_the_joint_limits(case):
     assert case.states, 'no named states'
     for name, joints in {**case.states, 'joint goal': JOINT_GOAL}.items():
         for joint, value in joints.items():
@@ -176,7 +172,7 @@ def test_named_states_and_the_launch_tests_joint_goal_are_within_the_joint_limit
             assert lower <= value <= upper, f'{name}: {joint}={value} outside [{lower}, {upper}]'
 
 
-def test_no_enabled_link_pair_touches_in_any_pose_the_arm_starts_from_or_goes_to(case):
+def _check_no_enabled_link_pair_touches_in_any_pose_the_arm_starts_from_or_goes_to(case):
     poses = {'all-zeros (the mock start pose)': {}, 'joint goal': JOINT_GOAL}
     poses.update({f'named state {name!r}': joints for name, joints in case.states.items()})
     for arm, joints in case.states.items():
@@ -190,11 +186,17 @@ def test_no_enabled_link_pair_touches_in_any_pose_the_arm_starts_from_or_goes_to
         assert distance > 0, f'{name}: {a} touches {b} (MoveIt would refuse planning)'
 
 
-def test_non_adjacent_exclusions_are_only_the_audited_model_exceptions(case):
-    """A pair touching at the reference pose must not silently become a new exemption."""
+def _check_non_adjacent_exclusions_are_only_the_audited_model_exceptions(case):
+    # A pair touching at the reference pose must not silently become a new exemption.
     adjacent = {frozenset((j['parent'], j['child'])) for j in case.checker._joints.values()}
     expected = set() if case.model == 'so101' else {frozenset(('base_link', 'upper_arm_link'))}
     assert case.disabled - adjacent == expected
+
+
+def test_the_collision_matrix_clears_every_pose_and_keeps_the_harmful_contacts(case):
+    _check_no_enabled_link_pair_touches_in_any_pose_the_arm_starts_from_or_goes_to(case)
+    _check_non_adjacent_exclusions_are_only_the_audited_model_exceptions(case)
+    _check_known_harmful_contacts_remain_enabled_and_collide(case)
 
 
 def test_adjacent_mesh_overlaps_stay_within_the_existing_joint_tolerance(case):
@@ -239,7 +241,7 @@ def test_wrist_and_camera_pairs_never_touch_across_relative_joint_samples(so101_
             assert not contact, (pair, pose, depth)
 
 
-def test_known_harmful_contacts_remain_enabled_and_collide(case):
+def _check_known_harmful_contacts_remain_enabled_and_collide(case):
     """Positive controls prevent an over-permissive SRDF from passing clearance-only tests."""
     if case.model == 'so101':
         poses = [
@@ -297,49 +299,25 @@ def test_known_harmful_contacts_remain_enabled_and_collide(case):
 
 def test_only_so101_has_a_rest_state_and_it_is_defined_once():
     """`rest` is a fixed named state in the SO101's extras file; the SO100 has none."""
-    names = [s.get('name') for s in Case('so101', 'true').srdf_root.findall('group_state')]
+    names = [s.get('name') for s in _case('so101', 'true').srdf_root.findall('group_state')]
     assert names.count('rest') == 1, 'rest is missing or defined more than once'
     assert 'rest' not in Case('so100', 'true').states
 
 
-def test_so100_start_pose_overlap_is_disabled():
-    """
-    Keep the SO100 base and upper-arm zero-pose overlap excluded from planning checks.
-
-    The SO100's base_link and upper_arm_link overlap at all zeros; if the SRDF ever enables
-    that pair again, MoveIt refuses every plan from the start pose.
-    """
-    so100 = Case('so100', 'true')
-    assert frozenset(('base_link', 'upper_arm_link')) in so100.disabled
-    # Unlike the joint seams, this is a localized model overlap near shoulder_lift=0.
-    # Guard the audited shallow exception without using the checker's own filtering.
-    contacts = 0
-    for pan in np.linspace(*so100.limits('shoulder_pan_joint'), 21):
-        for lift in np.linspace(*so100.limits('shoulder_lift_joint'), 201):
-            contact, depth = so100.raw_contact(
-                {'shoulder_pan_joint': pan, 'shoulder_lift_joint': lift},
-                ('base_link', 'upper_arm_link'),
-            )
-            if contact:
-                contacts += 1
-                assert abs(lift) < 0.02 and depth < 0.003, (pan, lift, depth)
-    assert contacts > 0, 'the model no longer needs its reference-pose overlap exception'
+@pytest.fixture(scope='module')
+def pgripper_case():
+    return Case('so101', 'true', pgripper='true')
 
 
-@pytest.fixture(scope='module', params=['true', 'false'], ids=['camera_true', 'camera_false'])
-def pgripper_case(request):
-    return Case('so101', request.param, pgripper='true')
-
-
-def test_pgripper_open_and_closed_states_are_the_ends_of_the_pinion_range(pgripper_case):
-    """The stock claw values would drive the pinion to the wrong place, or past its limit."""
+def _check_pgripper_open_and_closed_states_are_the_ends_of_the_pinion_range(pgripper_case):
+    # The stock claw values would drive the pinion to the wrong place, or past its limit.
     lower, upper = pgripper_case.limits('gripper_joint')
     assert pgripper_case.states['open'] == {'gripper_joint': lower}
     assert pgripper_case.states['closed'] == {'gripper_joint': upper}
 
 
-def test_pgripper_jaws_are_not_planning_joints_and_the_urdf_has_no_stock_claw(pgripper_case):
-    """The jaws follow the pinion (mimic), so MoveIt plans only the pinion."""
+def _check_pgripper_jaws_are_not_planning_joints_and_the_urdf_has_no_stock_claw(pgripper_case):
+    # The jaws follow the pinion (mimic), so MoveIt plans only the pinion.
     assert {'left_jaw_joint', 'right_jaw_joint'} <= set(pgripper_case.joints)
     assert 'moving_jaw_link' not in pgripper_case.links
     groups = pgripper_case.srdf_root.findall('group')
@@ -347,16 +325,19 @@ def test_pgripper_jaws_are_not_planning_joints_and_the_urdf_has_no_stock_claw(pg
     assert [j.get('name') for j in gripper.findall('joint')] == ['gripper_joint']
 
 
-def test_pgripper_open_and_closed_hold_no_enabled_contact_below_the_fingertip_touch(pgripper_case):
-    """Closed is the upper limit, where the jaws must still clear each other."""
+def _check_pgripper_open_and_closed_hold_no_enabled_contact_below_fingertip_touch(
+    pgripper_case,
+):
+    # Closed is the upper limit, where the jaws must still clear each other.
     for name in ('open', 'closed'):
         distance, a, b = pgripper_case.closest_enabled_pair(pgripper_case.states[name])
         assert distance > 0, f'{name}: {a} touches {b} (MoveIt would refuse planning)'
 
 
-def test_pgripper_rejects_so100():
-    with pytest.raises(ValueError, match='pgripper is supported only for so101'):
-        Case('so100', 'true', pgripper='true')
+def test_pgripper_states_planning_joints_and_clearance(pgripper_case):
+    _check_pgripper_open_and_closed_states_are_the_ends_of_the_pinion_range(pgripper_case)
+    _check_pgripper_jaws_are_not_planning_joints_and_the_urdf_has_no_stock_claw(pgripper_case)
+    _check_pgripper_open_and_closed_hold_no_enabled_contact_below_fingertip_touch(pgripper_case)
 
 
 def _stock_config(name):

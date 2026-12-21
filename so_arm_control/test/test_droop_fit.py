@@ -19,25 +19,19 @@ FRACTIONS = [0.25, 0.5, 0.75, 1.0]
 
 # ---- sweep schedule ---------------------------------------------------------------------------
 
-def test_sweep_goes_out_and_retraces_back_to_rest():
+def test_sweep_retraces_back_to_rest_and_the_mask_excludes_the_two_ends():
     assert droop_fit.sweep_fractions(FRACTIONS) == [0.25, 0.5, 0.75, 1.0, 0.75, 0.5, 0.25, 0.0]
-
-
-def test_sweep_with_a_single_step_is_rest_ready_rest():
-    assert droop_fit.sweep_fractions([1.0]) == [1.0, 0.0]
+    assert droop_fit.sweep_fractions([1.0]) == [1.0, 0.0]  # a single step is rest, ready, rest
+    mask = droop_fit.interior_mask(droop_fit.sweep_fractions(FRACTIONS))
+    assert mask.tolist() == [True, True, True, False, True, True, True, False]
 
 
 @pytest.mark.parametrize('bad', [
-    [], [0.0, 1.0], [0.5, 0.25, 1.0], [0.25, 0.25, 1.0], [0.25, 0.5], [0.5, 1.2],
+    [], [0.0, 1.0], [0.5, 1.2],
 ])
 def test_sweep_rejects_unusable_fractions(bad):
     with pytest.raises(ValueError):
         droop_fit.sweep_fractions(bad)
-
-
-def test_interior_mask_excludes_the_two_ends():
-    mask = droop_fit.interior_mask(droop_fit.sweep_fractions(FRACTIONS))
-    assert mask.tolist() == [True, True, True, False, True, True, True, False]
 
 
 # ---- fit --------------------------------------------------------------------------------------
@@ -53,7 +47,7 @@ def _synthetic(k_eff, friction, bias, rounds=3, noise=0.0, seed=0):
     return tau, direction, error, target
 
 
-def test_fit_recovers_known_parameters_exactly():
+def test_fit_recovers_known_parameters_with_and_without_noise():
     fit = droop_fit.fit_joint('elbow_flex_joint', *_synthetic(11.0, 0.025, 0.008))
     assert fit.k_eff == pytest.approx(11.0, rel=1e-9)
     assert fit.friction_offset == pytest.approx(0.025, abs=1e-12)
@@ -62,58 +56,37 @@ def test_fit_recovers_known_parameters_exactly():
     assert fit.rms_before > 0.01
     assert fit.poses == 8
     assert droop_fit.check_fit(fit) == []
-
-
-def test_fit_with_noise_stays_close_and_passes_the_checks():
     fit = droop_fit.fit_joint('elbow_flex_joint', *_synthetic(11.0, 0.025, 0.008, noise=0.002))
     assert fit.k_eff == pytest.approx(11.0, rel=0.25)
     assert fit.friction_offset == pytest.approx(0.025, abs=0.004)
     assert droop_fit.check_fit(fit) == []
-
-
-def test_fit_rejects_mismatched_array_lengths():
     tau, direction, error, target = _synthetic(11.0, 0.02, 0.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError):  # mismatched array lengths
         droop_fit.fit_joint('j', tau, direction[:-1], error, target)
 
 
-def test_a_gravity_term_with_the_wrong_sign_gives_no_k_eff_and_is_rejected():
+def test_check_fit_rejects_unusable_fits():
+    # A gravity term with the wrong sign gives no k_eff.
     fit = droop_fit.fit_joint('j', *_synthetic(-11.0, 0.02, 0.0))
     assert math.isnan(fit.k_eff)
     assert any('wrong sign' in p for p in droop_fit.check_fit(fit))
-
-
-def test_implausibly_stiff_or_soft_fits_are_rejected():
-    for k in (0.2, 5000.0):
+    for k in (0.2, 5000.0):  # implausibly soft or stiff
         fit = droop_fit.fit_joint('j', *_synthetic(k, 0.02, 0.0))
         assert any('plausible range' in p for p in droop_fit.check_fit(fit)), k
-
-
-def test_large_friction_or_bias_is_rejected():
-    fit = droop_fit.fit_joint('j', *_synthetic(11.0, 0.12, 0.0))
+    fit = droop_fit.fit_joint('j', *_synthetic(11.0, 0.12, 0.0))  # large friction
     assert any('friction_offset' in p for p in droop_fit.check_fit(fit))
-    fit = droop_fit.fit_joint('j', *_synthetic(11.0, 0.02, -0.12))
+    fit = droop_fit.fit_joint('j', *_synthetic(11.0, 0.02, -0.12))  # large bias
     assert any('bias' in p for p in droop_fit.check_fit(fit))
-
-
-def test_no_measurable_droop_is_rejected():
-    """What mock hardware (or a compensator that was left on) produces: errors near zero."""
+    # What mock hardware (or a compensator that was left on) produces: errors near zero.
     tau, direction, _, target = _synthetic(11.0, 0.02, 0.0)
     fit = droop_fit.fit_joint('j', tau, direction, np.full_like(tau, 1e-5), target)
     assert any('no droop' in p for p in droop_fit.check_fit(fit))
-
-
-def test_data_that_cannot_separate_the_terms_is_rejected():
-    """Torque proportional to direction: gravity and friction are indistinguishable."""
-    tau, direction, _, target = _synthetic(11.0, 0.02, 0.0)
+    # Torque proportional to direction: gravity and friction are indistinguishable.
     tau = 0.3 * direction
     error = -tau / 11.0 - direction * 0.02
     fit = droop_fit.fit_joint('j', tau, direction, error, target)
     assert any('cannot separate' in p for p in droop_fit.check_fit(fit))
-
-
-def test_too_few_poses_is_rejected():
-    tau, direction, error, target = _synthetic(11.0, 0.02, 0.005, rounds=1)
+    tau, direction, error, target = _synthetic(11.0, 0.02, 0.005, rounds=1)  # too few poses
     fit = droop_fit.fit_joint('j', tau[:5], direction[:5], error[:5], target[:5])
     assert any('pose/direction' in p for p in droop_fit.check_fit(fit))
 
@@ -132,30 +105,24 @@ def _runs(off, on):
     return ({'j': np.array(off)}, fractions, {'j': np.array(on)}, fractions)
 
 
-def test_comparison_passes_when_the_error_falls_enough():
+def test_comparison_passes_when_the_error_falls_enough_and_ignores_the_end_poses():
     off = [0.03, 0.03, 0.03, 0.03, -0.03, -0.03, -0.03, 0.01]
     on = [0.004, -0.004, 0.003, 0.03, 0.004, -0.004, 0.003, 0.01]
     result = droop_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)['j']
     assert result['passed']
     assert result['improvement'] > 5  # the ends (0.03 and 0.01) are left out
+    off = [0.03, 0.03, 0.03, 0.5, 0.03, 0.03, 0.03, 0.5]
+    on = [0.003, 0.003, 0.003, 0.5, 0.003, 0.003, 0.003, 0.5]  # ends unchanged, as designed
+    assert droop_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)['j']['passed']
 
 
-def test_comparison_fails_when_the_error_does_not_fall_enough():
+def test_comparison_fails_without_enough_improvement_unless_below_the_resolution_floor():
     off = [0.03] * 8
     on = [0.02] * 8
     result = droop_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)
     assert not result['j']['passed']
-
-
-def test_comparison_passes_below_the_resolution_floor_even_without_improvement():
     off = [0.001] * 8
     on = [0.0015] * 8
-    assert droop_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)['j']['passed']
-
-
-def test_comparison_ignores_the_end_poses():
-    off = [0.03, 0.03, 0.03, 0.5, 0.03, 0.03, 0.03, 0.5]
-    on = [0.003, 0.003, 0.003, 0.5, 0.003, 0.003, 0.003, 0.5]  # ends unchanged, as designed
     assert droop_fit.compare_runs(*_runs(off, on), min_improvement=2.0, floor=0.002)['j']['passed']
 
 

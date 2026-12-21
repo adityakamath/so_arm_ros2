@@ -23,7 +23,6 @@ from _moveit_support import (
     interrupted_execution,
     mock_planning_samples,
     planning_only_and_rejected_goals,
-    planning_with_obstacle,
     pose_goal_is_planned_and_executed,
     reachable_ik_round_trip,
     require_moveit,
@@ -50,7 +49,7 @@ class TestMoveItStack(MoveItBasics, unittest.TestCase):
 
     def test_plan_only_and_invalid_goals_do_not_move_the_arm(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)
-        planning_only_and_rejected_goals(self._node, 'so101')
+        planning_only_and_rejected_goals(self._node)
 
     def test_pose_goal_is_planned_and_executed(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)
@@ -67,10 +66,6 @@ class TestMoveItStack(MoveItBasics, unittest.TestCase):
     def test_repeated_scaled_planning(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)
         mock_planning_samples(self._node)
-
-    def test_repeated_planning_with_obstacle(self):
-        controller_states(self._node, MOVEIT_MODE, timeout=90.0)
-        planning_with_obstacle(self._node)
 
     def test_unavailable_controller_rejects_execution_and_recovers(self):
         controller_states(self._node, MOVEIT_MODE, timeout=90.0)

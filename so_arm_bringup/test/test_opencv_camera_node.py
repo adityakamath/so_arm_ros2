@@ -33,26 +33,35 @@ _name_counter = itertools.count()
 
 class TestParseIndexOrPath:
 
-    def test_digit_string_becomes_int_index(self):
+    def _check_digit_string_becomes_int_index(self):
         assert _parse_index_or_path('0') == 0
         assert _parse_index_or_path('2') == 2
 
-    def test_negative_digit_string_becomes_int(self):
+    def _check_negative_digit_string_becomes_int(self):
         assert _parse_index_or_path('-1') == -1
 
-    def test_device_path_stays_a_string(self):
+    def _check_device_path_stays_a_string(self):
         assert _parse_index_or_path('/dev/video0') == '/dev/video0'
+
+    def test_digits_become_an_index_and_a_device_path_stays_a_string(self):
+        self._check_digit_string_becomes_int_index()
+        self._check_negative_digit_string_becomes_int()
+        self._check_device_path_stays_a_string()
 
 
 class TestBackends:
 
-    def test_empty_and_any_both_map_to_cap_any(self):
+    def _check_empty_and_any_both_map_to_cap_any(self):
         assert _BACKENDS[''] == cv2.CAP_ANY
         assert _BACKENDS['any'] == cv2.CAP_ANY
 
-    def test_v4l2_and_avfoundation_map_to_their_own_constants(self):
+    def _check_v4l2_and_avfoundation_map_to_their_own_constants(self):
         assert _BACKENDS['v4l2'] == cv2.CAP_V4L2
         assert _BACKENDS['avfoundation'] == cv2.CAP_AVFOUNDATION
+
+    def test_backend_names_map_to_their_constants(self):
+        self._check_empty_and_any_both_map_to_cap_any()
+        self._check_v4l2_and_avfoundation_map_to_their_own_constants()
 
 
 class TestLoadCameraInfo:

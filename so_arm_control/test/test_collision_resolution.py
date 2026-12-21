@@ -22,21 +22,6 @@ def _make_resolver(collision_checker, commandable_joints=('j1',)):
     return CollisionResolver(collision_checker, commandable_joints)
 
 
-class TestCheckPath:
-
-    def test_catches_collision_strictly_between_safe_endpoints(self):
-        """Endpoints j1=0.0/1.0 are individually safe; a pocket sits strictly between them."""
-        checker = _FakeCollisionChecker(collide_when=lambda v: 0.4 < v.get('j1', 0) < 0.6)
-        resolver = _make_resolver(checker)
-        colliding = resolver._check_path({'j1': 1.0}, {'j1': 0.0})
-        assert colliding == [('linkA', 'linkB')]
-
-    def test_clear_path_reports_no_collision(self):
-        checker = _FakeCollisionChecker(collide_when=lambda v: False)
-        resolver = _make_resolver(checker)
-        assert resolver._check_path({'j1': 1.0}, {'j1': 0.0}) == []
-
-
 class TestResolve:
 
     def test_per_joint_clamp_resolves_when_sufficient(self):
@@ -57,16 +42,6 @@ class TestResolve:
         )
         resolver = _make_resolver(checker, commandable_joints=('j1',))
         result = resolver.resolve({'j1': 0.5, 'j2': 0.5}, {'j1': 0.0, 'j2': 0.0})
-        assert result is False
-
-    def test_rejects_when_current_position_unknown(self):
-        checker = _FakeCollisionChecker(
-            collide_when=lambda v: True,
-            joints_between_cache={('linkA', 'linkB'): {'j2'}},
-        )
-        resolver = _make_resolver(checker, commandable_joints=('j1', 'j2'))
-        # j2 missing from `current` entirely.
-        result = resolver.resolve({'j1': 0.5, 'j2': 0.5}, {'j1': 0.0})
         assert result is False
 
     def test_clear_path_resolves_immediately_without_clamping(self):

@@ -51,6 +51,8 @@ CONFIGS = {}
 for hardware in HARDWARE:
     for dof in (5, 6):
         for mode in ('teleop', 'moveit'):
+            if (dof, mode) == (5, 'moveit'):
+                continue  # test_moveit_launch.py runs the 5-DoF MoveIt stack
             CONFIGS[f'{hardware}_{dof}_{mode}'] = {
                 'hardware': hardware,
                 'six_dof': dof == 6,
@@ -444,7 +446,7 @@ class TestProcessExit(unittest.TestCase):
                 known_teardown_crashes.append(f'{info.process_name} ({reason})')
                 continue
             # joy_teleop (not our code) exits 1 when its SIGINT handler calls rclpy.shutdown()
-            # after rclpy's own handler did; see test_teleop_launch.py in so_arm_control.
+            # after rclpy's own handler did; see test_follower_sources_launch.py.
             allowable = [0, -2, 1] if info.process_name.startswith('joy_teleop-') else [0, -2]
             self.assertIn(
                 info.returncode, allowable, f'{info.process_name} exited with {info.returncode}'

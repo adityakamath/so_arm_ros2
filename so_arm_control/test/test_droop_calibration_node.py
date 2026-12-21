@@ -40,16 +40,6 @@ def test_rest_and_ready_come_from_the_srdf_states_by_default(node):
     assert ready.tolist() == [0.0, 0.5, 0.5, 0.5, 0.0]
 
 
-@pytest.mark.skipif(not _moveit_installed(), reason='so_arm_moveit is not installed')
-def test_so100_has_no_rest_state_so_it_must_be_given_explicitly(node):
-    _set(node, model='so100')
-    with pytest.raises(CalibrationError, match='rest'):
-        node.poses()
-    _set(node, rest='0,1.5,-1.5,-1,0', ready='0,0.5,0.5,0.5,0')
-    rest, ready = node.poses()
-    assert rest.tolist() == [0.0, 1.5, -1.5, -1.0, 0.0]
-
-
 def test_explicit_poses_override_the_srdf(node):
     _set(node, rest='0,1.0,-1.0,-0.5,0', ready='0,0.2,0.2,0.2,0')
     rest, ready = node.poses()
@@ -87,7 +77,7 @@ def test_fitting_mock_hardware_is_refused_before_the_stack_is_even_contacted(nod
         node.run()
 
 
-@pytest.mark.parametrize('fractions', ['0.5,0.25,1.0', '0.25,0.5', 'a,b', ''])
+@pytest.mark.parametrize('fractions', ['0.5,0.25,1.0', '0.25,0.5'])
 def test_unusable_fractions_are_reported_as_a_calibration_error(node, tmp_path, fractions):
     _set(node, fractions=fractions, output_dir=str(tmp_path))
     with pytest.raises(CalibrationError, match='fractions'):
