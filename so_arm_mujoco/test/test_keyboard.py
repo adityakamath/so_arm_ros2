@@ -108,4 +108,3 @@ def test_attached_message_prints_once_on_bootstrap(monkeypatch, capsys):
     keys.bootstrap(glfw.KEY_UP)
 
     assert 'hello' in capsys.readouterr().out
-

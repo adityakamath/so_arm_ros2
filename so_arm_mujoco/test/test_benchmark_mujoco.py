@@ -38,4 +38,3 @@ def test_main_writes_json_report(tmp_path):
     rows = json.loads(output.read_text())
     assert rows
     assert all(row['model'] == 'so101' for row in rows)
-

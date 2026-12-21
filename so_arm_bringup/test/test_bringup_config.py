@@ -132,9 +132,6 @@ class TestRecordReplayYaml:
         """
         assert self.params['recordings_dir'] == 'src://so_arm_ros2/so_arm_bringup/recordings'
 
-
-# ── launch argument surface ───────────────────────────────────────────────────
-
     def test_record_replay_yaml_is_complete_namespaced_and_in_step_with_the_other_configs(self):
         self._check_required_keys_present()
         self._check_topics_are_relative_for_namespace_support()
@@ -145,6 +142,9 @@ class TestRecordReplayYaml:
         self._check_publish_rate_matches_control_yaml_update_rate()
         self._check_recordings_dir_points_at_own_package()
         _check_six_dof_record_replay_joints_are_the_stock_ones_with_yaw()
+
+
+# ── launch argument surface ───────────────────────────────────────────────────
 
 
 def _follower_actions(**arguments):

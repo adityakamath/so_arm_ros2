@@ -52,6 +52,7 @@ class TestLoadLatest:
         assert ok is False
         assert 'No recordings' in message
 
+
 class TestAdvance:
 
     def _samples(self):
