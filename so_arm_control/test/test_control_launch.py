@@ -126,26 +126,19 @@ class TestControlStackComesUp(unittest.TestCase):
         self.assertIsNotNone(msg, '/joint_states never published')
         self.assertTrue(set(_JOINT_NAMES) <= set(msg.name))
 
-    def test_teleop_mode_controllers_become_active(self):
-        """Check that the default teleop controller becomes active for all bridge joints."""
+    def test_teleop_mode_controllers_are_active_and_the_moveit_ones_are_not(self):
+        """
+        Check that the default teleop controller owns the bridge joints.
+
+        The MoveIt controllers command the same joints as so_arm_controller, so they must be
+        loaded but inactive in the default mode - that is what keeps teleop, record/replay and
+        the bridge unaffected.
+        """
         want = {
             'joint_state_broadcaster': 'active',
             'state_interfaces_broadcaster': 'active',
             'so_arm_controller': 'active',
             'droop_compensator': 'active',
-        }
-        states = controller_states(self._node, want=want)
-        for name, state in want.items():
-            self.assertEqual(states.get(name), state, f'{name} is not {state}: {states}')
-
-    def test_moveit_mode_controllers_are_loaded_but_inactive(self):
-        """
-        Keep MoveIt controllers inactive while teleop owns their joints.
-
-        They command the same joints as so_arm_controller, so they must not be active in the
-        default mode - that is what keeps teleop, record/replay and the bridge unaffected.
-        """
-        want = {
             'arm_trajectory_controller': 'inactive',
             'gripper_controller': 'inactive',
         }

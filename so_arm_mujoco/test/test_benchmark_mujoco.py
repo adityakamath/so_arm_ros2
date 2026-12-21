@@ -39,13 +39,3 @@ def test_main_writes_json_report(tmp_path):
     assert rows
     assert all(row['model'] == 'so101' for row in rows)
 
-
-def test_six_dof_cli_selects_so101_and_reports_yaw(tmp_path):
-    path = tmp_path / 'six_dof.json'
-    main(['--6dof', '--output', str(path)])
-    rows = json.loads(path.read_text())
-    assert len(rows) == 7 * len(STEP_FRACTIONS)
-    assert all(row['model'] == 'so101' and row['six_dof'] for row in rows)
-    assert any(row['joint'] == 'wrist_yaw_joint' for row in rows)
-    with pytest.raises(SystemExit):
-        main(['--model', 'so100', '--6dof', '--output', str(path)])

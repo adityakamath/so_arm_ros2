@@ -9,32 +9,32 @@ from so_arm_bringup.teleop_manager_node import EstopGuard, TeleopManagerNode, Te
 from std_msgs.msg import Bool
 
 
-def test_starting_with_moveit_idle_is_allowed():
+def _check_starting_with_moveit_idle_is_allowed():
     allowed, _, nothing = TeleopState().check(True)
     assert allowed and not nothing
 
 
-def test_starting_twice_is_a_no_op():
+def _check_starting_twice_is_a_no_op():
     allowed, _, nothing = TeleopState(teleop=True).check(True)
     assert allowed and nothing
 
 
-def test_estop_blocks_teleop():
+def _check_estop_blocks_teleop():
     allowed, message, _ = TeleopState(estop=True).check(True)
     assert not allowed and 'e-stop' in message
 
 
-def test_moveit_execution_blocks_teleop():
+def _check_moveit_execution_blocks_teleop():
     allowed, message, _ = TeleopState(moveit_busy=True).check(True)
     assert not allowed and 'MoveIt' in message
 
 
-def test_stopping_is_always_allowed_even_during_estop():
+def _check_stopping_is_always_allowed_even_during_estop():
     allowed, _, nothing = TeleopState(teleop=True, estop=True).check(False)
     assert allowed and not nothing
 
 
-def test_stopping_when_not_in_teleop_is_a_no_op():
+def _check_stopping_when_not_in_teleop_is_a_no_op():
     allowed, _, nothing = TeleopState().check(False)
     assert allowed and nothing
 
@@ -69,14 +69,14 @@ def _manager(switch_answers, list_answers):
     return manager
 
 
-def test_a_switch_that_times_out_is_refused_not_a_crash():
-    """A TimeoutError once crashed the node on the real arm and removed the service."""
+def _check_a_switch_that_times_out_is_refused_not_a_crash():
+    # A TimeoutError once crashed the node on the real arm and removed the service.
     manager = _manager([TimeoutError()], [TimeoutError()])
     with pytest.raises(RuntimeError, match='refused'):
         manager._set_controllers(False)
 
 
-def test_a_slow_switch_that_still_happened_is_accepted():
+def _check_a_slow_switch_that_still_happened_is_accepted():
     done = types.SimpleNamespace(
         controller=[
             types.SimpleNamespace(name='arm_trajectory_controller', state='active'),
@@ -153,7 +153,7 @@ def _estop_manager(teleop=False, switch_answers=()):
     return manager
 
 
-def test_the_guard_acts_only_on_the_edges():
+def _check_the_guard_acts_only_on_the_edges():
     guard = EstopGuard()
     assert guard.on_status(False) == 'none'
     assert guard.on_status(True) == 'stop'
@@ -163,12 +163,12 @@ def test_the_guard_acts_only_on_the_edges():
     assert guard.on_status(False) == 'none'
 
 
-def test_a_release_with_nothing_switched_off_does_nothing():
+def _check_a_release_with_nothing_switched_off_does_nothing():
     guard = EstopGuard(estopped=True)
     assert guard.on_status(False) == 'none'
 
 
-def test_the_estop_stops_moveit_and_switches_its_controllers_off():
+def _check_the_estop_stops_moveit_and_switches_its_controllers_off():
     manager = _estop_manager(teleop=False)
     manager._on_estop(Bool(data=True))
     assert [m.data for m in manager._moveit_stop_pub.sent] == ['stop']
@@ -181,14 +181,14 @@ def test_the_estop_stops_moveit_and_switches_its_controllers_off():
     assert manager._guard.stopped == manager._moveit
 
 
-def test_in_teleop_mode_the_estop_switches_the_teleop_controller_off():
+def _check_in_teleop_mode_the_estop_switches_the_teleop_controller_off():
     manager = _estop_manager(teleop=True)
     manager._on_estop(Bool(data=True))
     request = manager._switch_controller.requests[0]
     assert list(request.deactivate_controllers) == ['so_arm_controller']
 
 
-def test_the_release_switches_the_same_controllers_on_again():
+def _check_the_release_switches_the_same_controllers_on_again():
     manager = _estop_manager(teleop=False)
     manager._on_estop(Bool(data=True))
     manager._on_estop(Bool(data=False))
@@ -199,7 +199,7 @@ def test_the_release_switches_the_same_controllers_on_again():
     assert manager._guard.stopped is None
 
 
-def test_a_second_estop_message_does_not_switch_again():
+def _check_a_second_estop_message_does_not_switch_again():
     manager = _estop_manager()
     manager._on_estop(Bool(data=True))
     manager._on_estop(Bool(data=True))
@@ -226,10 +226,37 @@ def test_controllers_that_will_not_switch_on_stay_stopped_until_the_next_release
     assert not manager._state.stopped and manager._guard.stopped is None
 
 
-def test_a_mode_switch_is_refused_while_the_controllers_are_stopped():
+def _check_a_mode_switch_is_refused_while_the_controllers_are_stopped():
     allowed, message, _ = TeleopState(stopped=True).check(True)
     assert not allowed and 'e-stop' in message
     allowed, _, _ = TeleopState(teleop=True, stopped=True).check(False)
     assert not allowed
     _, _, nothing = TeleopState(stopped=True).check(False)
     assert nothing  # asking for the mode it is in changes nothing
+
+
+def test_the_state_decides_when_the_follower_may_switch_between_moveit_and_teleop():
+    _check_starting_with_moveit_idle_is_allowed()
+    _check_starting_twice_is_a_no_op()
+    _check_estop_blocks_teleop()
+    _check_moveit_execution_blocks_teleop()
+    _check_stopping_is_always_allowed_even_during_estop()
+    _check_stopping_when_not_in_teleop_is_a_no_op()
+    _check_a_mode_switch_is_refused_while_the_controllers_are_stopped()
+
+
+def test_a_switch_that_times_out_is_refused_unless_it_still_happened():
+    _check_a_switch_that_times_out_is_refused_not_a_crash()
+    _check_a_slow_switch_that_still_happened_is_accepted()
+
+
+def test_the_guard_acts_only_on_the_edges_and_not_without_a_switch_off():
+    _check_the_guard_acts_only_on_the_edges()
+    _check_a_release_with_nothing_switched_off_does_nothing()
+
+
+def test_the_estop_switches_the_command_controllers_off_and_the_release_on_again():
+    _check_the_estop_stops_moveit_and_switches_its_controllers_off()
+    _check_in_teleop_mode_the_estop_switches_the_teleop_controller_off()
+    _check_the_release_switches_the_same_controllers_on_again()
+    _check_a_second_estop_message_does_not_switch_again()

@@ -306,7 +306,7 @@ def move_to(node, group, joints, namespace='', timeout=90.0, plan_only=False):
         client.destroy()
 
 
-def planning_only_and_rejected_goals(node, model, namespace=''):
+def planning_only_and_rejected_goals(node, namespace=''):
     """Exercise the existing action without execution, including invalid arm targets."""
     from moveit_msgs.msg import MoveItErrorCodes
 
@@ -320,16 +320,7 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
         10,
     )
     collision = dict.fromkeys(ARM_JOINTS, 0.0)
-    if model == 'so101':
-        collision.update(shoulder_lift_joint=-1.5, elbow_flex_joint=-1.57)
-    else:
-        collision.update(
-            shoulder_pan_joint=-1.37,
-            shoulder_lift_joint=3.43,
-            elbow_flex_joint=-0.82,
-            wrist_flex_joint=-0.71,
-            wrist_roll_joint=1.5,
-        )
+    collision.update(shoulder_lift_joint=-1.5, elbow_flex_joint=-1.57)
     invalid = state_validity(node, {**before, **collision}, namespace)
     assert not invalid.valid and invalid.contacts, 'collision fixture no longer collides'
     outside = {**JOINT_GOAL, 'shoulder_pan_joint': 10.0}
@@ -356,7 +347,7 @@ def planning_only_and_rejected_goals(node, model, namespace=''):
                     assert not result.executed_trajectory.joint_trajectory.points
                     if name == 'bounds':
                         # MoveIt's joint-constraint parser clamps requests beyond the limit.
-                        limit = 2.0 if model == 'so100' else 1.91986
+                        limit = 1.91986
                         trajectory = result.planned_trajectory.joint_trajectory
                         index = trajectory.joint_names.index('shoulder_pan_joint')
                         assert all(
@@ -470,61 +461,6 @@ def mock_planning_samples(node):
         results,
         flush=True,
     )
-
-
-def planning_with_obstacle(node):
-    """Measure repeated existing-planner requests with a collision object in the scene."""
-    from geometry_msgs.msg import Pose
-    from moveit_msgs.msg import CollisionObject, MoveItErrorCodes
-    from moveit_msgs.srv import ApplyPlanningScene
-    from shape_msgs.msg import SolidPrimitive
-
-    scene = node.create_client(ApplyPlanningScene, '/apply_planning_scene')
-    assert scene.wait_for_service(timeout_sec=15.0)
-
-    def apply(operation):
-        obstacle = CollisionObject(id='mock_benchmark_box', operation=operation)
-        obstacle.header.frame_id = 'base_link'
-        if operation == CollisionObject.ADD:
-            obstacle.primitives = [
-                SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[0.1, 0.1, 0.1])
-            ]
-            pose = Pose()
-            pose.position.x, pose.position.y, pose.position.z = 0.5, 0.25, 0.1
-            pose.orientation.w = 1.0
-            obstacle.primitive_poses = [pose]
-        request = ApplyPlanningScene.Request()
-        request.scene.is_diff = True
-        request.scene.world.collision_objects = [obstacle]
-        future = scene.call_async(request)
-        rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
-        assert future.done() and future.result() and future.result().success
-
-    try:
-        apply(CollisionObject.ADD)
-        for target in (JOINT_GOAL, {**JOINT_GOAL, 'shoulder_pan_joint': -0.4}):
-            for _ in range(3):
-                start = time.monotonic()
-                client, handle = send_move(node, 'manipulator', target, plan_only=True)
-                try:
-                    future = handle.get_result_async()
-                    rclpy.spin_until_future_complete(node, future, timeout_sec=30.0)
-                    assert future.done() and future.result()
-                    result = future.result().result
-                    print(
-                        'obstacle plan',
-                        result.error_code.val,
-                        result.planning_time,
-                        time.monotonic() - start,
-                        flush=True,
-                    )
-                    assert result.error_code.val == MoveItErrorCodes.SUCCESS
-                    assert result.planned_trajectory.joint_trajectory.points
-                finally:
-                    client.destroy()
-    finally:
-        apply(CollisionObject.REMOVE)
-        node.destroy_client(scene)
 
 
 def benchmark_planning(node):

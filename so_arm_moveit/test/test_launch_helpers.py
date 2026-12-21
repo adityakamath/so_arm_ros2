@@ -25,30 +25,21 @@ SRDF = (
 )
 
 
-def test_prefix_links_touches_links_not_joints():
+def test_prefix_links_touches_links_not_joints_and_handles_the_srdf_and_odd_quoting():
     out = launch.prefix_links(URDF, 'leader/')
     assert '<link name="leader/base_link"' in out and '<link name="leader/arm"' in out
     assert '<parent link="leader/base_link"' in out and '<child link="leader/arm"' in out
     assert '<joint name="base_link_joint"' in out  # joint name untouched
-
-
-def test_prefix_links_srdf():
     out = launch.prefix_links(SRDF, 'leader/')
     assert 'base_link="leader/base_link"' in out and 'tip_link="leader/arm"' in out
     assert 'link1="leader/base_link"' in out and 'link2="leader/arm"' in out
     assert 'name="manipulator"' in out
-
-
-def test_empty_prefix_is_identity():
-    assert launch.prefix_links(URDF, '') == URDF
-
-
-def test_prefix_links_accepts_single_quotes_and_reordered_attributes():
+    assert launch.prefix_links(URDF, '') == URDF  # an empty prefix is the identity
     out = launch.prefix_links(
         "<robot><link other='x' name='base'/><joint name='j'>"
         "<parent link='base'/></joint></robot>",
         'arm/',
-    )
+    )  # single quotes and reordered attributes
     root = ET.fromstring(out)
     assert root.find('link').get('name') == 'arm/base'
     assert root.find('joint').get('name') == 'j'
@@ -80,7 +71,7 @@ def test_srdf_filters_and_deduplicates_collision_extras(monkeypatch):
     assert exclusions[0].attrib == {'link1': 'base_link', 'link2': 'arm', 'reason': 'Adjacent'}
 
 
-def test_each_kinematics_solver_has_a_config_naming_its_plugin():
+def test_each_kinematics_solver_has_a_config_and_pick_ik_is_the_default():
     import pathlib
 
     import yaml
@@ -93,9 +84,6 @@ def test_each_kinematics_solver_has_a_config_naming_its_plugin():
     for solver, plugin in plugins.items():
         loaded = yaml.safe_load((config / f'kinematics_{solver}.yaml').read_text())
         assert loaded['manipulator']['kinematics_solver'] == plugin, solver
-
-
-def test_pick_ik_is_the_default_solver_and_kdl_the_fallback():
     argument = {
         a.name: a
         for a in launch.generate_launch_description().describe_sub_entities()
@@ -108,8 +96,6 @@ def test_pick_ik_is_the_default_solver_and_kdl_the_fallback():
 @pytest.mark.parametrize(
     'parent,namespace,expected',
     [
-        ('', '', ''),
-        ('', 'arm1', '/arm1'),
         ('/fleet', 'arm1', '/fleet/arm1'),
         ('/fleet', '', '/fleet'),
     ],

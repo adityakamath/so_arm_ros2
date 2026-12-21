@@ -43,12 +43,10 @@ class TestControlYaml:
     def setup_method(self):
         self.cfg = _load('control.yaml')
 
-    def test_update_rate_positive(self):
-        rate = self.cfg['controller_manager']['ros__parameters']['update_rate']
-        assert isinstance(rate, (int, float)) and rate > 0
-
-    def test_controllers_registered_with_expected_types(self):
+    def test_controllers_are_registered_and_cover_the_commanded_joints(self):
         types = self.cfg['controller_manager']['ros__parameters']
+        rate = types['update_rate']
+        assert isinstance(rate, (int, float)) and rate > 0
         assert types['so_arm_controller']['type'] == (
             'joint_trajectory_controller/JointTrajectoryController'
         )
@@ -58,11 +56,11 @@ class TestControlYaml:
         assert types['state_interfaces_broadcaster']['type'] == (
             'state_interfaces_broadcaster/StateInterfacesBroadcaster'
         )
-
-    def test_so_arm_controller_commands_arm_and_gripper(self):
         joints = self.cfg['so_arm_controller']['ros__parameters']['joints']
         assert 'gripper_joint' in joints
         assert len(joints) == 6
+        jsb_joints = set(self.cfg['joint_state_broadcaster']['ros__parameters']['joints'])
+        assert set(joints) <= jsb_joints  # the broadcaster covers every commanded joint
 
     def test_moveit_controller_checks_tracking_for_every_arm_joint(self):
         params = self.cfg['arm_trajectory_controller']['ros__parameters']
@@ -73,11 +71,6 @@ class TestControlYaml:
             assert constraints[joint]['goal'] > 0
             assert constraints[joint].get('trajectory', 0) == 0
         assert 'gripper_joint' not in constraints
-
-    def test_joint_state_broadcaster_covers_every_commanded_joint(self):
-        jsb_joints = set(self.cfg['joint_state_broadcaster']['ros__parameters']['joints'])
-        commanded_joints = set(self.cfg['so_arm_controller']['ros__parameters']['joints'])
-        assert commanded_joints <= jsb_joints
 
 
 # ── joint_trajectory_bridge.yaml ──────────────────────────────────────────────
@@ -98,19 +91,15 @@ class TestControllerModes:
             'handle_exceptions',
         }
 
-    def test_default_mode_is_teleop_with_the_bridge_controller(self):
+    def test_modes_name_exactly_the_declared_controllers(self):
         assert self.modes['default_mode'] == 'teleop'
         assert self.modes['modes']['teleop'] == ['so_arm_controller']
-
-    def test_every_named_controller_is_declared(self):
         named = set(self.modes['always'])
         for controllers in self.modes['modes'].values():
             named |= set(controllers)
-        assert named <= self.declared, named - self.declared
-
-    def test_every_declared_motion_controller_is_in_some_mode(self):
+        assert named <= self.declared, named - self.declared  # every named one is declared
         in_modes = {c for names in self.modes['modes'].values() for c in names}
-        assert self.declared - set(self.modes['always']) == in_modes
+        assert self.declared - set(self.modes['always']) == in_modes  # and every one is in a mode
 
     def test_no_mode_activates_two_controllers_on_the_same_joints(self):
         cfg = _load('control.yaml')
@@ -121,8 +110,6 @@ class TestControllerModes:
                 for joint in params.get('joints', [params.get('joint')]):
                     assert joint not in claimed, f'{mode}: {joint} by {claimed[joint]} and {name}'
                     claimed[joint] = name
-
-    def test_moveit_modes_leave_so_arm_controller_inactive(self):
         assert 'so_arm_controller' not in self.modes['modes']['moveit']
 
 
@@ -132,7 +119,7 @@ class TestJointTrajectoryBridgeYaml:
         self.cfg = _load('joint_trajectory_bridge.yaml')
         self.params = self.cfg['joint_trajectory_bridge']['ros__parameters']
 
-    def test_required_keys_present(self):
+    def test_keys_topics_and_safety_defaults(self):
         for key in (
             'input_topic',
             'output_topic',
@@ -143,14 +130,8 @@ class TestJointTrajectoryBridgeYaml:
             'enable_self_collision_check',
         ):
             assert key in self.params, f"Missing key '{key}' in joint_trajectory_bridge.yaml"
-
-    def test_topics_are_relative_for_namespace_support(self):
-        """
-        Check that command topics and services can be isolated by ROS namespaces.
-
-        Absolute (leading '/') topics/services can't be isolated by leader/follower
-        namespacing - see docs/plans/2026-08-14-leader-follower-launch-design.md.
-        """
+        # Absolute (leading '/') topics/services can't be isolated by leader/follower
+        # namespacing - see docs/plans/2026-08-14-leader-follower-launch-design.md.
         for key in (
             'input_topic',
             'output_topic',
@@ -158,12 +139,13 @@ class TestJointTrajectoryBridgeYaml:
             'joint_states_topic',
         ):
             assert not self.params[key].startswith('/'), f"'{key}' must not be absolute"
-
-    def test_joint_names_include_gripper(self):
-        """The bridge commands the full 6-DOF set - gripper flows through so_arm_controller too."""
+        # The bridge commands the full 6-DOF set - gripper flows through so_arm_controller too.
         names = self.params['joint_names']
         assert isinstance(names, list) and len(names) == 6
         assert 'gripper_joint' in names
+        # Safety default: collision checking must be on unless explicitly overridden.
+        assert self.params['enable_self_collision_check'] is True
+        assert self.params['output_topic'] == 'so_arm_controller/joint_trajectory'
 
     def test_bridge_controller_and_moveit_joint_lists_agree(self):
         controllers = _load('control.yaml')
@@ -178,13 +160,6 @@ class TestJointTrajectoryBridgeYaml:
             moveit_controllers['arm_trajectory_controller']['joints']
             + moveit_controllers['gripper_controller']['joints']
         )
-
-    def test_self_collision_check_enabled_by_default(self):
-        """Safety default: collision checking must be on unless explicitly overridden."""
-        assert self.params['enable_self_collision_check'] is True
-
-    def test_output_topic_feeds_so_arm_controller(self):
-        assert self.params['output_topic'] == 'so_arm_controller/joint_trajectory'
 
 
 # record_replay.yaml moved to so_arm_bringup along with record_replay_node itself - see
@@ -211,13 +186,10 @@ class TestControlLaunchArgs:
         'wrist_camera_urdf',
     ]
 
-    def test_expected_args_declared(self):
+    def test_expected_args_declared_and_models_restricted_to_supported_arms(self):
         output = _show_arguments('so_arm_control', 'control.launch.py')
         for arg in self.EXPECTED_ARGS:
             assert arg in output, f"Expected argument '{arg}' not in control.launch.py"
-
-    def test_model_choices_restricted_to_supported_arms(self):
-        output = _show_arguments('so_arm_control', 'control.launch.py')
         assert 'so100' in output
         assert 'so101' in output
 
@@ -241,11 +213,9 @@ class TestSixDofOverlay:
     def setup_method(self):
         self.overlay = _load('six_dof.yaml')
 
-    def test_every_section_names_a_config_file_in_this_folder(self):
+    def test_overlay_lists_are_the_stock_ones_with_yaw(self):
         for name in self.overlay:
-            assert os.path.exists(os.path.join(_CFG, name)), name
-
-    def test_every_joint_list_with_a_roll_joint_has_a_matching_overlay_list(self):
+            assert os.path.exists(os.path.join(_CFG, name)), name  # names a file in this folder
         overlay = self.overlay['control.yaml']
         for node, section in _load('control.yaml').items():
             params = section.get('ros__parameters', {}) if isinstance(section, dict) else {}
@@ -254,15 +224,11 @@ class TestSixDofOverlay:
                 if any(name.endswith('wrist_roll_joint') for name in names):
                     merged = overlay[f'/**/{node}']['ros__parameters'][field]
                     assert merged == _with_yaw(names), f'{node}.{field}'
-
-    def test_yaw_has_the_same_tracking_goal_as_roll(self):
         stock = _load('control.yaml')['arm_trajectory_controller']['ros__parameters']
         overlay = self.overlay['control.yaml']['/**/arm_trajectory_controller']
         overlay = overlay['ros__parameters']
         constraints = stock['constraints']
         assert overlay['constraints']['wrist_yaw_joint'] == constraints['wrist_roll_joint']
-
-    def test_bridge_joints_are_the_stock_ones_with_yaw(self):
         stock = _load('joint_trajectory_bridge.yaml')['joint_trajectory_bridge']
         stock = stock['ros__parameters']
         overlay = self.overlay['joint_trajectory_bridge.yaml']['/**/joint_trajectory_bridge']
@@ -275,8 +241,6 @@ class TestSixDofOverlay:
         merged = load_config(path, six_dof=True)['/**/so_arm_controller']['ros__parameters']
         assert 'wrist_yaw_joint' in merged['joints']
         assert 'wrist_yaw_joint' not in stock['/**/so_arm_controller']['ros__parameters']['joints']
-
-    def test_deep_merge_merges_maps_and_replaces_lists(self):
         base = {'a': {'x': 1, 'y': [1, 2]}, 'b': 2}
         merged = deep_merge(base, {'a': {'y': [3], 'z': 4}})
         assert merged == {'a': {'x': 1, 'y': [3], 'z': 4}, 'b': 2}

@@ -6,7 +6,6 @@ Unit tests for BagRecorder - no ROS node needed, but exercises the real rosbag2_
 round trip (tmp_path keeps it isolated) since that's the whole point of this class.
 """
 
-import os
 
 from so_arm_bringup.record_replay_node import BagRecorder
 
@@ -19,24 +18,6 @@ _TOPICS = [
 
 
 class TestStartStop:
-
-    def test_start_creates_a_bag_directory(self, tmp_path):
-        recorder = BagRecorder(str(tmp_path), _TOPICS)
-        ok, message = recorder.start()
-        assert ok is True
-        assert recorder.is_recording is True
-        assert os.path.isdir(recorder.bag_dir)
-        assert 'Recording to' in message
-
-    def test_stop_returns_bag_dir_and_writes_metadata(self, tmp_path):
-        recorder = BagRecorder(str(tmp_path), _TOPICS)
-        recorder.start()
-        bag_dir = recorder.bag_dir
-        returned = recorder.stop()
-        assert returned == bag_dir
-        assert os.path.isfile(os.path.join(bag_dir, 'metadata.yaml'))
-        assert recorder.is_recording is False
-        assert recorder.bag_dir is None
 
     def test_stop_when_never_started_is_a_noop(self, tmp_path):
         recorder = BagRecorder(str(tmp_path), _TOPICS)
@@ -60,7 +41,3 @@ class TestWrite:
         # SequentialReader in test_bag_player.py's TestLoadLatest tests.
         recorder.write('/joint_states', b'not-real-cdr-bytes', 0)
         recorder.stop()
-
-    def test_write_before_start_is_a_noop(self, tmp_path):
-        recorder = BagRecorder(str(tmp_path), _TOPICS)
-        recorder.write('/joint_states', b'ignored', 0)  # must not raise

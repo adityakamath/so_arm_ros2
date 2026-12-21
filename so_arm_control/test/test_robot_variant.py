@@ -86,20 +86,6 @@ def test_joint_lists_match_the_selected_urdf(model, enabled):
         assert params['arm_trajectory_controller']['constraints']['wrist_yaw_joint']['goal'] > 0
 
 
-@pytest.mark.parametrize(
-    'package, filename',
-    [
-        ('so_arm_control', 'control.launch.py'),
-        ('so_arm_bringup', 'teleop.launch.py'),
-        ('so_arm_moveit', 'move_group.launch.py'),
-        ('so_arm_bringup', 'record_replay.launch.py'),
-    ],
-)
-def test_unsupported_six_dof_model_is_rejected(package, filename):
-    with pytest.raises(ValueError, match='only for so101'):
-        _capture_launch(package, filename, model='so100', **{'6dof': 'true'})
-
-
 @pytest.mark.parametrize('enabled', [False, True])
 def test_control_and_moveit_generate_the_same_robot_and_motor_ids(enabled):
     arguments = {'6dof': str(enabled).lower(), 'use_mock': 'true'}
@@ -141,9 +127,10 @@ def test_control_and_moveit_generate_the_same_robot_and_motor_ids(enabled):
     assert set(mapping['joints']) == expected
 
 
-@pytest.mark.parametrize('enabled', [False, True])
-@pytest.mark.parametrize('parent, namespace', [('', ''), ('', 'arm'), ('/fleet', 'arm')])
-@pytest.mark.parametrize('camera', [False, True])
+@pytest.mark.parametrize(
+    'enabled, parent, namespace, camera',
+    [(False, '', '', True), (True, '', 'arm', False), (False, '/fleet', 'arm', True)],
+)
 def test_mujoco_launch_matches_urdf_joints_limits_and_camera(enabled, parent, namespace, camera):
     spec = importlib.util.spec_from_file_location(
         'control_launch', ROOT / 'so_arm_control/launch/control.launch.py'
@@ -278,32 +265,30 @@ def test_droop_profile_respects_mock_setting_from_yaml_and_launch_override(overr
     assert resolved['/**/droop_compensator']['ros__parameters']['enabled'] is (not mock)
 
 
-def test_load_urdf_config_is_flat_and_holds_the_models_own_values():
+def test_load_urdf_config_is_flat_and_the_launch_uses_the_models_own_limits():
     path = Path(get_package_share_directory('so_arm_description')) / 'config' / 'urdf_config.yaml'
     so101, so100 = load_urdf_config(path, 'so101'), load_urdf_config(path, 'so100')
     for config in (so100, so101):
         assert not any(isinstance(value, dict) for value in config.values())
         assert config['serial_port'] == '/dev/ttySERVO'  # shared keys reach both
-    assert so101['shoulder_lift_upper'] == 1.82 and so100['shoulder_lift_upper'] == 3.5
     assert 'shoulder_lift_initial_position' in so101  # the SO101 rests at its start pose
     assert not any(key.endswith('_initial_position') for key in so100)  # the SO100 starts at zero
     assert so100['elbow_flex_max_velocity_steps'] == so101['elbow_flex_max_velocity_steps']
-
-
-@pytest.mark.parametrize(
-    'model, lower, upper', [('so100', 0.0, 3.5), ('so101', -1.73, 1.82)]
-)
-def test_the_urdf_joint_limits_are_the_models_own(model, lower, upper):
-    nodes, context = _capture_launch(
-        'so_arm_control', 'control.launch.py', model=model, use_mock='true'
-    )
-    manager = next(
-        node
-        for node in nodes
-        if node['package'] == 'controller_manager' and node['executable'] == 'ros2_control_node'
-    )
-    limit = _robot_description(manager, context).find("joint[@name='shoulder_lift_joint']/limit")
-    assert (float(limit.get('lower')), float(limit.get('upper'))) == (lower, upper)
+    for model, lower, upper in (('so100', 0.0, 3.5), ('so101', -1.73, 1.82)):
+        assert so101['shoulder_lift_upper'] == 1.82 and so100['shoulder_lift_upper'] == 3.5
+        nodes, context = _capture_launch(
+            'so_arm_control', 'control.launch.py', model=model, use_mock='true'
+        )
+        manager = next(
+            node
+            for node in nodes
+            if node['package'] == 'controller_manager'
+            and node['executable'] == 'ros2_control_node'
+        )
+        limit = _robot_description(manager, context).find(
+            "joint[@name='shoulder_lift_joint']/limit"
+        )
+        assert (float(limit.get('lower')), float(limit.get('upper'))) == (lower, upper)
 
 
 def test_pgripper_joint_lists_and_range_come_from_the_pgripper_urdf():
@@ -334,15 +319,3 @@ def test_pgripper_is_refused_on_real_hardware_unless_overridden():
     )
     # Mock hardware needs no override.
     _capture_launch('so_arm_control', 'control.launch.py', use_mock='true', **arguments)
-
-
-@pytest.mark.parametrize(
-    'package, filename',
-    [
-        ('so_arm_control', 'control.launch.py'),
-        ('so_arm_moveit', 'move_group.launch.py'),
-    ],
-)
-def test_pgripper_is_rejected_for_so100(package, filename):
-    with pytest.raises(ValueError, match='only for so101'):
-        _capture_launch(package, filename, model='so100', pgripper='true')

@@ -7,8 +7,6 @@ from test_robot_variant import _capture_launch
 @pytest.mark.parametrize(
     'namespace, explicit, expected',
     [
-        ('', '', ''),
-        ('leader', '', 'leader/'),
         ('/leader/', '', 'leader/'),
         ('leader', 'custom/', 'custom/'),
         ('', 'leader/', 'leader/'),

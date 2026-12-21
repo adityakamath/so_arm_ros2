@@ -244,5 +244,8 @@ class TestFollowerSources(unittest.TestCase):
 class TestProcessExit(unittest.TestCase):
 
     def test_exit_codes(self, proc_info, proc_output):
-        # joy_teleop exits with the raw SIGINT code or 1; see test_teleop_launch.py.
+        # joy_teleop (not this package's code) exits with the raw SIGINT code (-2), or 1 on jazzy:
+        # its SIGINT handler calls rclpy.shutdown() after rclpy's own handler already did, raising
+        # RCLError mid-shutdown. The same upstream package is clean on kilted, so this is a
+        # jazzy-specific quirk in code we do not own, not a regression in ours.
         assert_clean_exits(self, proc_info, proc_output, {'joy_teleop': [1]})

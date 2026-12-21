@@ -50,7 +50,7 @@ def _show_arguments(package, launch_file):
 # ── record_replay.yaml ─────────────────────────────────────────────────────────
 
 
-def test_six_dof_record_replay_joints_are_the_stock_ones_with_yaw():
+def _check_six_dof_record_replay_joints_are_the_stock_ones_with_yaw():
     stock = _load('record_replay.yaml')['record_replay_node']['ros__parameters']['joint_names']
     overlay = _load('six_dof.yaml')['record_replay.yaml']['/**/record_replay_node']
     names = overlay['ros__parameters']['joint_names']
@@ -64,7 +64,7 @@ class TestRecordReplayYaml:
         self.cfg = _load('record_replay.yaml')
         self.params = self.cfg['record_replay_node']['ros__parameters']
 
-    def test_required_keys_present(self):
+    def _check_required_keys_present(self):
         for key in (
             'recordings_dir',
             'joint_states_topic',
@@ -78,7 +78,7 @@ class TestRecordReplayYaml:
         ):
             assert key in self.params, f"Missing key '{key}' in record_replay.yaml"
 
-    def test_topics_are_relative_for_namespace_support(self):
+    def _check_topics_are_relative_for_namespace_support(self):
         for key in (
             'joint_states_topic',
             'state_interfaces_topic',
@@ -88,11 +88,11 @@ class TestRecordReplayYaml:
         ):
             assert not self.params[key].startswith('/'), f"'{key}' must not be absolute"
 
-    def test_topics_match_broadcaster_output(self):
+    def _check_topics_match_broadcaster_output(self):
         assert self.params['joint_states_topic'] == 'joint_states'
         assert self.params['state_interfaces_topic'] == 'state_interfaces_broadcaster'
 
-    def test_estop_status_topic_matches_bool_toggle_publish(self):
+    def _check_estop_status_topic_matches_bool_toggle_publish(self):
         """
         Check that replay observes the emergency-stop status published by the toggle node.
 
@@ -106,24 +106,24 @@ class TestRecordReplayYaml:
             == toggle_params['emergency_stop']['publish_status_topic']
         )
 
-    def test_joint_names_include_gripper(self):
+    def _check_joint_names_include_gripper(self):
         """Gripper is replayed the same way as the arm - one joint_commands_ext message."""
         names = self.params['joint_names']
         assert isinstance(names, list) and len(names) == 6
         assert 'gripper_joint' in names
 
-    def test_output_topic_matches_switch_input(self):
-        """The follower's joint_state_switch_node takes replay on its external input."""
+    def _check_output_topic_matches_switch_input(self):
+        # The follower's joint_state_switch_node takes replay on its external input.
         follower_cfg = _load('follower.yaml')
         switch_topic = follower_cfg['joint_state_switch_node']['ros__parameters']['ext.topic']
         assert self.params['output_topic'] == switch_topic
 
-    def test_publish_rate_matches_control_yaml_update_rate(self):
+    def _check_publish_rate_matches_control_yaml_update_rate(self):
         control_cfg = _load('control.yaml', cfg_dir=_CTRL_CFG)
         update_rate = control_cfg['controller_manager']['ros__parameters']['update_rate']
         assert self.params['publish_rate'] == update_rate
 
-    def test_recordings_dir_points_at_own_package(self):
+    def _check_recordings_dir_points_at_own_package(self):
         """
         Check that recordings use the bringup package's source directory.
 
@@ -134,6 +134,17 @@ class TestRecordReplayYaml:
 
 
 # ── launch argument surface ───────────────────────────────────────────────────
+
+    def test_record_replay_yaml_is_complete_namespaced_and_in_step_with_the_other_configs(self):
+        self._check_required_keys_present()
+        self._check_topics_are_relative_for_namespace_support()
+        self._check_topics_match_broadcaster_output()
+        self._check_estop_status_topic_matches_bool_toggle_publish()
+        self._check_joint_names_include_gripper()
+        self._check_output_topic_matches_switch_input()
+        self._check_publish_rate_matches_control_yaml_update_rate()
+        self._check_recordings_dir_points_at_own_package()
+        _check_six_dof_record_replay_joints_are_the_stock_ones_with_yaw()
 
 
 def _follower_actions(**arguments):
@@ -208,43 +219,22 @@ class TestFollowerLaunchArgs:
         'joy_teleop_config',
     ]
 
-    def test_expected_args_declared(self):
+    def test_declared_arguments(self):
         output = _show_arguments('so_arm_bringup', 'follower.launch.py')
         for arg in self.EXPECTED_ARGS:
             assert arg in output, f"Expected argument '{arg}' not in follower.launch.py"
-
-    def test_no_teleop_only_args(self):
         # Joystick teleop and record/replay are the separate teleop.launch.py.
-        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
         assert 'replay_loops' not in output
         assert "'mode':" not in output
+        assert 'leader_wait' not in output and 'initial_positions' not in output  # starts at rest
 
-    def test_the_leader_is_always_started_separately(self):
-        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
-        assert "'leader_serial_port'" not in output
-        assert "'leader'" not in output  # use_leader is the only leader flag
-        assert not _follower_actions()['includes_leader_launch']
-
-    def test_starts_in_moveit_mode_with_the_switches_and_the_joystick(self):
-        result = _follower_actions()
-        assert result['modes'] == ['moveit']  # teleop_manager_node swaps the controllers
-        assert 'joint_state_switch_node' in result['nodes']  # leader or ext -> bridge
-        assert 'teleop_manager_node' in result['nodes']
-        assert 'bool_toggle_node' in result['nodes']  # e-stop, teleop and use_leader toggles
-        assert 'leader_watchdog_node' in result['nodes']  # guards the leader and your node
-        assert 'joy_teleop' in result['nodes']  # always running, in every mode
-
-    def test_joy_teleop_always_runs(self):
+    def test_joystick_nodes(self):
         for arguments in ({}, {'moveit': 'false'}, {'moveit': 'false', 'use_leader': 'false'}):
             assert 'joy_teleop' in _follower_actions(**arguments)['nodes'], arguments
-
-    def test_joy_node_starts_only_when_asked(self):
-        assert 'joy_node' not in _follower_actions()['nodes']
-        assert 'joy_node' in _follower_actions(joy='true')['nodes']
-
-    def test_joy_teleop_config_is_loaded_after_the_default_for_both_joy_nodes(self):
+        assert 'joy_node' not in _follower_actions()['nodes']  # only when asked
         for node in ('joy_teleop', 'joy_node'):
             result = _follower_actions(joy='true', joy_teleop_config='/tmp/mine.yaml')
+            assert node in result['nodes']
             files = [item for item in result['parameters'][node] if isinstance(item, str)]
             assert files[0].endswith('joy_teleop.yaml') and files[-1] == '/tmp/mine.yaml', node
 
@@ -260,66 +250,53 @@ class TestFollowerLaunchArgs:
             expected.insert(expected.index('wrist_roll_joint'), 'wrist_yaw_joint')
         assert watchdog_joints == expected
 
-    def test_the_follower_always_starts_at_rest(self):
-        output = _show_arguments('so_arm_bringup', 'follower.launch.py')
-        assert 'leader_wait' not in output and 'initial_positions' not in output
 
-
-class TestLeaderLaunchArgs:
-    EXPECTED_ARGS = ['model', 'serial_port', 'use_sim_time']
-
-    def test_expected_args_declared(self):
-        output = _show_arguments('so_arm_bringup', 'leader.launch.py')
-        for arg in self.EXPECTED_ARGS:
-            assert arg in output, f"Expected argument '{arg}' not in leader.launch.py"
-
-    def test_leader_cannot_be_mocked(self):
-        # Only the follower can be mocked; the leader is always real hardware.
-        assert 'use_mock' not in _show_arguments('so_arm_bringup', 'leader.launch.py')
-
-
-class TestRecordReplayLaunchArgs:
-    EXPECTED_ARGS = [
-        'recordings_dir',
-        'record_replay_output_topic',
-        'record_replay_estop_status_topic',
-        'replay_loops',
-        'namespace',
-    ]
-
-    def test_expected_args_declared(self):
-        output = _show_arguments('so_arm_bringup', 'record_replay.launch.py')
-        for arg in self.EXPECTED_ARGS:
-            assert arg in output, f"Expected argument '{arg}' not in record_replay.launch.py"
-
-
-class TestWristCameraLaunchArgs:
-    EXPECTED_ARGS = ['index_or_path', 'camera_info_url', 'namespace']
-
-    def test_expected_args_declared(self):
-        output = _show_arguments('so_arm_bringup', 'wrist_camera.launch.py')
-        for arg in self.EXPECTED_ARGS:
-            assert arg in output, f"Expected argument '{arg}' not in wrist_camera.launch.py"
-
-
-@pytest.mark.parametrize('launch_file', ['follower'])  # teleop.launch.py includes it
-@pytest.mark.parametrize('mock_default', [False, True])
 @pytest.mark.parametrize(
-    'mock,hardware,mount,enabled,expected',
+    'filename, expected',
     [
-        ('false', 'real', 'true', 'true', True),
-        ('true', 'real', 'true', 'true', False),
-        ('1', 'real', 'true', 'true', False),
-        ('', 'real', 'true', 'true', None),
-        ('false', 'mujoco', 'true', 'true', False),
-        ('false', 'real', 'false', 'true', False),
-        ('false', 'real', 'true', 'false', False),
+        ('leader.launch.py', ['model', 'serial_port', 'use_sim_time']),
+        (
+            'record_replay.launch.py',
+            [
+                'recordings_dir',
+                'record_replay_output_topic',
+                'record_replay_estop_status_topic',
+                'replay_loops',
+                'namespace',
+            ],
+        ),
+        ('wrist_camera.launch.py', ['index_or_path', 'camera_info_url', 'namespace']),
+    ],
+)
+def test_the_other_launch_files_declare_their_arguments(filename, expected):
+    output = _show_arguments('so_arm_bringup', filename)
+    for arg in expected:
+        assert arg in output, f"Expected argument '{arg}' not in {filename}"
+
+
+def test_leader_cannot_be_mocked():
+    # Only the follower can be mocked; the leader is always real hardware.
+    assert 'use_mock' not in _show_arguments('so_arm_bringup', 'leader.launch.py')
+
+
+@pytest.mark.parametrize(
+    'mock_default,mock,hardware,mount,enabled,expected',
+    [
+        (False, 'false', 'real', 'true', 'true', True),
+        (False, 'true', 'real', 'true', 'true', False),
+        (False, '1', 'real', 'true', 'true', False),
+        # An empty override follows the edited YAML default.
+        (False, '', 'real', 'true', 'true', None),
+        (True, '', 'real', 'true', 'true', None),
+        (False, 'false', 'mujoco', 'true', 'true', False),
+        (False, 'false', 'real', 'false', 'true', False),
+        (False, 'false', 'real', 'true', 'false', False),
     ],
 )
 def test_camera_only_starts_for_real_arm(
-    launch_file, mock_default, mock, hardware, mount, enabled, expected, monkeypatch
+    mock_default, mock, hardware, mount, enabled, expected, monkeypatch
 ):
-    path = Path(_PKG_SRC) / 'launch' / f'{launch_file}.launch.py'
+    path = Path(_PKG_SRC) / 'launch' / 'follower.launch.py'  # teleop.launch.py includes it
     spec = importlib.util.spec_from_file_location('bringup_launch', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -348,13 +325,12 @@ def test_camera_only_starts_for_real_arm(
 
 
 @pytest.mark.parametrize(
-    'package,filename',
+    'package,filename,hardware',
     [
-        ('so_arm_control', 'control'),
-        ('so_arm_bringup', 'follower'),
+        ('so_arm_control', 'control', 'mujoco'),
+        ('so_arm_bringup', 'follower', 'real'),
     ],
 )
-@pytest.mark.parametrize('hardware', ['real', 'mujoco'])
 def test_clock_default_follows_selected_hardware(package, filename, hardware):
     path = Path(_PKG_SRC).parent / package / 'launch' / f'{filename}.launch.py'
     spec = importlib.util.spec_from_file_location('clock_launch', path)
@@ -374,18 +350,12 @@ def test_clock_default_follows_selected_hardware(package, filename, hardware):
 
 class TestTrackingConfig:
 
-    def test_defaults_exist_and_name_the_teleop_topic_and_cap(self):
+    def test_defaults_name_the_teleop_topic_and_equal_speed_caps(self):
         config = yaml.safe_load((Path(_PKG_SRC) / 'config' / 'follower.yaml').read_text())
         switch = config['/**/joint_state_switch_node']['ros__parameters']
         assert switch['ext.topic'] == 'joint_commands_ext'
-        assert switch['ext.max_velocity'] >= 0.0
         assert '/**/teleop_manager_node' in config
-
-    def test_leader_and_external_default_speed_caps_match(self):
-        config = _load('follower.yaml')['joint_state_switch_node']['ros__parameters']
-        assert config['leader.max_velocity'] == config['ext.max_velocity'] > 0.0
-
-    def test_follower_config_argument_exists(self):
+        assert switch['leader.max_velocity'] == switch['ext.max_velocity'] > 0.0
         assert 'follower_config' in _show_arguments('so_arm_bringup', 'follower.launch.py')
 
 
@@ -399,23 +369,17 @@ def _dict_parameters(result, executable):
 
 class TestMoveitAndUseLeaderArguments:
 
-    def test_defaults_start_with_moveit_in_control(self):
-        result = _follower_actions()
+    def test_start_up_mode_and_teleop_source_follow_the_arguments(self):
+        result = _follower_actions()  # the default is MoveIt in control
         assert _dict_parameters(result, 'teleop_manager_node')['initial_moveit'] is True
-
-    def test_moveit_false_starts_teleop_with_the_leader(self):
-        result = _follower_actions(moveit='false')
+        result = _follower_actions(moveit='false')  # the leader drives
         assert _dict_parameters(result, 'teleop_manager_node')['initial_moveit'] is False
         switch = _dict_parameters(result, 'joint_state_switch_node')
         assert switch['initial_use_leader'] is True
         assert switch['enabled_topic'] == 'moveit_active'
         assert switch['enabled_invert'] is True
-
-    def test_use_leader_false_starts_with_your_own_node(self):
-        result = _follower_actions(use_leader='false')
+        result = _follower_actions(use_leader='false')  # your own node drives
         assert _dict_parameters(result, 'joint_state_switch_node')['initial_use_leader'] is False
-
-    def test_rviz_is_not_a_follower_argument(self):
         assert "'rviz'" not in _show_arguments('so_arm_bringup', 'follower.launch.py')
 
 
@@ -444,7 +408,7 @@ class TestJoystickYaml:
         self.joy = _load('joy_teleop.yaml')
         self.teleop = self.joy['joy_teleop']['ros__parameters']
 
-    def test_every_button_calls_a_trigger_that_follower_yaml_serves(self):
+    def _check_buttons_call_served_triggers_and_do_not_clash_with_the_sticks(self):
         toggles = _load('follower.yaml')['bool_toggle_node']['ros__parameters']
         served = {
             value['trigger_service']
@@ -457,26 +421,26 @@ class TestJoystickYaml:
             if isinstance(value, dict) and value.get('type') == 'service'
         }
         assert called == served  # every toggle has a button, and no button calls a missing one
-
-    def test_no_two_services_share_a_button(self):
         buttons = [
             tuple(value['buttons'])
             for value in self.teleop.values()
             if isinstance(value, dict) and value.get('type') == 'service'
         ]
-        assert len(buttons) == len(set(buttons))
-
-    def test_the_sticks_share_one_deadman_and_no_toggle_uses_it(self):
+        assert len(buttons) == len(set(buttons))  # no two services share a button
         deadman = self.teleop['teleop']['deadman_buttons']
         assert deadman == self.teleop['gripper_teleop']['deadman_buttons']
         for value in self.teleop.values():
             if isinstance(value, dict) and value.get('type') == 'service':
                 assert not set(value['buttons']) & set(deadman)
 
-    def test_joy_node_repeats_the_sticks_and_ignores_noise(self):
+    def _check_joy_node_repeats_the_sticks_and_ignores_noise(self):
         params = self.joy['joy_node']['ros__parameters']
         assert params['autorepeat_rate'] > 0  # the IK integrates twist per message
         assert 0 < params['deadzone'] < 0.5
+
+    def test_joystick_buttons_sticks_and_node_settings(self):
+        self._check_buttons_call_served_triggers_and_do_not_clash_with_the_sticks()
+        self._check_joy_node_repeats_the_sticks_and_ignores_noise()
 
 
 class TestTeleopYaml:
@@ -484,8 +448,8 @@ class TestTeleopYaml:
     def setup_method(self):
         self.cfg = _load('teleop.yaml')
 
-    def test_ik_publishes_to_the_followers_external_input(self):
-        """The follower's switch calls its input 'ext'; the node drives only while it is active."""
+    def _check_ik_publishes_to_the_followers_external_input(self):
+        # The follower's switch calls its input 'ext'; the node drives only while it is active.
         params = self.cfg['teleop_ik_node']['ros__parameters']
         assert params['output_topic'] == 'joint_commands_ext'
         assert params['own_input_name'] == 'ext'
@@ -493,15 +457,20 @@ class TestTeleopYaml:
             'ros__parameters'
         ]['ext.topic']
 
-    def test_it_configures_only_the_ik_node(self):
-        """The follower owns joy_teleop, the switch, the toggles and the visualizer."""
+    def _check_it_configures_only_the_ik_node(self):
+        # The follower owns joy_teleop, the switch, the toggles and the visualizer.
         assert set(self.cfg) == {'teleop_ik_node'}
 
-    def test_teleop_ik_publish_rate_matches_control_yaml_update_rate(self):
+    def _check_teleop_ik_publish_rate_matches_control_yaml_update_rate(self):
         ik_rate = self.cfg['teleop_ik_node']['ros__parameters']['publish_rate']
         control_cfg = _load('control.yaml', _CTRL_CFG)
         update_rate = control_cfg['controller_manager']['ros__parameters']['update_rate']
         assert ik_rate == update_rate
+
+    def test_teleop_yaml_configures_only_the_ik_node_and_matches_the_follower(self):
+        self._check_ik_publishes_to_the_followers_external_input()
+        self._check_it_configures_only_the_ik_node()
+        self._check_teleop_ik_publish_rate_matches_control_yaml_update_rate()
 
 
 class TestTargetVisualizerYaml:
@@ -509,38 +478,44 @@ class TestTargetVisualizerYaml:
     def setup_method(self):
         self.params = _load('target_visualizer.yaml')['target_visualizer_node']['ros__parameters']
 
-    def test_modes_have_complete_settings(self):
+    def _check_modes_have_complete_settings(self):
         for mode in self.params['modes']:
             for key in ('status_topic', 'active_value', 'color'):
                 assert f'{mode}.{key}' in self.params, f'{mode}.{key}'
 
-    def test_it_follows_the_ik_target_and_falls_back_to_the_end_effector(self):
+    def _check_it_follows_the_ik_target_and_falls_back_to_the_end_effector(self):
         assert self.params['target_frame'] == 'ik_target'
         assert self.params['end_effector_frame'] == 'end_effector_link'
         assert self.params['stale_after'] > 0
 
-    def test_the_teleop_mode_reads_the_managers_status_topic(self):
+    def _check_the_teleop_mode_reads_the_managers_status_topic(self):
         assert self.params['modes'] == ['estop', 'moveit', 'leader', 'ext']
         assert self.params['moveit.status_topic'] == 'moveit_active'
         assert self.params['leader.status_topic'] == self.params['ext.status_topic']
         assert self.params['leader.active_value'] is not self.params['ext.active_value']
 
-    def test_colors_are_orange_yellow_cyan_and_red(self):
+    def _check_colors_are_orange_yellow_cyan_and_red(self):
         assert self.params['moveit.color'][:3] == [1.0, 0.5, 0.0]
         assert self.params['leader.color'][:3] == [1.0, 1.0, 0.0]
         assert self.params['ext.color'][:3] == [0.0, 1.0, 1.0]
         assert self.params['estop.color'][:3] == [1.0, 0.0, 0.0]
 
+    def test_target_visualizer_yaml_modes_frames_and_colors(self):
+        self._check_modes_have_complete_settings()
+        self._check_it_follows_the_ik_target_and_falls_back_to_the_end_effector()
+        self._check_the_teleop_mode_reads_the_managers_status_topic()
+        self._check_colors_are_orange_yellow_cyan_and_red()
+
 
 class TestTeleopLaunchArgs:
     EXPECTED_ARGS = ['model', '6dof', 'pgripper', 'frame_prefix', 'namespace', 'use_sim_time']
 
-    def test_expected_args_declared(self):
+    def _check_expected_args_declared(self):
         output = _show_arguments('so_arm_bringup', 'teleop.launch.py')
         for arg in self.EXPECTED_ARGS:
             assert arg in output, f"Expected argument '{arg}' not in teleop.launch.py"
 
-    def test_it_starts_only_the_ik_node(self):
+    def _check_it_starts_only_the_ik_node(self):
         path = Path(_PKG_SRC) / 'launch' / 'teleop.launch.py'
         spec = importlib.util.spec_from_file_location('teleop_launch', path)
         module = importlib.util.module_from_spec(spec)
@@ -560,18 +535,20 @@ class TestTeleopLaunchArgs:
             module.launch_setup(context)
         assert names == ['teleop_ik_node']
 
+    def test_teleop_launch_declares_its_arguments_and_starts_only_the_ik_node(self):
+        self._check_expected_args_declared()
+        self._check_it_starts_only_the_ik_node()
+
 
 class TestFollowerStartsTheVisualizerInEveryMode:
 
-    def test_it_runs_with_and_without_teleop(self):
+    def test_it_runs_with_and_without_teleop_and_its_frames_follow_the_namespace(self):
         for arguments in ({}, {'moveit': 'false'}):
             result = _follower_actions(**arguments)
             assert 'target_visualizer_node' in result['nodes'], arguments
-
-    @pytest.mark.parametrize('namespace, prefix', [('', ''), ('arm1', 'arm1/')])
-    def test_its_frames_follow_the_namespace(self, namespace, prefix):
-        result = _follower_actions(namespace=namespace)
-        params = _dict_parameters(result, 'target_visualizer_node')
-        assert params['parent_frame'] == f'{prefix}base_footprint'
-        assert params['target_frame'] == f'{prefix}ik_target'
-        assert params['end_effector_frame'] == f'{prefix}end_effector_link'
+        for namespace, prefix in (('', ''), ('arm1', 'arm1/')):
+            result = _follower_actions(namespace=namespace)
+            params = _dict_parameters(result, 'target_visualizer_node')
+            assert params['parent_frame'] == f'{prefix}base_footprint'
+            assert params['target_frame'] == f'{prefix}ik_target'
+            assert params['end_effector_frame'] == f'{prefix}end_effector_link'

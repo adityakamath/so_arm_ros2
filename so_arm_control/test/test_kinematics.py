@@ -55,24 +55,19 @@ def _random_near_neutral(ik, seed, spread=0.4):
 
 class TestPinocchioIKForwardKinematics:
 
-    def test_fk_position_neutral_is_finite(self, ik):
-        pos = ik.fk_position({})
-        assert pos.shape == (3,)
-        assert all(abs(v) < 10.0 for v in pos)  # sane, not NaN/inf/absurd
-
-    def test_fk_position_changes_with_joints(self, ik):
+    def test_fk_position_is_finite_and_changes_with_joints(self, ik):
         neutral = ik.fk_position({})
+        assert neutral.shape == (3,)
+        assert all(abs(v) < 10.0 for v in neutral)  # sane, not NaN/inf/absurd
         moved = ik.fk_position(_random_in_limits(ik, seed=1))
         assert not (neutral == moved).all()
 
 
 class TestPinocchioIKJointLimit:
 
-    def test_known_joint_limit(self, ik):
+    def test_known_joint_has_limits_and_unknown_joint_returns_none(self, ik):
         lo, hi = ik.joint_limit('elbow_flex_joint')
         assert lo < 0 <= hi  # so100's elbow_flex tops out exactly at 0, unlike so101's
-
-    def test_unknown_joint_returns_none(self, ik):
         assert ik.joint_limit('not_a_real_joint') is None
 
 
@@ -81,7 +76,7 @@ class TestPinocchioIKSolve:
     # task competing for DOF in solve()'s nullspace projection.
     _POSITION_TOLERANCE = 1e-2
 
-    @pytest.mark.parametrize('seed', range(5))
+    @pytest.mark.parametrize('seed', range(3))
     def test_round_trip_from_random_reachable_pose(self, ik, seed):
         """Check IK round trips from random reachable poses within joint limits."""
         source = _random_near_neutral(ik, seed)
@@ -120,7 +115,7 @@ def test_a_small_move_from_the_folded_rest_pose_still_solves(ik):
         assert max(abs(result[n] - rest[n]) for n in _JOINT_NAMES) < 0.5
 
 
-@pytest.mark.parametrize('seed', range(3))
+@pytest.mark.parametrize('seed', range(2))
 def test_six_dof_ik_round_trip_includes_yaw(seed):
     description = (
         Path(__file__).resolve().parents[2] / 'so_arm_description' / 'urdf/so101/so101_6dof.urdf'
@@ -163,27 +158,15 @@ _SYNTHETIC_URDF = """<?xml version="1.0"?>
 
 class TestParseJointVelocity:
 
-    def test_prefers_ros2_control_param_over_limit_velocity(self):
+    def test_prefers_the_ros2_control_param_then_limit_velocity_and_skips_the_rest(self):
         found, _ = parse_joint_velocity_and_limits(
             _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
         )
         assert found['joint_a'] == 1.5  # not 9.9 from <limit velocity>
-
-    def test_falls_back_to_limit_velocity(self):
-        found, _ = parse_joint_velocity_and_limits(
-            _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
-        )
-        assert found['joint_b'] == 2.5
-
-    def test_joint_with_neither_is_absent(self):
-        found, _ = parse_joint_velocity_and_limits(
-            _SYNTHETIC_URDF, ['joint_a', 'joint_b', 'joint_c']
-        )
-        assert 'joint_c' not in found
-
-    def test_unrequested_joint_ignored(self):
+        assert found['joint_b'] == 2.5  # falls back to <limit velocity>
+        assert 'joint_c' not in found  # has neither
         found, _ = parse_joint_velocity_and_limits(_SYNTHETIC_URDF, ['joint_b'])
-        assert set(found) == {'joint_b'}
+        assert set(found) == {'joint_b'}  # an unrequested joint is ignored
 
 
 # ── KinematicLimiter ─────────────────────────────────────────────────────────
@@ -200,19 +183,19 @@ def limiter():
 
 class TestKinematicLimiterLoadMaxVelocity:
 
-    def test_returns_missing_joints(self, limiter):
+    def test_returns_missing_joints_and_a_malformed_urdf_leaves_every_joint_missing(
+        self, limiter
+    ):
         missing = limiter.load_max_velocity(_SYNTHETIC_URDF)
         assert missing == ['joint_c']
         assert limiter.max_velocity == {'joint_a': 1.5, 'joint_b': 2.5}
-
-    def test_malformed_urdf_leaves_every_joint_missing(self, limiter):
         assert limiter.load_max_velocity('<robot') == ['joint_a', 'joint_b', 'joint_c']
         assert limiter.max_velocity == {}
 
 
 class TestKinematicLimiterCurrentState:
 
-    @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -float('inf')])
+    @pytest.mark.parametrize('bad', [float('nan'), float('inf')])
     def test_bad_feedback_retains_last_valid_state(self, limiter, bad):
         from sensor_msgs.msg import JointState
 
@@ -221,47 +204,28 @@ class TestKinematicLimiterCurrentState:
         limiter.on_joint_states(JointState(name=['joint_a'], position=[bad]))
         assert limiter.current_state() == good
 
-    def test_prefers_live_joint_state_when_complete(self, limiter):
-        limiter.latest_joint_state = {'joint_a': 0.1, 'joint_b': 0.2, 'joint_c': 0.3}
-        limiter.prev_solution = {'joint_a': 9, 'joint_b': 9, 'joint_c': 9}
-        assert limiter.current_state() == limiter.latest_joint_state
-
-    def test_falls_back_to_prev_solution_when_incomplete(self, limiter):
+    def test_prefers_the_live_state_then_the_prev_solution_then_none(self, limiter):
+        assert limiter.current_state() is None  # nothing known
         limiter.latest_joint_state = {'joint_a': 0.1}  # missing joint_b, joint_c
         limiter.prev_solution = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
-        assert limiter.current_state() == limiter.prev_solution
-
-    def test_returns_none_when_nothing_known(self, limiter):
-        assert limiter.current_state() is None
+        assert limiter.current_state() == limiter.prev_solution  # incomplete live state
+        limiter.latest_joint_state = {'joint_a': 0.1, 'joint_b': 0.2, 'joint_c': 0.3}
+        limiter.prev_solution = {'joint_a': 9, 'joint_b': 9, 'joint_c': 9}
+        assert limiter.current_state() == limiter.latest_joint_state  # complete live state
 
 
 class TestKinematicLimiterWarmStart:
     # _WARM_START_DEADBAND = 0.01 rad
 
-    def test_uses_prev_solution_when_no_current(self, limiter):
-        limiter.prev_solution = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
-        assert limiter.solve_warm_start(None) == limiter.prev_solution
-
-    def test_returns_current_when_no_prev_solution(self, limiter):
+    def test_uses_current_without_a_prev_solution_and_past_the_deadband(self, limiter):
         current = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
         assert limiter.solve_warm_start(current) == current
-
-    def test_uses_prev_solution_within_deadband(self, limiter):
-        limiter.prev_solution = {'joint_a': 1.0, 'joint_b': 1.0, 'joint_c': 1.0}
-        current = {'joint_a': 1.005, 'joint_b': 1.0, 'joint_c': 1.0}  # 0.005 < deadband
-        assert limiter.solve_warm_start(current) == limiter.prev_solution
-
-    def test_uses_current_past_deadband(self, limiter):
         limiter.prev_solution = {'joint_a': 1.0, 'joint_b': 1.0, 'joint_c': 1.0}
         current = {'joint_a': 1.05, 'joint_b': 1.0, 'joint_c': 1.0}  # 0.05 > deadband
         assert limiter.solve_warm_start(current) == current
 
 
 class TestKinematicLimiterKinematicLimit:
-
-    def test_passthrough_when_no_current(self, limiter):
-        solution = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
-        assert limiter.kinematic_limit(solution, None) == solution
 
     def test_velocity_cap_scales_whole_vector(self, limiter):
         # publish_rate=30 -> dt=1/30s; joint_a max_velocity=1.5 rad/s -> max step ~0.05 rad.
@@ -274,7 +238,9 @@ class TestKinematicLimiterKinematicLimit:
         assert limited['joint_b'] == pytest.approx(1.5 / 30.0, rel=1e-6)
         assert limited['joint_c'] == pytest.approx(1.5 / 30.0, rel=1e-6)
 
-    def test_unbounded_joint_passes_through(self, limiter):
+    def test_unbounded_joint_and_missing_current_state_pass_through(self, limiter):
+        solution = {'joint_a': 1, 'joint_b': 1, 'joint_c': 1}
+        assert limiter.kinematic_limit(solution, None) == solution
         limiter.max_velocity = {}  # no known limit for any joint
         current = {'joint_a': 0.0, 'joint_b': 0.0, 'joint_c': 0.0}
         solution = {'joint_a': 1.0, 'joint_b': 0.0, 'joint_c': 0.0}

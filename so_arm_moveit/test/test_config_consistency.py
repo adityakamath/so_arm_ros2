@@ -54,7 +54,7 @@ def test_the_start_pose_is_the_rest_named_state():
         assert rest[f'{joint}_joint'] == config[f'{joint}_initial_position'], joint
 
 
-def test_the_arm_joints_are_the_same_in_moveit_and_in_the_controllers():
+def test_moveit_and_the_controllers_agree_on_the_arm_joints_and_limits_cover_them():
     moveit = _yaml('so_arm_moveit', 'config', 'moveit_controllers.yaml')
     control = _yaml('so_arm_control', 'config', 'control.yaml')
     expected = [f'{joint}_joint' for joint in ARM]
@@ -62,19 +62,5 @@ def test_the_arm_joints_are_the_same_in_moveit_and_in_the_controllers():
     assert manager['arm_trajectory_controller']['joints'] == expected
     arm_controller = control['/**/arm_trajectory_controller']['ros__parameters']
     assert arm_controller['joints'] == expected
-
-
-def test_every_mode_controller_is_declared_in_control_yaml():
-    modes = _yaml('so_arm_control', 'config', 'controller_modes.yaml')
-    control = _yaml('so_arm_control', 'config', 'control.yaml')
-    declared = set(control['/**/controller_manager']['ros__parameters'])
-    for mode, controllers in modes['modes'].items():
-        for controller in controllers:
-            assert controller in declared, f'{mode}: {controller}'
-    for controller in modes['always']:
-        assert controller in declared, controller
-
-
-def test_moveit_limits_cover_every_joint_of_the_arm_and_the_gripper():
     limits = _yaml('so_arm_moveit', 'config', 'joint_limits.yaml')['joint_limits']
     assert set(limits) == {f'{joint}_joint' for joint in [*ARM, 'gripper']}

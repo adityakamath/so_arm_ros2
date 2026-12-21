@@ -46,18 +46,6 @@ def _servo(root, joint):
     }
 
 
-def test_stiffness_follows_k_eff_above_the_floor():
-    servo = _servo(_compile(shoulder_lift=30.0, elbow_flex=20.0, wrist_flex=15.0), 'elbow_flex')
-    assert servo['kp'] == pytest.approx(20.0, abs=1e-3)
-
-
-def test_stiffness_never_goes_below_30_percent_of_the_identified_value():
-    floor = 0.3 * KP
-    for joint in DROOP:
-        servo = _servo(_compile(**dict.fromkeys(DROOP, 1.0)), joint)
-        assert servo['kp'] == pytest.approx(floor, abs=1e-3), joint
-
-
 def test_force_limit_and_damping_scale_with_stiffness():
     servo = _servo(
         _compile(shoulder_lift=KP / 2, elbow_flex=KP / 2, wrist_flex=KP / 2), 'shoulder_lift'

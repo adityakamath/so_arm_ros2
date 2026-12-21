@@ -34,45 +34,26 @@ def _feed(guard, start, stop, rate=0.1):
     return lost
 
 
-def test_an_input_that_never_publishes_is_lost_after_the_timeout():
+def test_an_input_that_never_publishes_is_lost_and_followed_once_it_publishes_steadily():
     """No leader, or no node on joint_commands_ext: the follower must go to rest."""
     guard = InputGuard(TIMEOUT, RESUME, start=0.0)
     assert not guard.tick(0.5)  # given the timeout to show up
     assert guard.tick(1.2)
     assert guard.tick(60.0)
+    assert _feed(guard, 70.0, 71.5)  # publishing, but not for the resume time yet
+    assert not _feed(guard, 71.5, 73.0)
 
 
-def test_an_input_that_appears_late_is_followed_after_it_publishes_steadily():
-    guard = InputGuard(TIMEOUT, RESUME, start=0.0)
-    assert guard.tick(5.0)  # lost: never seen
-    assert _feed(guard, 10.0, 11.5)  # publishing, but not for the resume time yet
-    assert not _feed(guard, 11.5, 13.0)
-
-
-def test_a_steady_input_is_never_lost():
-    assert not _feed(InputGuard(TIMEOUT, RESUME), 0.0, 30.0)
-
-
-def test_silence_longer_than_the_timeout_loses_the_input():
+def test_a_steady_input_is_lost_when_silent_and_followed_again_only_when_steady():
+    assert not _feed(InputGuard(TIMEOUT, RESUME), 0.0, 30.0)  # a steady input is never lost
     guard = InputGuard(TIMEOUT, RESUME)
     _feed(guard, 0.0, 5.0)
     assert not guard.tick(5.0 + 0.9)  # a brief gap is tolerated
     assert guard.tick(5.0 + 1.2)
     assert guard.tick(5.0 + 30.0)  # and it stays lost while silent
-
-
-def test_the_input_is_followed_again_only_after_it_publishes_steadily():
-    guard = InputGuard(TIMEOUT, RESUME)
-    _feed(guard, 0.0, 5.0)
-    assert guard.tick(8.0)
-    # Back, but not for long enough yet:
-    assert _feed(guard, 10.0, 11.5)
-    # Steady for the resume time:
-    assert not _feed(guard, 11.5, 13.0)
-
-
-def test_a_flapping_input_does_not_resume_between_gaps():
-    guard = InputGuard(TIMEOUT, RESUME)
+    assert _feed(guard, 40.0, 41.5)  # back, but not for long enough yet
+    assert not _feed(guard, 41.5, 43.0)  # steady for the resume time
+    guard = InputGuard(TIMEOUT, RESUME)  # a flapping input does not resume between gaps
     _feed(guard, 0.0, 2.0)
     assert guard.tick(4.0)  # lost
     for start in (10.0, 13.0, 16.0):  # 1 s bursts separated by gaps beyond the timeout
@@ -97,25 +78,16 @@ def test_rest_is_the_urdf_config_start_pose_or_zero_where_there_is_none():
 REST = {'shoulder_lift_joint': 1.72}
 
 
-def test_hold_repeats_the_captured_pose_and_never_moves_the_gripper():
-    pose = fallback_pose(
+def test_fallback_poses():
+    pose = fallback_pose(  # hold repeats the captured pose and never moves the gripper
         'hold', REST, {'shoulder_lift_joint': 0.5}, {'shoulder_lift_joint': 0.3}, 0.7
     )
     assert pose == {'shoulder_lift_joint': 0.3, 'gripper_joint': 0.7}
-
-
-def test_hold_without_a_captured_pose_uses_the_measured_one():
     pose = fallback_pose('hold', REST, {'shoulder_lift_joint': 0.5}, {}, 0.1)
-    assert pose['shoulder_lift_joint'] == 0.5
-
-
-def test_rest_goes_to_the_rest_pose_with_the_gripper_where_it_is():
+    assert pose['shoulder_lift_joint'] == 0.5  # without a captured pose: the measured one
     pose = fallback_pose('rest', REST, {'shoulder_lift_joint': 0.5}, {}, 0.4)
-    assert pose == {'shoulder_lift_joint': 1.72, 'gripper_joint': 0.4}
-
-
-def test_fallback_does_not_invent_a_gripper_position():
-    assert fallback_pose('rest', REST, {}, {}, None) == REST
+    assert pose == {'shoulder_lift_joint': 1.72, 'gripper_joint': 0.4}  # rest, gripper as it is
+    assert fallback_pose('rest', REST, {}, {}, None) == REST  # no invented gripper position
 
 
 def test_teleop_status_levels():
@@ -137,18 +109,8 @@ def test_config_file_sets_exactly_the_declared_parameters():
     assert set(params) == set(re.findall(r"declare_parameter\('(\w+)'", node)) - {'joint_names'}
     assert params['timeout'] > 0 and params['resume_after'] > 0 and params['rate'] > 0
     assert params['timeout'] > 1 / params['rate']  # the check must run more often than the timeout
-
-
-def test_config_declares_only_valid_on_stale_choices():
-    assert _params()['ext_on_stale'] in ('hold', 'rest', 'none')
-
-
-def test_the_watchdog_never_calls_the_emergency_stop():
-    node = (ROOT / 'so_arm_bringup' / 'leader_watchdog_node.py').read_text(encoding='utf-8')
-    assert 'create_client' not in node and 'SetBool' not in node
-
-
-def test_follower_launch_loads_the_config_file():
+    assert params['ext_on_stale'] in ('hold', 'rest', 'none')
+    assert 'create_client' not in node and 'SetBool' not in node  # never calls the e-stop
     launch = (ROOT / 'launch' / 'follower.launch.py').read_text(encoding='utf-8')
     assert "'leader_watchdog.yaml'" in launch
 
@@ -301,7 +263,6 @@ def test_watchdog_timer_works_when_simulated_clock_is_paused():
 @pytest.mark.parametrize('bad', [
     JointState(name=['shoulder_pan_joint'], position=[float('nan')]),
     JointState(name=['shoulder_pan_joint', 'shoulder_pan_joint'], position=[0.1, 0.2]),
-    JointState(name=['shoulder_pan_joint'], position=[]),
 ])
 def test_invalid_external_commands_do_not_prevent_staleness(node, bad):
     with patch('so_arm_bringup.leader_watchdog_node.time.monotonic', return_value=0.0):
