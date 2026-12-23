@@ -9,8 +9,8 @@ test plays the leader and the node on joint_commands_ext with fake publishers on
 - joint_commands_ext publishes: the arm follows it; it stops: the arm goes back to rest;
 - use_leader true and no leader: rest; a leader appears: the arm follows it; it stops: rest;
 - the target marker is always there: without teleop_ik_node it sits on the end effector;
-- a simulated /joy (the Steam Deck mapping of config/joy_teleop.yaml): A, Y and B flip
-  use_leader, moveit and the e-stop, and a stick publishes target_teleop only while L1 is held.
+- a simulated /joy uses config/joy_teleop.yaml to flip use_leader, moveit and the e-stop;
+  a stick publishes target_teleop only while its configured deadman is held.
 
 Needs sts_hardware_interface built, and is skipped without MoveIt installed (the follower starts
 it). No hardware, no joy node and no camera are used.
@@ -18,8 +18,11 @@ it). No hardware, no joy node and no camera are used.
 
 import time
 import unittest
+from pathlib import Path
 
-from ament_index_python.packages import get_package_prefix, PackageNotFoundError
+from ament_index_python.packages import (
+    get_package_prefix, get_package_share_directory, PackageNotFoundError,
+)
 from geometry_msgs.msg import TwistStamped
 import launch
 import launch.actions
@@ -38,6 +41,7 @@ from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, SetBool_Event
 import tf2_ros
 from visualization_msgs.msg import Marker
+import yaml
 
 for _package in ('moveit_ros_move_group', 'moveit_kinematics', 'so_arm_moveit'):
     try:
@@ -48,7 +52,6 @@ for _package in ('moveit_ros_move_group', 'moveit_kinematics', 'so_arm_moveit'):
 JOINT = 'shoulder_pan_joint'
 TARGET = 0.5  # rad, inside the limits; the rest pose of the pan is 0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-A, B, Y, L1 = 0, 1, 3, 9  # button numbers in config/joy_teleop.yaml
 
 
 @pytest.mark.launch_test
@@ -78,6 +81,12 @@ class TestFollowerSources(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        config_path = (
+            Path(get_package_share_directory('so_arm_bringup')) / 'config' / 'joy_teleop.yaml'
+        )
+        cls._joy_params = yaml.safe_load(config_path.read_text(encoding='utf-8'))[
+            '/**/joy_teleop'
+        ]['ros__parameters']
         cls._node = make_node('test_follower_sources')
         states = controller_states(cls._node, {'so_arm_controller': 'active'}, timeout=90.0)
         assert states.get('so_arm_controller') == 'active', states
@@ -188,8 +197,10 @@ class TestFollowerSources(unittest.TestCase):
         joy = self._node.create_publisher(Joy, '/joy', 10)
         try:
             self._spin_until(lambda: False, 0.5)  # let joy_teleop discover the publisher
+            axis_count = max(8, max((axis for axis, _ in axes), default=-1) + 1)
+            button_count = max(16, max(buttons, default=-1) + 1)
             for held in (True, False):
-                msg = Joy(axes=[0.0] * 8, buttons=[0] * 16)
+                msg = Joy(axes=[0.0] * axis_count, buttons=[0] * button_count)
                 for button in buttons:
                     msg.buttons[button] = int(held)
                 for axis, value in axes:
@@ -208,7 +219,7 @@ class TestFollowerSources(unittest.TestCase):
         finally:
             self._node.destroy_subscription(sub)
 
-    def _button_flips(self, button, topic, service):
+    def _button_flips(self, buttons, topic, service):
         before = self._latched(topic)
         self.assertIsNotNone(before, f'no {topic}')
         # Each switch service also reports its calls as introspection events, like the e-stop.
@@ -217,10 +228,10 @@ class TestFollowerSources(unittest.TestCase):
             SetBool_Event, f'/{service}/service_event', events.append, STATE_SERVICE_QOS
         )
         try:
-            self._press(button)
+            self._press(*buttons)
             self.assertTrue(
                 self._spin_until(lambda: self._latched(topic) is (not before), 15.0),
-                f'button {button} did not flip {topic} from {before}',
+                f'buttons {buttons} did not flip {topic} from {before}',
             )
             self.assertTrue(
                 self._spin_until(
@@ -241,28 +252,37 @@ class TestFollowerSources(unittest.TestCase):
             self.assertNotIn(f'/{service}/_service_event', topics)
         finally:
             self._node.destroy_subscription(sub)
-        self._press(button)  # and back
+        self._press(*buttons)  # and back
         self.assertTrue(self._spin_until(lambda: self._latched(topic) is before, 15.0))
 
-    def test_40_button_a_flips_use_leader(self):
-        self._button_flips(A, 'use_leader_active', 'use_leader')
+    def test_40_configured_buttons_flip_use_leader(self):
+        self._button_flips(
+            self._joy_params['use_leader_toggle']['buttons'], 'use_leader_active', 'use_leader'
+        )
 
-    def test_41_button_y_flips_moveit(self):
-        self._button_flips(Y, 'moveit_active', 'moveit')
+    def test_41_configured_buttons_flip_moveit(self):
+        self._button_flips(self._joy_params['moveit_toggle']['buttons'], 'moveit_active', 'moveit')
 
-    def test_42_button_b_flips_the_e_stop(self):
-        self._button_flips(B, 'emergency_stop_active', 'emergency_stop')
+    def test_42_configured_buttons_flip_the_e_stop(self):
+        self._button_flips(
+            self._joy_params['estop_toggle']['buttons'], 'emergency_stop_active', 'emergency_stop'
+        )
 
-    def test_43_a_stick_moves_the_target_only_while_l1_is_held(self):
+    def test_43_a_stick_moves_the_target_only_while_deadman_is_held(self):
+        teleop = self._joy_params['teleop']
+        mapping = teleop['axis_mappings']['twist-linear-x']
+        axis = mapping['axis']
+        expected = mapping['scale'] + mapping['offset']
+        self.assertNotAlmostEqual(expected, 0.0)
         twists = []
         sub = self._node.create_subscription(
             TwistStamped, '/target_teleop', lambda m: twists.append(m.twist.linear.x), 10
         )
         try:
-            self._press(axes=[(1, 1.0)])  # left stick, no L1
+            self._press(axes=[(axis, 1.0)])
             self.assertEqual([t for t in twists if t != 0.0], [])
-            self._press(L1, axes=[(1, 1.0)])
-            self.assertTrue(any(abs(t - 0.2) < 1e-6 for t in twists), twists)
+            self._press(*teleop['deadman_buttons'], axes=[(axis, 1.0)])
+            self.assertTrue(any(abs(t - expected) < 1e-6 for t in twists), twists)
         finally:
             self._node.destroy_subscription(sub)
 

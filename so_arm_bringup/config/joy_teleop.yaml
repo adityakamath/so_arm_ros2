@@ -8,7 +8,7 @@
 # keys it changes.
 #
 # Button and axis numbers are for a Steam Deck used as a generic joystick (not through Steam
-# Input). L1 (9) is the deadman for the sticks. The numbers for the mode buttons are a first
+# Input). L1 (4) is the deadman for the sticks. The numbers for the mode buttons are a first
 # choice: check them with `ros2 topic echo /joy` and change them here. The mode buttons are plain
 # presses; the e-stop (B) always works.
 
@@ -29,7 +29,7 @@
       type: topic
       interface_type: geometry_msgs/msg/TwistStamped
       topic_name: target_teleop
-      deadman_buttons: [9]  # L1
+      deadman_buttons: [4]  # L1
       axis_mappings:
         twist-linear-x:
           axis: 1  # Left stick vertical
@@ -40,12 +40,12 @@
           scale: 0.2
           offset: 0.0
         twist-linear-z:
-          axis: 3  # Right stick vertical
+          axis: 4  # Right stick vertical
           scale: 0.2
           offset: 0.0
         twist-angular-x:
-          axis: 2  # Right stick horizontal - drives wrist roll
-          scale: -1.5  # Negated: raw axis 2 reads opposite the physically-intuitive roll direction
+          axis: 3  # Right stick horizontal - drives wrist roll
+          scale: -1.5  # Direction needs verification with this controller.
           offset: 0.0
         header-frame_id:
           value: 'base_footprint'  # verified URDF root, not base_link
@@ -55,7 +55,7 @@
       type: topic
       interface_type: std_msgs/msg/Float64
       topic_name: gripper_teleop
-      deadman_buttons: [9]  # L1, same deadman as Cartesian teleop
+      deadman_buttons: [4]  # L1, same deadman as Cartesian teleop
       axis_mappings:
         data:
           axis: 5
