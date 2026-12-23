@@ -141,6 +141,7 @@ class OpenCVCameraNode(Node):
         self.declare_parameter('camera_info_topic', 'camera_info')
         self.declare_parameter('publish_rate', 30.0)
         self.declare_parameter('warmup_s', 1.0)
+        self.declare_parameter('publish_raw', True)  # false: only the compressed image (less traffic)
         self.declare_parameter('publish_compressed', True)
         self.declare_parameter('compressed_topic', '')  # '' -> f'{image_topic}/compressed'
         self.declare_parameter('compressed_width', 640)
@@ -164,7 +165,10 @@ class OpenCVCameraNode(Node):
         camera_info_topic = self.get_parameter('camera_info_topic').value
         publish_rate = float(self.get_parameter('publish_rate').value)
         warmup_s = float(self.get_parameter('warmup_s').value)
+        self._publish_raw = bool(self.get_parameter('publish_raw').value)
         self._publish_compressed = bool(self.get_parameter('publish_compressed').value)
+        if not (self._publish_raw or self._publish_compressed):
+            raise RuntimeError('publish_raw and publish_compressed are both false: nothing to publish')
         compressed_topic = (
             self.get_parameter('compressed_topic').value or f'{image_topic}/compressed'
         )
@@ -196,7 +200,7 @@ class OpenCVCameraNode(Node):
         self._camera_info = _load_camera_info(camera_info_url, width, height, frame_id)
         self._camera_info.header.frame_id = frame_id
 
-        self._image_pub = self.create_publisher(Image, image_topic, 10)
+        self._image_pub = self.create_publisher(Image, image_topic, 10) if self._publish_raw else None
         self._camera_info_pub = self.create_publisher(CameraInfo, camera_info_topic, 10)
         self._compressed_pub = (
             self.create_publisher(CompressedImage, compressed_topic, 10)
@@ -225,10 +229,11 @@ class OpenCVCameraNode(Node):
             return
 
         header_stamp = self.get_clock().now().to_msg()
-        msg = self._bridge.cv2_to_imgmsg(frame, encoding='bgr8')
-        msg.header.stamp = header_stamp
-        msg.header.frame_id = self._frame_id
-        self._image_pub.publish(msg)
+        if self._image_pub is not None:
+            msg = self._bridge.cv2_to_imgmsg(frame, encoding='bgr8')
+            msg.header.stamp = header_stamp
+            msg.header.frame_id = self._frame_id
+            self._image_pub.publish(msg)
 
         self._camera_info.header.stamp = header_stamp
         self._camera_info_pub.publish(self._camera_info)

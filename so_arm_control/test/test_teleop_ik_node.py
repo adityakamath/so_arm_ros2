@@ -56,6 +56,7 @@ def _make_node():
     node._last_twist_time = None
     node._motion_requested = False
     node._estop_active = False
+    node._yielding = False
     node._own_input_name = 'ik'
     node._active_input = 'ik'
     node._gripper_joint = 'gripper_joint'
@@ -312,6 +313,15 @@ class TestIkFailureKeepsTheGripperLive:
             node._joint_pub.reset_mock()
             node._ik.solve.return_value = None
             node._limiter.current_state = lambda: None
+            node._on_timer()
+            node._joint_pub.publish.assert_not_called()
+        finally:
+            node.destroy_node()
+
+    def test_the_node_publishes_nothing_while_a_replay_has_the_ext_topic(self):
+        node = self._node(solution=None)
+        node._yielding = True  # latched `replay_active`
+        try:
             node._on_timer()
             node._joint_pub.publish.assert_not_called()
         finally:

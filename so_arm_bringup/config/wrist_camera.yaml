@@ -15,6 +15,7 @@
     camera_info_topic: camera_info
     publish_rate: 30.0
     warmup_s: 1.0
+    publish_raw: true  # false = only the compressed image (the recorder uses that one)
     publish_compressed: true
     compressed_topic: ''  # '' -> image_raw/compressed (image_transport convention)
     compressed_width: 640

@@ -140,6 +140,16 @@ class TeleopIkNode(Node):
             self._on_active_input,
             LATCHED_BOOL_QOS,
         )
+        # Another node (record_replay_node) is publishing the joint commands: stay silent.
+        self._yielding = False
+        yield_topic = self.get_parameter('yield_topic').value
+        if yield_topic:
+            self.create_subscription(
+                Bool,
+                yield_topic,
+                lambda msg: setattr(self, '_yielding', msg.data),
+                LATCHED_BOOL_QOS,
+            )
         self._seed_timeout_timer = self.create_timer(5.0, self._on_seed_timeout)
 
         self._last_twist_time = None
@@ -191,6 +201,9 @@ class TeleopIkNode(Node):
         # so handover back to ik never has a stale target to snap to.
         self.declare_parameter('estop_status_topic', 'emergency_stop_active')
         self.declare_parameter('active_input_topic', 'active_joint_input')
+        # Latched Bool: while true another node publishes the joint commands (a replay), so this
+        # one tracks the arm and publishes nothing. '' = never yield.
+        self.declare_parameter('yield_topic', 'replay_active')
         self.declare_parameter('own_input_name', 'ik')
 
     def _on_robot_description(self, msg: String) -> None:
@@ -315,7 +328,7 @@ class TeleopIkNode(Node):
                 'Ignoring non-finite teleop twist', throttle_duration_sec=5.0
             )
             return
-        if self._estop_active or self._active_input != self._own_input_name:
+        if self._estop_active or self._yielding or self._active_input != self._own_input_name:
             # Not in control: the target stays on the end effector, so the stick moves nothing.
             self._last_twist_time = None
             return
@@ -382,7 +395,7 @@ class TeleopIkNode(Node):
 
         current = self._limiter.current_state()
 
-        if self._estop_active or self._active_input != self._own_input_name:
+        if self._estop_active or self._yielding or self._active_input != self._own_input_name:
             self._motion_requested = False
             # Not the active joint_state_switch_node input (or torque's off) - track the arm
             # instead of driving it, so handing control back to ik never snaps to a stale target.
@@ -396,7 +409,9 @@ class TeleopIkNode(Node):
                 self._limiter.prev_solution = dict(current)
                 # A heartbeat at the measured pose: leader_watchdog_node counts a silent `ext`
                 # as lost and holds the arm at rest, and this node would never publish again.
-                self._publish_pose(stamp, current)
+                # Not while a replay publishes the commands.
+                if not self._yielding:
+                    self._publish_pose(stamp, current)
             return
 
         if not self._motion_requested:

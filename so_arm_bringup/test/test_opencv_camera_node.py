@@ -140,7 +140,7 @@ class _FakeCapture:
         self.closed = True
 
 
-def _make_node(publish_compressed=True):
+def _make_node(publish_compressed=True, publish_raw=True):
     node = OpenCVCameraNode.__new__(OpenCVCameraNode)
     RclpyNode.__init__(node, f'test_opencv_camera_{next(_name_counter)}')
     node._frame_id = 'wrist_camera_optical_frame'
@@ -154,7 +154,7 @@ def _make_node(publish_compressed=True):
     published_images = []
     published_infos = []
     published_compressed = []
-    node._image_pub = _Publisher(published_images)
+    node._image_pub = _Publisher(published_images) if publish_raw else None
     node._camera_info_pub = _Publisher(published_infos)
     node._compressed_pub = _Publisher(published_compressed) if publish_compressed else None
     node.published_images = published_images
@@ -259,3 +259,14 @@ class TestDestroyNode:
     def test_closes_the_capture(self, node):
         node.destroy_node()
         assert node._capture.closed is True
+
+
+def test_raw_can_be_turned_off_and_only_the_compressed_image_is_published():
+    n = _make_node(publish_raw=False)
+    try:
+        n._capture.frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        n._on_timer()
+        assert n.published_images == [] and len(n.published_compressed) == 1
+        assert len(n.published_infos) == 1  # the calibration still goes out
+    finally:
+        n.destroy_node()
