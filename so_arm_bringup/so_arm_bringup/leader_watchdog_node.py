@@ -1,34 +1,10 @@
 #!/usr/bin/env python3
 """
-Guard the teleop input: act when the leader, or your own node, is not publishing.
+Guard the teleop input: act when the leader, or your own node, stops publishing.
 
-follower.launch.py starts this next to the joint_state_switch_node that feeds the teleop input
-to the bridge. The node watches /leader/joint_states and your own node's `joint_commands_ext`
-(the one that is the selected source) and publishes:
-
-- `fallback_active` (latched Bool): true while the selected input is lost. It is the status topic
-  of the switch's higher-priority `rest` input, so while it is true the switch forwards
-  `leader_rest_pose` instead of the input (still through the bridge's limits and self-collision
-  check);
-- `leader_rest_pose` (JointState, `rate` Hz): the pose to fall back to.
-
-An input is lost once it has been silent for `timeout` seconds. That includes an input that has
-never published: with no leader (or no node on `joint_commands_ext`), the follower goes to the rest
-pose. It is followed again once it has published steadily for `resume_after` seconds, so a
-flapping link doesn't make the arm jump between the fallback pose and the input. The guard only
-acts while the arm is in teleop mode, and only on the selected input.
-
-- The leader: the fallback pose is the rest pose, with the gripper left at the last position the
-  leader sent (it may be holding something).
-- Your own node (`use_leader` off): `ext_on_stale` decides. `rest` (default) goes to the rest
-  pose; `hold` keeps the pose measured when the input went silent; `none` does nothing. The
-  gripper is left where it is.
-
-The guard reports what it sees as a DiagnosticArray on `/diagnostics`, for diagnostic_aggregator.
-To stop the arm when your own node dies, call /emergency_stop from that node.
-
-A leader that is still publishing frozen values (the driver keeps the last state while it retries a
-broken serial link) looks alive here until the driver gives up and stops publishing.
+After `timeout` s of silence from the selected input it latches `fallback_active` and publishes
+`leader_rest_pose` for the switch's `rest` input (leader: rest pose; your node: `ext_on_stale`
+rest, hold or none). The input is followed again after `resume_after` s of steady messages.
 """
 
 import time

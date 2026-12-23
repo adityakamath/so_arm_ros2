@@ -2,16 +2,8 @@
 """
 Launch the automated droop-compensator calibration.
 
-Brings up the MoveIt stack (follower.launch.py) and runs droop_calibration_node against it, then
-shuts everything down when the node is done.
-
-    ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=COM4
-
-The node switches the compensator off, sweeps rest -> ready -> rest `rounds` times, fits k_eff,
-friction_offset and bias, writes them into droop_compensator.yaml, retunes the running controller
-with them, and sweeps `verify_rounds` more times with the compensator on to check the error fell.
-Needs MoveIt installed (see so_arm_moveit's README), like follower.launch.py's moveit mode. See
-droop_calibration_node.py and so_arm_control's README ("Automated fitting").
+Brings up follower.launch.py and droop_calibration_node, and shuts down when it finishes:
+`ros2 launch so_arm_bringup droop_calibration.launch.py serial_port:=COM4`. Needs MoveIt.
 """
 
 from launch import LaunchDescription

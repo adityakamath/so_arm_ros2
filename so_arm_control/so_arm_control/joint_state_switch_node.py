@@ -1,26 +1,10 @@
 #!/usr/bin/env python3
 """
-JointState switch of the follower: forwards one of three inputs, speed-limited.
+Speed-limited JointState switch of the follower: forwards `leader`, `ext` or `rest`.
 
-The inputs are fixed:
-
-- `leader`: the leader arm's joint states;
-- `ext`: your own node's joint commands (the joystick IK, a policy, a replay, ...);
-- `rest`: the fallback pose of the leader watchdog. It outranks the other two while its latched
-  Bool (`rest.status_topic`) is true.
-
-`active_input_topic` (latched String) names the forwarded input, or `none` while the node is off
-(MoveIt is in control), so a node that drives `ext` knows when to follow the arm instead.
-
-The SetBool service `use_leader` chooses between `leader` (true) and `ext` (false); the latched
-`use_leader_active` topic reports it. It is refused while the node is off (MoveIt is in control),
-so the source cannot change behind your back.
-
-Output is velocity-limited (per-joint limits from /robot_description, same source as
-joint_trajectory_bridge), not a raw passthrough - a timer continuously steps the last
-published position toward the forwarded input. This smooths every handover (a different input
-takes over, and any jump the forwarded input's own stream makes) with one generic mechanism,
-rather than each input having to smooth its own transitions.
+`rest` (the leader watchdog's fallback) outranks the others while its status topic is true; the
+SetBool service `use_leader` picks `leader` or `ext`. Output steps toward the input at the
+per-joint velocity limits from /robot_description, which smooths every handover.
 """
 
 import functools

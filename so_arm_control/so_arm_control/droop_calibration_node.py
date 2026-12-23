@@ -2,23 +2,9 @@
 """
 Automated droop-compensator calibration (so_arm_control's README, "Automated fitting").
 
-Runs against a stack that droop_calibration.launch.py (or follower.launch.py) has up, in one go:
-
-  1. switches the compensator off and moves to `rest`;
-  2. sweeps rest -> ready -> rest in steps, `rounds` times, so every interior pose is reached from
-     both directions, and records where the arm settles (the mean of /joint_states, 1 s, after a
-     3 s wait) against where it was commanded;
-  3. fits k_eff, friction_offset and bias per joint by least squares against the URDF's gravity
-     torque (so_arm_control.utilities.droop_fit) and checks the fit is plausible;
-  4. writes the fit into droop_compensator.yaml - the workspace source and the installed copy - and
-     retunes the running controller with it (no restart), switching it on;
-  5. repeats the sweep `verify_rounds` times and compares it with step 2. If the error did not fall
-     by `min_improvement`, the config and the controller are put back as they were.
-
-The arm only ever moves between your `rest` and `ready` states (read from so_arm_moveit's
-<model>_srdf_extras.xml unless given), through MoveIt's collision check, slowly, and ends at
-`rest`. Needs MoveIt (move_group's /check_state_validity) and a controller built with runtime
-retuning (the `live_reconfigure` parameter). Single arm, no namespace.
+Compensator off, sweep rest -> ready -> rest, fit k_eff, friction_offset and bias per joint, write
+them into droop_compensator.yaml and retune the running controller, then verify; the old values
+are restored if the error did not fall. Needs MoveIt and a controller with `live_reconfigure`.
 """
 
 import csv

@@ -1,27 +1,10 @@
 #!/usr/bin/env python3
 """
-Who commands the arm: MoveIt (the default) or the teleop input.
+Who commands the arm: MoveIt (default) or the teleop input, as the SetBool service `moveit`.
 
-The motion controllers MoveIt uses (arm_trajectory_controller, gripper_controller) and the one
-the teleop path uses (so_arm_controller) claim the same joints, so only one set can be active.
-This node owns the switch between them, as one SetBool service:
-
-  moveit true   : MoveIt is in control (the default).
-  moveit false  : so_arm_controller writes joint positions to the arm (a leader arm's joint
-                  states, or the JointState messages your own node publishes). MoveIt's
-                  controllers stop and so_arm_controller starts.
-
-Starting teleop (moveit false) is refused while the e-stop is active and while MoveIt is
-executing a trajectory. A latched Bool topic tells everything else which of the two is in
-control: `moveit_active` (true while MoveIt is; joint_state_switch_node and the leader watchdog
-invert it). `initial_moveit` false starts teleop
-once everything is up (follower.launch.py's `moveit` argument).
-
-The e-stop also stops the commands. The hardware only stops the motors, so a running MoveIt
-trajectory would otherwise resume when the e-stop is released and pull the arm to its old target.
-On the e-stop this node stops MoveIt's execution, cancels the controller's goals and switches the
-running controllers off; after the release it switches the same controllers on again, and they
-start from the present pose. A mode switch is refused in between.
+Swaps MoveIt's controllers for so_arm_controller and back, publishes the latched `moveit_active`,
+refuses teleop while the e-stop is on or MoveIt is executing, and stops and restores the running
+controllers around an e-stop.
 """
 
 from dataclasses import dataclass

@@ -1,14 +1,7 @@
-# Loaded by so_arm_control's control.launch.py when ros2_control_hardware_type:=mujoco, for
-# both so100 and so101. Package: mujoco_ros2_plugins (github.com/adityakamath/mujoco_ros2_plugins,
-# not vendored here - build it alongside like sts_hardware_interface, see the top-level README).
-#
-# control.launch.py explicitly sets EmergencyStopPlugin's service_name to the arm's
-# fully qualified emergency_stop service so namespaced arms remain independent.
-#
-# EmergencyStopPlugin disables actuation for every actuator while tripped (MuJoCo's whole-model
-# mjDSBL_ACTUATION flag) - the same as sts_hardware_interface's real /emergency_stop and this
-# package's own standalone tools (so_arm_mujoco/keyboard.py's EStop): torque is cut, so the arm
-# falls under gravity (and its own passive damping/frictionloss) rather than holding.
+# Loaded by control.launch.py for ros2_control_hardware_type:=mujoco (mujoco_ros2_plugins, built
+# alongside, not vendored). EmergencyStopPlugin disables actuation like the real /emergency_stop;
+# control.launch.py sets its service_name per arm.
+
 /**:
   ros__parameters:
     mujoco_plugins:

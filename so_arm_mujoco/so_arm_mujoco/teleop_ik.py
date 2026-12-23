@@ -1,19 +1,8 @@
 """
 Track a keyboard-controlled Cartesian target with MuJoCo equality constraints.
 
-Keyboard-driven Cartesian target tracker: arrow keys move a mocap sphere that the end
-effector tracks via MuJoCo's own equality-constraint solver (no Jacobian/IK code of our own),
-plus an e-stop (Space) that releases actuator torques so the arm goes limp and falls, like the
-real robot with power cut. M toggles a second
-mode: 'joint', which disables the IK tracker and hands each actuator over to the viewer's own
-"Control" sidebar (per-joint ctrl sliders) - for poses the tracker's CONNECT constraint can't
-reach cleanly (outside the workspace, or near a singularity), or just to move one joint
-precisely, without a second keyboard-jog scheme duplicating a GUI MuJoCo already has. mjpython
-required for the interactive viewer on macOS.
-
-Held-key tracking (HeldKeys) and the e-stop (EStop) live in so_arm_mujoco.keyboard, shared with
-cli.py's plain `preview` command - see that module's docstring for why HeldKeys bootstraps a
-raw GLFW callback instead of using mujoco.viewer's key_callback directly.
+Arrow keys move a mocap sphere that the end effector follows, Space is the e-stop (torque off),
+M switches to joint mode (the viewer's Control sliders). mjpython is required on macOS.
 """
 
 import argparse

@@ -1,16 +1,8 @@
 """
-Reproducible, offline triangle-mesh check of the SO101 six-DOF wrist envelope.
+Offline triangle-mesh check of the SO101 six-DOF wrist envelope.
 
-Run with numpy and coal installed:
-    python test/wrist_clearance.py --step-deg 10
-
-Checks distal wrist/gripper/camera against the forearm and rear wrist, and yaw
-assembly against the gripper/camera. The shoulder and elbow stay at zero: this
-is a local wrist envelope check, not whole-arm collision planning. Expected
-servo-horn mating regions are removed only for their own interface pair;
-the rest of each adjacent mesh remains checked. Sampling does not prove continuous clearance or
-cover
-cables, printing tolerances or changes to the meshes.
+Run with numpy and coal: `python test/wrist_clearance.py --step-deg 10`. A local sampled check of
+the wrist against the forearm and gripper (shoulder and elbow at zero), not whole-arm planning.
 """
 
 import argparse

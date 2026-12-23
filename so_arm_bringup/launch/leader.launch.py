@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
 """
-Launch a read-only leader arm under /leader.
+Launch a read-only leader arm under /leader (torque off, moved by hand).
 
-The servos are read but never commanded (torque off), so the arm is moved by hand.
-Start it separately, on the follower's computer or another one on the same network, and start
-follower.launch.py with leader:=true: the follower tracks /leader/joint_states
-through so_arm_controller and joint_trajectory_bridge, so the bridge's limits and self-collision
-check apply. The leader runs on the follower's URDF; only the joint states are used, so the
-different leader geometry doesn't matter.
-
-Everything runs under /leader with TF frames prefixed "leader/": /leader/joint_states,
-/leader/robot_description, and /tf. Starts robot_state_publisher, controller_manager and
-joint_state_broadcaster only - no motion controllers, droop_compensator or
-joint_trajectory_bridge, since nothing is commanded.
+Publishes /leader/joint_states with TF frames prefixed "leader/"; no motion controllers. Start it
+separately, then follow it with follower.launch.py (`moveit:=false`, `use_leader:=true`).
 """
 
 import os

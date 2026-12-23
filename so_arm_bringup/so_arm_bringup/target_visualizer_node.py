@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
 """
-Publishes the target marker, colored by whichever configured mode is currently active.
+Publish the target marker, colored by the active mode (target_visualizer.yaml).
 
-follower.launch.py always starts this node. The marker sits where the target is:
-
-- while teleop_ik_node runs (so_arm_bringup's teleop.launch.py), at its `ik_target` frame. The
-  joystick moves that frame, and the arm tracks it. When the IK node is not driving the arm, it
-  keeps that frame on the end effector;
-- without teleop_ik_node (MoveIt, the leader, your own node, or no teleop launch at all), the
-  `ik_target` frame is missing or stale, and the marker sticks to the end effector instead.
-
-Modes are entirely config-driven (see target_visualizer.yaml): each watches a latched Bool status
-topic, plus a color. First active mode in priority order wins; none active falls back to
-default_color.
+The marker sits at teleop_ik_node's `ik_target` frame while it runs, else on the end effector.
+Each mode watches a latched Bool topic and a color; the first active mode wins.
 """
 
 import functools
