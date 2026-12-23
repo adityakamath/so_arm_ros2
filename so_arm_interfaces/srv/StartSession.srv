@@ -1,0 +1,6 @@
+# Open a recording session: creates the dataset folder (or continues an existing one).
+string dataset
+---
+bool success
+string message
+string path

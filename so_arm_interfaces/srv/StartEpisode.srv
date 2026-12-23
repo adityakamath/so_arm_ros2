@@ -1,0 +1,6 @@
+# Open the next episode (one MCAP file) in the running session.
+string task
+---
+bool success
+string message
+uint32 episode_index

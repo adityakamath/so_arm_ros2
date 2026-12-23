@@ -1,0 +1,6 @@
+# Close the open episode. outcome: "success", "failure" or "discarded" (the index is reused).
+string outcome
+---
+bool success
+string message
+string path

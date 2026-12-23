@@ -1,0 +1,6 @@
+# Replay a recorded episode onto the follower. episode: its index, or -1 for the newest non-discarded one.
+string dataset
+int32 episode
+---
+bool success
+string message
