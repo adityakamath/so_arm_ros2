@@ -9,6 +9,7 @@ moved here from so_arm_control since it neither controls nor calibrates the robo
 
 import importlib.util
 import os
+import re
 from pathlib import Path
 import subprocess
 from unittest.mock import patch
@@ -64,84 +65,60 @@ class TestRecordReplayYaml:
         self.cfg = _load('record_replay.yaml')
         self.params = self.cfg['record_replay_node']['ros__parameters']
 
-    def _check_required_keys_present(self):
+    def test_required_keys_and_dataset_layout(self):
         for key in (
-            'recordings_dir',
-            'joint_states_topic',
-            'state_interfaces_topic',
-            'tf_topic',
-            'estop_status_topic',
-            'output_topic',
+            'datasets_dir',
+            'fps',
+            'source',
             'joint_names',
-            'publish_rate',
-            'replay_loops',
+            'state_topic',
+            'leader.action_topic',
+            'ext.action_topic',
+            'moveit.action_topic',
+            'aux_topics',
+            'image_topics',
+            'camera_info_topics',
+            'status_topics',
         ):
             assert key in self.params, f"Missing key '{key}' in record_replay.yaml"
+        assert self.params['datasets_dir'] == 'src://so_arm_ros2/so_arm_bringup/recordings'
+        assert self.params['fps'] == 30
+        assert self.params['source'] in ('leader', 'ext', 'moveit')
 
-    def _check_topics_are_relative_for_namespace_support(self):
-        for key in (
-            'joint_states_topic',
-            'state_interfaces_topic',
-            'tf_topic',
-            'estop_status_topic',
-            'output_topic',
-        ):
+    def test_only_the_leader_action_is_absolute_and_the_rest_support_namespaces(self):
+        for key in ('state_topic', 'ext.action_topic'):
             assert not self.params[key].startswith('/'), f"'{key}' must not be absolute"
+        assert self.params['leader.action_topic'] == '/leader/joint_states'
 
-    def _check_topics_match_broadcaster_output(self):
-        assert self.params['joint_states_topic'] == 'joint_states'
-        assert self.params['state_interfaces_topic'] == 'state_interfaces_broadcaster'
+    def test_topics_match_what_the_follower_publishes(self):
+        assert self.params['state_topic'] == 'joint_states'
+        follower = _load('follower.yaml')['joint_state_switch_node']['ros__parameters']
+        assert self.params['ext.action_topic'] == follower['ext.topic']
+        assert self.params['leader.action_topic'] == follower['leader.topic']
+        assert self.params['aux_topics'] == follower['output_topic']
 
-    def _check_estop_status_topic_matches_bool_toggle_publish(self):
-        """
-        Check that replay observes the emergency-stop status published by the toggle node.
+    def test_status_topics_are_published_by_the_follower_stack(self):
+        status = set(self.params['status_topics'].split(','))
+        assert status == {'moveit_active', 'use_leader_active', 'fallback_active'}
+        watchdog = _load('leader_watchdog.yaml')['leader_watchdog_node']['ros__parameters']
+        assert watchdog['fallback_topic'] == 'fallback_active'
+        toggles = _load('follower.yaml')['bool_toggle_node']['ros__parameters']
+        assert toggles['moveit']['status_topic'] == 'moveit_active'
+        assert toggles['use_leader']['status_topic'] == 'use_leader_active'
 
-        Must match bool_toggle_node's emergency_stop.publish_status_topic (follower.yaml - the
-        follower starts bool_toggle_node, the e-stop).
-        """
-        toggle_cfg = _load('follower.yaml')
-        toggle_params = toggle_cfg['bool_toggle_node']['ros__parameters']
-        assert (
-            self.params['estop_status_topic']
-            == toggle_params['emergency_stop']['publish_status_topic']
-        )
-
-    def _check_joint_names_include_gripper(self):
-        """Gripper is replayed the same way as the arm - one joint_commands_ext message."""
+    def test_joint_names_include_gripper_and_six_dof_adds_yaw(self):
         names = self.params['joint_names']
-        assert isinstance(names, list) and len(names) == 6
-        assert 'gripper_joint' in names
-
-    def _check_output_topic_matches_switch_input(self):
-        # The follower's joint_state_switch_node takes replay on its external input.
-        follower_cfg = _load('follower.yaml')
-        switch_topic = follower_cfg['joint_state_switch_node']['ros__parameters']['ext.topic']
-        assert self.params['output_topic'] == switch_topic
-
-    def _check_publish_rate_matches_control_yaml_update_rate(self):
-        control_cfg = _load('control.yaml', cfg_dir=_CTRL_CFG)
-        update_rate = control_cfg['controller_manager']['ros__parameters']['update_rate']
-        assert self.params['publish_rate'] == update_rate
-
-    def _check_recordings_dir_points_at_own_package(self):
-        """
-        Check that recordings use the bringup package's source directory.
-
-        The node moved packages - its default recordings_dir must point at its own share
-        dir (so_arm_bringup), not the old so_arm_control location it used to write into.
-        """
-        assert self.params['recordings_dir'] == 'src://so_arm_ros2/so_arm_bringup/recordings'
-
-    def test_record_replay_yaml_is_complete_namespaced_and_in_step_with_the_other_configs(self):
-        self._check_required_keys_present()
-        self._check_topics_are_relative_for_namespace_support()
-        self._check_topics_match_broadcaster_output()
-        self._check_estop_status_topic_matches_bool_toggle_publish()
-        self._check_joint_names_include_gripper()
-        self._check_output_topic_matches_switch_input()
-        self._check_publish_rate_matches_control_yaml_update_rate()
-        self._check_recordings_dir_points_at_own_package()
+        assert isinstance(names, list) and len(names) == 6 and 'gripper_joint' in names
         _check_six_dof_record_replay_joints_are_the_stock_ones_with_yaw()
+
+    def test_config_sets_exactly_the_declared_parameters(self):
+        node = (Path(_PKG_SRC) / 'so_arm_bringup' / 'record_replay_node.py').read_text(
+            encoding='utf-8'
+        )
+        declared = set(re.findall(r"declare_parameter\(\s*'([\w.]+)'", node))
+        declared |= {f'{source}.action_topic' for source in ('leader', 'ext', 'moveit')}
+        # model, six_dof, dataset and episode_time_s come from the launch file, not the yaml.
+        assert set(self.params) <= declared
 
 
 # ── launch argument surface ───────────────────────────────────────────────────
@@ -258,10 +235,11 @@ class TestFollowerLaunchArgs:
         (
             'record_replay.launch.py',
             [
-                'recordings_dir',
-                'record_replay_output_topic',
-                'record_replay_estop_status_topic',
-                'replay_loops',
+                'datasets_dir',
+                'dataset',
+                'source',
+                'fps',
+                'episode_time_s',
                 'namespace',
             ],
         ),

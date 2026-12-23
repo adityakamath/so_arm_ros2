@@ -1,512 +1,610 @@
 #!/usr/bin/env python3
 """
-Record arm state and TF to MCAP and replay joint states as commands.
+Record demonstrations as episodes (one MCAP each) in a dataset folder, LeRobot style.
 
-Record /joint_states + /state_interfaces_broadcaster/{names,values} + /tf to mcap, replay the
-latest as commands.
+A session is opened once (`session/start`); inside it `episode/start` and `episode/end` record
+episodes, each with an `episode.json` manifest. The streams (state, action, cameras, status
+topics) come from the source profile in config/record_replay.yaml; messages are stored raw with
+their receive time and resampled later by the converter to the dataset's fps.
 """
 
-from datetime import datetime
 import os
+import subprocess
+import time
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
-from control_msgs.msg import Float64Values, Keys
+from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
+from rcl_interfaces.msg import SetParametersResult
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.serialization import deserialize_message
+from rclpy.qos import qos_profile_sensor_data
 import rosbag2_py
+from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import JointState
-from so_arm_control.utilities import joint_positions
-from so_arm_control.utilities.ros import (
-    LATCHED_BOOL_QOS,
-    REALTIME_QOS,
-    require_parameter,
-    spin_and_shutdown,
-)
-from std_msgs.msg import Bool
-from std_srvs.srv import SetBool
-from tf2_msgs.msg import TFMessage
+from so_arm_bringup import episodes
+from so_arm_bringup.replay import read_positions, ReplayRun
+from so_arm_control.utilities.ros import LATCHED_BOOL_QOS, require_parameter, spin_and_shutdown
+from so_arm_interfaces.srv import EndEpisode, ReplayEpisode, StartEpisode, StartSession
+from std_msgs.msg import Bool, String
+from std_srvs.srv import SetBool, Trigger
 
 
-class BagRecorder:
-    """Opens/writes/closes an mcap bag under a timestamped subdirectory of recordings_dir."""
+class EpisodeWriter:
+    """Writes one rosbag2 (mcap) folder; topics are (name, type) pairs."""
 
-    def __init__(self, recordings_dir: str, topics: list[tuple[int, str, str]]):
-        """`topics` is [(id, name, type), ...], passed straight to rosbag2_py.TopicMetadata."""
-        self._recordings_dir = recordings_dir
+    def __init__(self, uri: str, topics: list[tuple[str, str]]):
+        self._uri = uri
         self._topics = topics
         self._writer = None
-        self.bag_dir: str | None = None
 
     @property
-    def is_recording(self) -> bool:
+    def is_open(self) -> bool:
         return self._writer is not None
 
-    def start(self) -> tuple[bool, str]:
-        try:
-            os.makedirs(self._recordings_dir, exist_ok=True)
-        except OSError as exc:
-            return False, f"Failed to create recordings_dir '{self._recordings_dir}': {exc}"
-        stamp = datetime.now().strftime('%Y_%m_%d_%H_%M_%S')
-        bag_dir = os.path.join(self._recordings_dir, stamp)
-
+    def open(self) -> str | None:
+        """Open the bag; return an error message or None."""
         writer = rosbag2_py.SequentialWriter()
         try:
             writer.open(
-                rosbag2_py.StorageOptions(uri=bag_dir, storage_id='mcap'),
+                rosbag2_py.StorageOptions(uri=self._uri, storage_id='mcap'),
                 rosbag2_py.ConverterOptions('cdr', 'cdr'),
             )
-        except RuntimeError as exc:
-            return False, f"Failed to open bag at '{bag_dir}': {exc}"
-
-        for topic_id, name, msg_type in self._topics:
+        except RuntimeError as error:
+            return f"cannot open bag '{self._uri}': {error}"
+        for index, (name, msg_type) in enumerate(self._topics):
             writer.create_topic(
                 rosbag2_py.TopicMetadata(
-                    id=topic_id,
-                    name=name,
-                    type=msg_type,
-                    serialization_format='cdr',
+                    id=index, name=name, type=msg_type, serialization_format='cdr'
                 )
             )
-
         self._writer = writer
-        self.bag_dir = bag_dir
-        return True, f"Recording to '{bag_dir}'"
+        return None
 
     def write(self, topic: str, raw: bytes, timestamp: int) -> None:
-        if self._writer is None:
-            return
-        self._writer.write(topic, raw, timestamp)
+        if self._writer is not None:
+            self._writer.write(topic, raw, timestamp)
 
-    def stop(self) -> str | None:
-        """Close the writer if open; return the bag_dir that was being recorded, or None."""
-        if self._writer is None:
-            return None
-        self._writer.close()
-        bag_dir = self.bag_dir
-        self._writer = None
-        self.bag_dir = None
-        return bag_dir
+    def close(self) -> None:
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
 
 
-class BagPlayer:
-    """Owns loaded playback samples plus the looping/pause/resume timing state machine."""
-
-    def __init__(self, replay_loops: int):
-        # 0 = loop forever (until paused or e-stopped), N>0 = exactly N total passes.
-        if replay_loops < 0:
-            raise ValueError(f'replay_loops must be >= 0 (0 = loop forever), got {replay_loops}')
-        self.replay_loops = replay_loops
-
-        self.messages: list[tuple[float, JointState]] | None = None
-        self.bag_dir: str | None = None
-        self.index = 0
-        self.elapsed_at_pause = 0.0  # seconds of playback consumed before the current segment
-        # 'now' ref for the running segment; None = paused/stopped.
-        self.segment_start: float | None = None
-        self.completed = True
-        self.loops_completed = 0
-
-    @property
-    def is_running(self) -> bool:
-        return self.messages is not None and self.segment_start is not None
-
-    def load_latest(self, recordings_dir: str, joint_states_topic: str) -> tuple[bool, str]:
-        """Load the lexicographically-latest recording's joint_states samples."""
-        if not os.path.isdir(recordings_dir):
-            return False, 'No recordings found'
-        candidates = sorted(
-            name
-            for name in os.listdir(recordings_dir)
-            if os.path.isfile(os.path.join(recordings_dir, name, 'metadata.yaml'))
-        )
-        if not candidates:
-            return False, 'No recordings found'
-        bag_dir = os.path.join(recordings_dir, candidates[-1])
-
-        reader = rosbag2_py.SequentialReader()
-        try:
-            reader.open(
-                rosbag2_py.StorageOptions(uri=bag_dir, storage_id='mcap'),
-                rosbag2_py.ConverterOptions('cdr', 'cdr'),
-            )
-        except RuntimeError as exc:
-            return False, f"Failed to open '{bag_dir}': {exc}"
-        reader.set_filter(rosbag2_py.StorageFilter(topics=[joint_states_topic]))
-
-        raw_messages = []
-        while reader.has_next():
-            _, data, t = reader.read_next()
-            raw_messages.append((t, deserialize_message(data, JointState)))
-        reader.close()
-
-        if not raw_messages:
-            return False, f"Recording '{bag_dir}' has no {joint_states_topic} samples"
-
-        t0 = raw_messages[0][0]
-        self.messages = [((t - t0) / 1e9, msg) for t, msg in raw_messages]
-        self.bag_dir = bag_dir
-        return True, f"Replaying '{bag_dir}' ({len(self.messages)} samples)"
-
-    def arm(self) -> None:
-        """Reset playback position for a freshly (re)loaded recording."""
-        self.index = 0
-        self.elapsed_at_pause = 0.0
-        self.completed = False
-        self.loops_completed = 0
-
-    def start(self, now: float) -> None:
-        self.segment_start = now
-
-    def pause(self, now: float) -> None:
-        self.elapsed_at_pause += now - self.segment_start
-        self.segment_start = None
-
-    def abort(self) -> None:
-        self.segment_start = None
-        self.completed = True
-
-    def finish(self) -> None:
-        self.segment_start = None
-        self.completed = True
-
-    def advance(self, now: float) -> tuple[JointState, bool, bool] | None:
-        """
-        Advance playback to `now`.
-
-        Returns (sample, looped, finished) - `looped` true on the
-        wrap-to-start tick, `finished` true once replay_loops is reached - or None if idle.
-        """
-        if not self.is_running:
-            return None
-
-        offset = self.elapsed_at_pause + (now - self.segment_start)
-        last_offset = self.messages[-1][0]
-        while self.index + 1 < len(self.messages) and self.messages[self.index + 1][0] <= offset:
-            self.index += 1
-
-        sample = self.messages[self.index][1]
-        looped = False
-        finished = False
-        if offset >= last_offset and self.index == len(self.messages) - 1:
-            self.loops_completed += 1
-            if self.replay_loops == 0 or self.loops_completed < self.replay_loops:
-                # Loop back to the start - joint_state_switch_node's velocity-limited ramp
-                # smooths the jump from this last sample to the recording's first sample.
-                self.index = 0
-                self.elapsed_at_pause = 0.0
-                self.segment_start = now
-                looped = True
-            else:
-                self.finish()
-                finished = True
-        return sample, looped, finished
-
-
-def _resolve_package_uri(value: str) -> str:
-    """
-    Resolve package and source URIs to filesystem paths.
-
-    Resolve 'package://<pkg>/<subpath>' to that package's install-space share dir, or
-    'src://<repo>/<subpath>' to the workspace's source tree; anything else is unchanged.
-    """
+def resolve_dir(value: str) -> str:
+    """Resolve 'src://<repo>/<sub>' (the workspace source tree) and 'package://<pkg>/<sub>'."""
     if value.startswith('package://'):
-        pkg, _, subpath = value.removeprefix('package://').partition('/')
-        return os.path.join(get_package_share_directory(pkg), subpath)
+        pkg, _, sub = value.removeprefix('package://').partition('/')
+        return os.path.join(get_package_share_directory(pkg), sub)
     if value.startswith('src://'):
-        ws_root = os.path.dirname(os.path.dirname(get_package_prefix('so_arm_bringup')))
-        return os.path.join(ws_root, 'src', value.removeprefix('src://'))
+        root = os.path.dirname(os.path.dirname(get_package_prefix('so_arm_bringup')))
+        return os.path.join(root, 'src', value.removeprefix('src://'))
     return value
 
 
+def git_revision(path: str) -> str | None:
+    try:
+        out = subprocess.run(
+            ['git', '-C', path, 'rev-parse', '--short', 'HEAD'],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 class RecordReplayNode(Node):
-    """Owns 'record' and 'replay' (both SetBool); writes/reads mcap bags of 'joint_states'."""
+    """Sessions and episodes as services; streams written raw to one MCAP per episode."""
 
     def __init__(self, parameter_overrides: list | None = None):
         super().__init__('record_replay_node', parameter_overrides=parameter_overrides)
-
         self._declare_parameters()
-
-        self._recordings_dir = _resolve_package_uri(self.get_parameter('recordings_dir').value)
-        self._joint_states_topic = self.get_parameter('joint_states_topic').value
-        state_interfaces_topic = self.get_parameter('state_interfaces_topic').value
-        self._state_names_topic = f'{state_interfaces_topic}/names'
-        self._state_values_topic = f'{state_interfaces_topic}/values'
-        self._state_names_raw: bytes | None = (
-            None  # latched keys, re-written at the start of each bag
-        )
-        self._tf_topic = self.get_parameter('tf_topic').value
-        estop_status_topic = self.get_parameter('estop_status_topic').value
-        output_topic = self.get_parameter('output_topic').value
+        self._datasets_dir = resolve_dir(self.get_parameter('datasets_dir').value)
+        self._fps = int(self.get_parameter('fps').value)
+        self._source = str(self.get_parameter('source').value)
         self._joint_names = require_parameter(self, 'joint_names', array=True)
-        publish_rate = float(self.get_parameter('publish_rate').value)
-        replay_loops = int(self.get_parameter('replay_loops').value)
-        try:
-            self._playback = BagPlayer(replay_loops)
-        except ValueError as exc:
-            raise RuntimeError(str(exc)) from exc
+        self._model = str(self.get_parameter('model').value)
+        self._six_dof = bool(self.get_parameter('six_dof').value)
+        self._episode_time = float(self.get_parameter('episode_time_s').value)
 
-        self._recorder = BagRecorder(
-            self._recordings_dir,
-            [
-                (0, self._joint_states_topic, 'sensor_msgs/msg/JointState'),
-                (1, self._state_names_topic, 'control_msgs/msg/Keys'),
-                (2, self._state_values_topic, 'control_msgs/msg/Float64Values'),
-                (3, self._tf_topic, 'tf2_msgs/msg/TFMessage'),
-            ],
+        action_param = f'{self._source}.action_topic'
+        if not self.has_parameter(action_param):
+            raise RuntimeError(f"unknown source '{self._source}' (no {action_param})")
+        self._streams = episodes.build_streams(
+            self.get_parameter('state_topic').value,
+            self.get_parameter(action_param).value,
+            episodes.split_topics(self.get_parameter('aux_topics').value),
+            episodes.split_topics(self.get_parameter('image_topics').value),
+            episodes.split_topics(self.get_parameter('camera_info_topics').value),
+            episodes.split_topics(self.get_parameter('status_topics').value),
         )
+        for stream in self._streams:
+            stream.topic = self.resolve_topic_name(stream.topic)
 
-        self._estop_active = False
+        self._state = episodes.RecorderState()
+        self._writer: EpisodeWriter | None = None
+        self._manifest: dict = {}
+        self._latched_raw: dict[str, bytes] = {}
+        self._wall_start = 0.0
 
-        # raw=True: forward the exact CDR bytes straight into the bag, no deserialize/reserialize
-        # round-trip - also means this node never needs to know the message layout, only the type.
-        self.create_subscription(
-            JointState,
-            self._joint_states_topic,
-            self._on_joint_states_raw,
-            10,
-            raw=True,
-        )
-        # names is latched and published once, so it is cached and written when a recording starts
-        self.create_subscription(
-            Keys,
-            self._state_names_topic,
-            self._on_state_names_raw,
-            LATCHED_BOOL_QOS,
-            raw=True,
-        )
-        self.create_subscription(
-            Float64Values,
-            self._state_values_topic,
-            self._on_state_values_raw,
-            REALTIME_QOS,
-            raw=True,
-        )
-        self.create_subscription(
-            TFMessage,
-            self._tf_topic,
-            self._on_tf_raw,
-            10,
-            raw=True,
-        )
+        for stream in self._streams:
+            self.create_subscription(
+                get_message(stream.type),
+                stream.topic,
+                lambda raw, s=stream: self._on_raw(s, raw),
+                LATCHED_BOOL_QOS if stream.latched else qos_profile_sensor_data,
+                raw=True,
+            )
 
-        self._pub = self.create_publisher(JointState, output_topic, 10)
-        self._self_client = self.create_client(SetBool, 'replay')
+        self._episode_pub = self.create_publisher(Bool, 'episode_active', LATCHED_BOOL_QOS)
+        self._session_pub = self.create_publisher(Bool, 'session_active', LATCHED_BOOL_QOS)
+        self._status_pub = self.create_publisher(DiagnosticStatus, 'recorder_status', 10)
+        self._episode_pub.publish(Bool(data=False))
+        self._session_pub.publish(Bool(data=False))
 
-        record_active_topic = self.get_parameter('record_active_topic').value
-        replay_active_topic = self.get_parameter('replay_active_topic').value
-        self._record_active_pub = self.create_publisher(
-            Bool,
-            record_active_topic,
-            LATCHED_BOOL_QOS,
-        )
-        self._replay_active_pub = self.create_publisher(
-            Bool,
-            replay_active_topic,
-            LATCHED_BOOL_QOS,
-        )
-        self._record_active_pub.publish(Bool(data=False))
-        self._replay_active_pub.publish(Bool(data=False))
+        self.create_service(StartSession, 'session/start', self._session_start_cb)
+        self.create_service(Trigger, 'session/stop', self._session_stop_cb)
+        self.create_service(StartEpisode, 'episode/start', self._episode_start_cb)
+        self.create_service(EndEpisode, 'episode/end', self._episode_end_cb)
+        self.create_timer(0.5, self._on_timer)
+        self._init_replay()
+        self._init_switches()
 
-        self.create_subscription(
-            Bool,
-            estop_status_topic,
-            lambda msg: self._on_estop_change(msg.data),
-            LATCHED_BOOL_QOS,
-        )
-
-        self.create_service(SetBool, 'record', self._record_cb)
-        self.create_service(SetBool, 'replay', self._replay_cb)
-
-        self._timer = self.create_timer(1.0 / publish_rate, self._on_timer)
         self.get_logger().info(
-            f"record_replay_node ready: '/record' -> {self._recordings_dir}/<timestamp>/, "
-            f"'/replay' -> '{output_topic}'"
+            f"record_replay_node ready: source '{self._source}', "
+            f'{len(self._streams)} streams, datasets in {self._datasets_dir}'
         )
+        dataset = str(self.get_parameter('dataset').value)
+        if dataset:
+            self._open_session(dataset)
 
     def _declare_parameters(self) -> None:
-        # src:// resolves via ament_index (see _resolve_package_uri) - stable regardless of
-        # CWD or username, unlike a bare relative/absolute path.
-        self.declare_parameter('recordings_dir', 'src://so_arm_ros2/so_arm_bringup/recordings')
-        self.declare_parameter('joint_states_topic', 'joint_states')
-        # Name of the state_interfaces_broadcaster controller; its <name>/names and
-        # <name>/values are recorded.
-        self.declare_parameter('state_interfaces_topic', 'state_interfaces_broadcaster')
-        self.declare_parameter('tf_topic', 'tf')
-        self.declare_parameter('estop_status_topic', 'emergency_stop_active')
-        self.declare_parameter('output_topic', 'joint_commands_replay')
+        self.declare_parameter('datasets_dir', 'src://so_arm_ros2/so_arm_bringup/recordings')
+        # Dataset, task and replay episode are set as parameters; the SetBool services read them.
+        self.declare_parameter('dataset', '')  # also opens a session on it at start-up
+        self.declare_parameter('task', '')
+        self.declare_parameter('replay_episode', -1)  # -1 = the newest saved episode
+        self.declare_parameter('fps', 30)  # the converter's rate; stored in every manifest
+        self.declare_parameter('source', 'leader')
+        self.declare_parameter('model', 'so101')
+        self.declare_parameter('six_dof', False)
         self.declare_parameter('joint_names', Parameter.Type.STRING_ARRAY)
-        self.declare_parameter('publish_rate', 50.0)
-        # 0 = loop forever (until paused or e-stopped), N>0 = exactly N total passes. Read once
-        # at startup - not a live-settable parameter.
-        self.declare_parameter('replay_loops', 1)
-        self.declare_parameter('record_active_topic', 'record_active')
-        self.declare_parameter('replay_active_topic', 'replay_active')
+        self.declare_parameter('episode_time_s', 0.0)  # 0 = until episode/end
+        self.declare_parameter('state_topic', 'joint_states')
+        for source in ('leader', 'ext', 'moveit'):
+            self.declare_parameter(f'{source}.action_topic', '')
+        # Comma-separated topics ("topic" or "topic:pkg/msg/Type"): ROS cannot type an empty list.
+        self.declare_parameter('aux_topics', 'joint_commands')
+        self.declare_parameter('image_topics', '')
+        self.declare_parameter('camera_info_topics', '')
+        self.declare_parameter('status_topics', 'moveit_active,use_leader_active,fallback_active')
+        self.declare_parameter('replay.topic', 'joint_commands_ext')
+        self.declare_parameter('replay.yield_topic', 'replay_active')  # teleop_ik_node yields
+        self.declare_parameter('replay.rate_hz', 50.0)
+        self.declare_parameter('replay.tolerance', 0.05)  # rad to the first sample before playing
+        self.declare_parameter('replay.max_prepare_s', 15.0)
+        # The first sample is published this long before the source is switched to `ext`: the
+        # leader watchdog follows an input only after resume_after (2 s) of steady messages.
+        self.declare_parameter('replay.preroll_s', 2.5)
 
-    def _on_estop_change(self, value: bool) -> None:
-        self._estop_active = value
-        if not value:
-            return
-        # Recording deliberately keeps running through e-stop: hand-guiding (backdriving) the
-        # arm for kinesthetic teaching requires torque off, i.e. e-stop engaged, mid-recording.
-        if self._recorder.is_recording:
-            self.get_logger().info('Emergency stop engaged mid-recording - recording continues')
-        self._abort_replay('emergency stop engaged')
+    # ── streams ────────────────────────────────────────────────────────────────
 
-    # ── recording ──────────────────────────────────────────────────────────────
+    def _on_raw(self, stream: episodes.Stream, raw: bytes) -> None:
+        now = self.get_clock().now().nanoseconds
+        if stream.latched:
+            self._latched_raw[stream.topic] = raw  # re-written when the next episode opens
+        if self._writer is not None and self._writer.is_open:
+            self._writer.write(stream.topic, raw, now)
+            counts = self._state.counts
+            counts[stream.topic] = counts.get(stream.topic, 0) + 1
 
-    def _on_joint_states_raw(self, raw: bytes) -> None:
-        self._recorder.write(self._joint_states_topic, raw, self.get_clock().now().nanoseconds)
+    # ── session and episode services ───────────────────────────────────────────
 
-    def _on_state_names_raw(self, raw: bytes) -> None:
-        self._state_names_raw = raw
-        self._recorder.write(self._state_names_topic, raw, self.get_clock().now().nanoseconds)
+    def _open_session(self, dataset: str) -> tuple[bool, str, str]:
+        bad = episodes.check_dataset_name(dataset)
+        if bad:
+            return False, bad, ''
+        store = episodes.DatasetStore(
+            self._datasets_dir,
+            dataset,
+            self._fps,
+            {'robot': self._robot_info(), 'source': self._source},
+        )
+        ok, message = self._state.start_session(store)
+        if ok:
+            self._session_pub.publish(Bool(data=True))
+            self.get_logger().info(message)
+        return ok, message, store.path if ok else ''
 
-    def _on_state_values_raw(self, raw: bytes) -> None:
-        self._recorder.write(self._state_values_topic, raw, self.get_clock().now().nanoseconds)
-
-    def _on_tf_raw(self, raw: bytes) -> None:
-        self._recorder.write(self._tf_topic, raw, self.get_clock().now().nanoseconds)
-
-    def _stop_recording(self) -> None:
-        bag_dir = self._recorder.stop()
-        if bag_dir is not None:
-            self.get_logger().info(f"Recording saved to '{bag_dir}'")
-            self._record_active_pub.publish(Bool(data=False))
-
-    def _record_cb(self, request: SetBool.Request, response: SetBool.Response) -> SetBool.Response:
-        if request.data:
-            if self._recorder.is_recording:
-                response.success = True
-                response.message = f"Already recording to '{self._recorder.bag_dir}'"
-                return response
-            # Deliberately allowed during e-stop: kinesthetic teaching needs torque off to
-            # hand-guide the arm. /replay stays gated on e-stop below.
-            if self._playback.segment_start is not None:
-                response.success = False
-                response.message = 'Cannot start recording: a replay is in progress'
-                return response
-            ok, message = self._recorder.start()
-            response.success = ok
-            response.message = message
-            if ok:
-                self.get_logger().info(message)
-            else:
-                self.get_logger().error(message)
-            if ok:
-                if self._state_names_raw is not None:
-                    self._recorder.write(
-                        self._state_names_topic,
-                        self._state_names_raw,
-                        self.get_clock().now().nanoseconds,
-                    )
-                self._record_active_pub.publish(Bool(data=True))
-            return response
-
-        if not self._recorder.is_recording:
-            response.success = True
-            response.message = 'Not recording'
-            return response
-        bag_dir = self._recorder.bag_dir
-        self._stop_recording()
-        response.success = True
-        response.message = f"Recording saved to '{bag_dir}'"
+    def _session_start_cb(self, request, response):
+        response.success, response.message, response.path = self._open_session(request.dataset)
         return response
+
+    def _session_stop_cb(self, request, response):
+        if self._state.in_episode:
+            self._close_episode('discarded')
+        response.success, response.message = self._state.stop_session()
+        if response.success:
+            self._session_pub.publish(Bool(data=False))
+        return response
+
+    def _episode_start_cb(self, request, response):
+        response.success, response.message = self._state.start_episode(request.task, time.time())
+        if not response.success:
+            return response
+        index = self._state.index
+        store = self._state.store
+        self._wall_start = time.time()
+        self._manifest = episodes.build_manifest(
+            index,
+            request.task,
+            self._fps,
+            self._source,
+            list(self._joint_names),
+            self._streams,
+            self._robot_info(),
+            self._wall_start,
+        )
+        self._manifest['software'] = {'so_arm_ros2': git_revision(os.path.dirname(__file__))}
+        store.write_manifest(index, self._manifest)
+        writer = EpisodeWriter(store.bag_uri(index), [(s.topic, s.type) for s in self._streams])
+        error = writer.open()
+        if error:
+            self._state.end_episode('discarded')
+            store.discard(index)
+            response.success, response.message = False, error
+            return response
+        self._writer = writer
+        for topic, raw in self._latched_raw.items():  # the status as the episode begins
+            self._writer.write(topic, raw, self.get_clock().now().nanoseconds)
+        self._episode_pub.publish(Bool(data=True))
+        response.episode_index = index
+        self.get_logger().info(f"episode {index} started: '{request.task}'")
+        return response
+
+    def _episode_end_cb(self, request, response):
+        outcome = request.outcome or 'success'
+        if outcome not in episodes.OUTCOMES:
+            response.success, response.message = False, f"outcome must be one of {episodes.OUTCOMES}"
+            return response
+        if not self._state.in_episode:
+            response.success, response.message = False, 'no episode is open'
+            return response
+        response.path = self._close_episode(outcome) or ''
+        response.success, response.message = True, f'episode closed as {outcome}'
+        return response
+
+    def _close_episode(self, outcome: str) -> str | None:
+        """Close the open episode; return its folder, or None if it was discarded."""
+        store = self._state.store
+        index = self._state.index
+        counts = dict(self._state.counts)
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
+        self._state.end_episode(outcome)
+        self._episode_pub.publish(Bool(data=False))
+        if outcome == 'discarded':
+            moved = store.discard(index)
+            self.get_logger().info(f'episode {index} discarded ({moved})')
+            return None
+        # A stream with no messages is a silent failure (a wrong topic or QoS): say so.
+        empty = [s.topic for s in self._streams if s.role != 'status' and not counts.get(s.topic)]
+        self._manifest.update(
+            outcome=outcome,
+            duration_s=round(time.time() - self._wall_start, 3),
+            message_counts=counts,
+            empty_streams=empty,
+        )
+        store.write_manifest(index, self._manifest)
+        self.get_logger().info(f'episode {index} saved as {outcome}: {counts}')
+        if empty:
+            self.get_logger().warning(f'episode {index}: no messages on {empty}')
+        return store.episode_dir(index)
 
     # ── replay ─────────────────────────────────────────────────────────────────
 
-    def _self_set_active(self, value: bool) -> None:
-        """Update replay state through its service so observers receive the transition."""
-        if not self._self_client.service_is_ready():
-            return
-        request = SetBool.Request()
-        request.data = value
-        self._self_client.call_async(request)  # fire-and-forget: never awaited, so no deadlock
+    def _init_replay(self) -> None:
+        self._run: ReplayRun | None = None
+        self._replay_index = -1
+        self._restore: tuple[bool, bool] = (False, False)  # (moveit, use_leader) before replay
+        self._restoring = False
+        self._switch_at: float | None = None  # when the source is switched to ext
+        self._pending_steps: list = []
+        self._switched = False
+        self._seen: dict[str, object] = {}
+        self._measured: dict[str, float] = {}
+        self._replay_joints: list[str] = []
+        self._replay_pub = self.create_publisher(
+            JointState, self.get_parameter('replay.topic').value, 10
+        )
+        self._yield_pub = self.create_publisher(
+            Bool, self.get_parameter('replay.yield_topic').value, LATCHED_BOOL_QOS
+        )
+        self._yield_pub.publish(Bool(data=False))
+        self._moveit_client = self.create_client(SetBool, 'moveit')
+        self._use_leader_client = self.create_client(SetBool, 'use_leader')
+        for topic in ('moveit_active', 'use_leader_active', 'emergency_stop_active'):
+            self.create_subscription(
+                Bool, topic, lambda msg, t=topic: self._on_flag(t, msg.data), LATCHED_BOOL_QOS
+            )
+        self.create_subscription(
+            String,
+            'active_joint_input',
+            lambda msg: self._seen.__setitem__('active_joint_input', msg.data),
+            LATCHED_BOOL_QOS,
+        )
+        self.create_subscription(
+            JointState, self.get_parameter('state_topic').value, self._on_measured, 10
+        )
+        rate = float(self.get_parameter('replay.rate_hz').value)
+        self.create_service(ReplayEpisode, 'replay/start', self._replay_start_cb)
+        self.create_service(Trigger, 'replay/stop', self._replay_stop_cb)
+        self.create_timer(1.0 / rate, self._on_replay_tick)
 
-    def _abort_replay(self, reason: str) -> None:
-        if self._playback.messages is None or self._playback.completed:
+    def _on_flag(self, topic: str, value: bool) -> None:
+        self._seen[topic] = value
+        if topic == 'emergency_stop_active' and value:
+            self._end_replay('emergency stop')
+
+    def _on_measured(self, msg: JointState) -> None:
+        self._measured = dict(zip(msg.name, msg.position))
+
+    def _replay_start_cb(self, request, response):
+        refusal = self._replay_refusal(request.dataset)
+        if refusal is None:
+            try:
+                run, index = self._load_replay(request.dataset, request.episode)
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                refusal = f'cannot load the episode: {error}'
+        if refusal:
+            response.success, response.message = False, refusal
+            return response
+        self._run, self._replay_index = run, index
+        self._restore = (bool(self._seen['moveit_active']), bool(self._seen['use_leader_active']))
+        self._yield_pub.publish(Bool(data=True))
+        self._pending_steps = []
+        if self._restore[0]:
+            self._pending_steps.append((self._moveit_client, False))  # true = MoveIt in control
+        if self._restore[1]:
+            self._pending_steps.append((self._use_leader_client, False))
+        preroll = float(self.get_parameter('replay.preroll_s').value)
+        self._switch_at = time.monotonic() + preroll
+        self._switched = False
+        self.get_logger().info(f'replay of episode {index} started ({run.duration:.1f} s)')
+        response.success, response.message = True, f'replaying episode {index}'
+        return response
+
+    def _replay_refusal(self, dataset: str) -> str | None:
+        if self._run is not None or self._restoring:
+            return 'a replay is already running'
+        if self._state.in_episode:
+            return 'an episode is being recorded'
+        bad = episodes.check_dataset_name(dataset)
+        if bad:
+            return bad
+        flags = ('moveit_active', 'use_leader_active')
+        if not all(isinstance(self._seen.get(t), bool) for t in flags):
+            return 'the follower stack is not up (no moveit_active / use_leader_active)'
+        if not (self._moveit_client.service_is_ready() and self._use_leader_client.service_is_ready()):
+            return 'the follower stack is not up (no moveit / use_leader service)'
+        if self._seen.get('emergency_stop_active'):
+            return 'emergency stop is active'
+        return None
+
+    def _load_replay(self, dataset: str, episode: int) -> tuple[ReplayRun, int]:
+        store = episodes.DatasetStore(self._datasets_dir, dataset, self._fps)
+        if not os.path.isdir(store.path):
+            raise RuntimeError(f"no dataset '{dataset}'")
+        indices = store.indices()
+        index = indices[-1] if episode < 0 and indices else episode
+        if index not in indices:
+            raise RuntimeError(f'no episode {episode} in {dataset}')
+        manifest = store.read_manifest(index)
+        joints = list(manifest['joint_names'])
+        if joints != list(self._joint_names):
+            raise RuntimeError('the episode has other joints than this arm')
+        topic = manifest['action_topic'] if manifest.get('action') == 'topic' else None
+        topic = topic or manifest['state_topic']
+        times, rows = read_positions(store.bag_uri(index), topic, joints)
+        if not rows:
+            raise RuntimeError(f'no samples on {topic}')
+        self._replay_joints = joints
+        run = ReplayRun(
+            times,
+            rows,
+            tolerance=float(self.get_parameter('replay.tolerance').value),
+            max_prepare_s=float(self.get_parameter('replay.max_prepare_s').value),
+        )
+        return run, index
+
+    def _run_steps(self, steps: list, then) -> None:
+        """Call the SetBool services one after the other without blocking the executor."""
+        if not steps:
+            if then:
+                then()
             return
-        self._playback.abort()
-        self.get_logger().warning(f'Replay aborted: {reason}')
-        self._replay_active_pub.publish(Bool(data=False))
-        self._self_set_active(False)
+        (client, value), rest = steps[0], steps[1:]
+        if not client.service_is_ready():
+            self.get_logger().error(f"service '{client.srv_name}' is not available")
+            self._run_steps(rest, then)
+            return
+        future = client.call_async(SetBool.Request(data=value))
+
+        def done(finished):
+            result = finished.result()
+            if result is None or not result.success:
+                message = result.message if result else 'no answer'
+                self.get_logger().warning(f'{client.srv_name}({value}) refused: {message}')
+            self._run_steps(rest, then)
+
+        future.add_done_callback(done)
+
+    def _replay_stop_cb(self, request, response):
+        if self._run is None:
+            response.success, response.message = False, 'no replay is running'
+            return response
+        self._end_replay('stopped')
+        response.success, response.message = True, 'replay stopped'
+        return response
+
+    def _end_replay(self, reason: str) -> None:
+        """Stop publishing and give the follower back to its previous source."""
+        run = self._run
+        if run is None:
+            return
+        self._run = None
+        if run.phase != 'finished' and run.phase != 'failed':
+            run.abort(reason)
+        failed = run.phase == 'failed'
+        log = self.get_logger().warning if failed else self.get_logger().info
+        log(f'replay of episode {self._replay_index} ended: {run.reason or run.phase}')
+        moveit, use_leader = self._restore
+        # use_leader is refused while MoveIt is in control, so it is set back first.
+        steps = [(self._use_leader_client, True)] if use_leader else []
+        if moveit:
+            steps.append((self._moveit_client, True))
+        if not self._switched:
+            steps = []  # the source was never switched
+        self._switch_at, self._pending_steps, self._switched = None, [], False
+        self._restoring = True
+
+        def finish():
+            self._restoring = False
+            self._yield_pub.publish(Bool(data=False))
+
+        self._run_steps(steps, finish)
+
+    def _on_replay_tick(self) -> None:
+        run = self._run
+        if run is None:
+            return
+        if self._switch_at is not None and time.monotonic() >= self._switch_at:
+            self._switch_at, self._switched = None, True
+            self._run_steps(self._pending_steps, None)
+        joints = self._replay_joints
+        measured = [self._measured[j] for j in joints] if all(j in self._measured for j in joints) else None
+        engaged = self._seen.get('active_joint_input') == 'ext'
+        command, status = run.tick(time.monotonic(), measured, engaged)
+        if command is not None:
+            msg = JointState(name=joints, position=command)
+            msg.header.stamp = self.get_clock().now().to_msg()
+            self._replay_pub.publish(msg)
+        if status == 'finished' or status.startswith('failed'):
+            self._end_replay(status)
+
+    # ── SetBool services (buttons); dataset, task and replay_episode are parameters ─────
+
+    def _init_switches(self) -> None:
+        self.add_on_set_parameters_callback(self._check_parameters)
+        for name, callback in (
+            ('session', self._session_switch),
+            ('episode', self._episode_switch),
+            ('replay', self._replay_switch),
+            ('episode/accept', lambda r: self._finish_episode(r, 'success')),
+            ('episode/fail', lambda r: self._finish_episode(r, 'failure')),
+            ('episode/discard', lambda r: self._finish_episode(r, 'discarded')),
+        ):
+            self.create_service(
+                SetBool, name, lambda req, res, cb=callback: self._answer(res, cb(req))
+            )
+
+    @staticmethod
+    def _answer(response, result):
+        response.success, response.message = result
+        return response
+
+    def _check_parameters(self, params) -> SetParametersResult:
+        for param in params:
+            if param.name == 'dataset' and param.value:
+                bad = episodes.check_dataset_name(param.value)
+                if bad:
+                    return SetParametersResult(successful=False, reason=bad)
+            if param.name == 'replay_episode' and param.value < -1:
+                return SetParametersResult(successful=False, reason='replay_episode is -1 or more')
+        return SetParametersResult(successful=True)
+
+    def _session_switch(self, request) -> tuple[bool, str]:
+        if request.data:
+            dataset = str(self.get_parameter('dataset').value)
+            if not dataset:
+                return False, "set the 'dataset' parameter first"
+            ok, message, _ = self._open_session(dataset)
+            return ok, message
+        reply = self._session_stop_cb(Trigger.Request(), Trigger.Response())
+        return reply.success, reply.message
+
+    def _episode_switch(self, request) -> tuple[bool, str]:
+        if request.data:
+            task = str(self.get_parameter('task').value)
+            reply = self._episode_start_cb(StartEpisode.Request(task=task), StartEpisode.Response())
+            return reply.success, reply.message
+        return self._finish_episode(request, 'success')
+
+    def _finish_episode(self, request, outcome: str) -> tuple[bool, str]:
+        if not request.data and outcome != 'success':
+            return False, f"send true to end the episode as {outcome}"
+        reply = self._episode_end_cb(EndEpisode.Request(outcome=outcome), EndEpisode.Response())
+        return reply.success, reply.message
+
+    def _replay_switch(self, request) -> tuple[bool, str]:
+        if not request.data:
+            reply = self._replay_stop_cb(Trigger.Request(), Trigger.Response())
+            return reply.success, reply.message
+        dataset = str(self.get_parameter('dataset').value)
+        if not dataset:
+            return False, "set the 'dataset' parameter first"
+        episode = int(self.get_parameter('replay_episode').value)
+        reply = self._replay_start_cb(
+            ReplayEpisode.Request(dataset=dataset, episode=episode), ReplayEpisode.Response()
+        )
+        return reply.success, reply.message
+
+    # ── status ─────────────────────────────────────────────────────────────────
+
+    def _robot_info(self) -> dict:
+        return {'model': self._model, 'six_dof': self._six_dof}
 
     def _on_timer(self) -> None:
-        result = self._playback.advance(self.get_clock().now().nanoseconds * 1e-9)
-        if result is None:
-            return  # nothing loaded, or paused/stopped
-        sample, _looped, finished = result
+        state = self._state
+        if (
+            state.in_episode
+            and self._episode_time > 0
+            and time.time() - self._wall_start >= self._episode_time
+        ):
+            self.get_logger().info('episode time reached')
+            self._close_episode('success')
+        message = 'idle'
+        if state.in_episode:
+            message = f'recording episode {state.index}'
+        elif self._run is not None:
+            message = f'replaying episode {self._replay_index} ({self._run.phase})'
+        elif state.in_session:
+            message = 'session open'
+        status = DiagnosticStatus(level=DiagnosticStatus.OK, name='recorder', message=message)
+        status.values = [
+            KeyValue(key='dataset', value=state.store.name if state.in_session else ''),
+            KeyValue(key='episode', value=str(state.index) if state.in_episode else ''),
+            KeyValue(
+                key='elapsed_s',
+                value=f'{time.time() - self._wall_start:.1f}' if state.in_episode else '0',
+            ),
+            KeyValue(key='messages', value=str(sum(state.counts.values()))),
+        ]
+        self._status_pub.publish(status)
 
-        try:
-            name_to_position = joint_positions(sample)
-            positions = [name_to_position[name] for name in self._joint_names]
-        except (KeyError, ValueError) as exc:
-            self.get_logger().warning(
-                f'Invalid recorded sample: {exc} - skipping tick',
-                throttle_duration_sec=5.0,
-            )
-        else:
-            out = JointState()
-            out.header.stamp = self.get_clock().now().to_msg()
-            out.name = list(self._joint_names)
-            out.position = positions
-            self._pub.publish(out)
-
-        if finished:
-            self.get_logger().info('Replay complete')
-            self._replay_active_pub.publish(Bool(data=False))
-            self._self_set_active(False)
-
-    def _replay_cb(self, request: SetBool.Request, response: SetBool.Response) -> SetBool.Response:
-        if request.data:
-            if self._estop_active:
-                response.success = False
-                response.message = 'Cannot start replay: emergency stop is engaged'
-                return response
-            if self._recorder.is_recording:
-                response.success = False
-                response.message = 'Cannot start replay: a recording is in progress'
-                return response
-
-            if self._playback.messages is None or self._playback.completed:
-                ok, message = self._playback.load_latest(
-                    self._recordings_dir,
-                    self._joint_states_topic,
-                )
-                if not ok:
-                    response.success = False
-                    response.message = message
-                    return response
-                self._playback.arm()
-            else:
-                message = 'Replay resumed'
-
-            self._playback.start(self.get_clock().now().nanoseconds * 1e-9)
-            self._replay_active_pub.publish(Bool(data=True))
-            response.success = True
-            response.message = message
-            self.get_logger().info(response.message)
-            return response
-
-        if self._playback.segment_start is None:
-            response.success = True
-            response.message = (
-                'Replay already paused' if self._playback.messages is not None else 'Not replaying'
-            )
-            return response
-        self._playback.pause(self.get_clock().now().nanoseconds * 1e-9)
-        self._replay_active_pub.publish(Bool(data=False))
-        response.success = True
-        response.message = 'Replay paused'
-        self.get_logger().info(response.message)
-        return response
+    def destroy_node(self):
+        state = getattr(self, '_state', None)
+        if state is not None and state.in_episode:
+            self._close_episode('discarded')  # never leave an unfinished episode as saved
+        return super().destroy_node()
 
 
 def main(args=None):
     rclpy.init(args=args)
-    node = RecordReplayNode()
-    spin_and_shutdown(node)
+    spin_and_shutdown(RecordReplayNode())
 
 
 if __name__ == '__main__':

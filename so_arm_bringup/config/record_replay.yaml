@@ -1,11 +1,10 @@
+# record_replay_node (record_replay.launch.py): sessions of episodes, one MCAP each (LeRobot style).
+# `source` picks which stream is the action; every topic is relative to the namespace.
 /**/record_replay_node:
   ros__parameters:
-    recordings_dir: src://so_arm_ros2/so_arm_bringup/recordings  # resolved via ament_index
-    joint_states_topic: joint_states
-    state_interfaces_topic: state_interfaces_broadcaster  # controller name; records its names + values
-    tf_topic: tf
-    estop_status_topic: emergency_stop_active
-    output_topic: joint_commands_ext  # the follower's external input (follower.yaml `ext.topic`)
+    datasets_dir: src://so_arm_ros2/so_arm_bringup/recordings  # resolved via ament_index
+    fps: 30  # the converter's rate, stored in dataset.json and every manifest
+    source: leader  # leader, ext (teleop IK or your own node) or moveit
     joint_names:
       - shoulder_pan_joint
       - shoulder_lift_joint
@@ -13,5 +12,23 @@
       - wrist_flex_joint
       - wrist_roll_joint
       - gripper_joint
-    publish_rate: 50.0  # matches controller_manager's update_rate (so_arm_control/config/control.yaml)
-    replay_loops: 1  # 0 = loop forever, N>0 = exactly N total passes
+    state_topic: joint_states  # observation.state: the follower, measured
+    leader.action_topic: /leader/joint_states  # the raw leader reading
+    ext.action_topic: joint_commands_ext
+    moveit.action_topic: ''  # none: the converter uses the next state
+    # Comma-separated topics ("topic" or "topic:pkg/msg/Type"); a string because ROS cannot type [].
+    # Cameras are named: "wrist=image_raw/compressed" (opencv_camera_node's compressed output).
+    aux_topics: joint_commands  # extras, not used by LeRobot
+    image_topics: wrist=image_raw/compressed  # empty if there is no camera
+    camera_info_topics: wrist=camera_info
+    # Latched Bools stored with each episode, so frames recorded while the follower was not
+    # following the leader can be dropped.
+    status_topics: moveit_active,use_leader_active,fallback_active
+    # Replay (replay/start): the first sample is published for preroll_s before the follower is
+    # switched to `ext`, then the clock starts once the arm is within tolerance (rad) of it.
+    replay.topic: joint_commands_ext
+    replay.yield_topic: replay_active  # teleop_ik_node publishes nothing while this is true
+    replay.rate_hz: 50.0
+    replay.tolerance: 0.05
+    replay.max_prepare_s: 15.0
+    replay.preroll_s: 2.5

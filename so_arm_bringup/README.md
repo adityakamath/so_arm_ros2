@@ -29,10 +29,10 @@ flowchart TB
 | `launch/follower.launch.py` | Single-arm bringup: control + `so_arm_moveit`'s `move_group`, the wrist camera, and the teleop path that lets a leader arm or your own node drive the arm instead of MoveIt (`moveit`, `use_leader`) |
 | `launch/viz.launch.py` | RViz with the MoveIt MotionPlanning panel and `foxglove_bridge`, for a running follower (`rviz:=false` / `foxglove:=false` leave one out) |
 | `launch/leader.launch.py` | A read-only leader arm under `/leader` (torque off, moved by hand). Always started separately; `follower.launch.py` follows it while `use_leader` is on |
-| `launch/record_replay.launch.py` | `record_replay_node` alone |
+| `launch/record_replay.launch.py` | `record_replay_node` alone: record episodes into a dataset and replay them |
 | `launch/wrist_camera.launch.py` | The wrist camera driver alone |
 | `launch/droop_calibration.launch.py` | The MoveIt stack plus `so_arm_control`'s `droop_calibration_node`: fits, writes and verifies the droop compensator for your arm, then shuts down |
-| `config/record_replay.yaml` | Recordings directory, topics, replay loop count |
+| `config/record_replay.yaml` | Datasets directory, fps, the source profiles (which topic is the action), cameras, extra topics, replay timing |
 | `config/follower.yaml` | Teleop inputs' speed caps, the external input's topic, and the teleop manager's service timeout |
 | `config/joy_teleop.yaml` | The `joy_node` settings and the `joy_teleop` button and stick mapping (Steam Deck) |
 | `config/teleop.yaml` | `teleop_ik_node`'s settings for `teleop.launch.py` |
@@ -40,12 +40,12 @@ flowchart TB
 | `config/leader_watchdog.yaml` | When a silent input (the leader or your own node) counts as lost, how long it must publish before the follower follows it again, and what to do when your own node goes silent (`ext_on_stale`) |
 | `config/diagnostic_aggregator.yaml` | Groups the teleop diagnostics under `SO-ARM/Teleop` for `diagnostic_aggregator` (`diagnostic_aggregator:=true`) |
 | `config/wrist_camera.yaml`, `wrist_camera_calibration.yaml` | Camera device settings and a placeholder (FOV-derived, not measured) calibration |
-| `so_arm_bringup/record_replay_node.py` | Records `/joint_states` + `/state_interfaces_broadcaster/{names,values}` + `/tf` to mcap; replays the latest as joint commands |
+| `so_arm_bringup/record_replay_node.py` | Records sessions of episodes (one mcap each, plus a manifest) and replays an episode on `joint_commands_ext` |
 | `so_arm_bringup/teleop_manager_node.py` | The `moveit` service: swaps between MoveIt's controllers and `so_arm_controller`; on an e-stop it also stops the commands (see "E-stop") |
 | `so_arm_bringup/target_visualizer_node.py` | The `ik_target_marker` sphere: at the IK target while `teleop_ik_node` runs, else on the end effector; coloured by mode |
 | `so_arm_bringup/leader_watchdog_node.py` | Guards the teleop input: rest pose while the tracked leader is silent; hold or rest while your own node is silent; teleop diagnostics |
 | `so_arm_bringup/opencv_camera_node.py` | Generic OpenCV camera driver; this repo's one deployment is the wrist camera |
-| `recordings/` | Where `record_replay_node` writes and reads mcap bags |
+| `recordings/` | Default datasets directory of `record_replay_node` |
 
 ## Requirements
 
@@ -94,7 +94,7 @@ recording does not implicitly supply a command for the new yaw servo.
 
 `follower.launch.py` shares `model`, `serial_port`, `use_mock`, `use_sim_time`, `ros2_control_hardware_type`, `mujoco_headless`, `mujoco_arena`, `namespace` and `frame_prefix` with `so_arm_control control.launch.py` — see its [Launch arguments](../so_arm_control/README.md#launch-arguments). `teleop.launch.py` takes only `model`, `6dof`, `pgripper`, `frame_prefix`, `namespace` and `use_sim_time` (set it to `true` for MuJoCo), which must match what the follower was given. `follower.launch.py` also takes `wrist_camera` (default `true`: launch `wrist_camera_node`, real hardware only; forced off when `wrist_camera_urdf` is `false`) and `wrist_camera_urdf` (default `true`; SO101 only: `false` omits the wrist camera mount/links/joints from `robot_description`, which also disables the camera node — no mount means no camera to talk to).
 
-`record_replay.launch.py` adds `replay_loops` (default `""`): it overrides `record_replay_node`'s `replay_loops` (`0` = loop forever, `N>0` = exactly `N` passes); empty uses the yaml default.
+`record_replay.launch.py` takes `model`, `6dof`, `namespace`, `use_sim_time`, `source` (`leader`, `ext` or `moveit`: which stream is the action), `dataset` (open a session on it at start-up), `datasets_dir`, `fps` and `episode_time_s` (end every episode after this many seconds; `0` = until `episode/end`); empty values use the yaml defaults.
 
 `follower.launch.py` adds:
 
@@ -138,15 +138,63 @@ ros2 launch so_arm_bringup teleop.launch.py namespace:=arm1       # the joystick
 
 | File | What it sets |
 |------|--------------|
-| `config/record_replay.yaml` | Recordings directory (`recordings/`, resolved via `ament_index`), topics, joint names, publish rate, `replay_loops` |
+| `config/record_replay.yaml` | Datasets directory (`recordings/`), fps, the `leader`, `ext` and `moveit` source profiles, joint names, camera and extra topics, replay timing |
 | `config/wrist_camera.yaml` | Device index/path, resolution, framerate, compressed-stream settings |
 | `config/wrist_camera_calibration.yaml` | Placeholder camera intrinsics (FOV-derived, not measured) — pass a real one with `camera_info_url` once you have it |
 
 The rest of the system is configured in the packages that own it — see `so_arm_control`'s [Configuration](../so_arm_control/README.md#configuration).
 
-## Teach-and-repeat
+## Record and replay
 
-`record_replay_node` records the arm's realized joint states (not the commanded targets) plus TF to an mcap bag under `recordings/`, and replays the most recent one as joint commands on `joint_commands_ext`, the follower's external input, so the follower must be in teleop mode with your node as the source (`moveit:=false use_leader:=false`). Do not run the joystick IK teleop at the same time: both publish on that topic. Start and stop recording and replay by calling the node's services (`/record`, `/replay`); the joystick buttons for them were removed.
+`record_replay_node` records demonstrations as a LeRobot-style dataset: one folder per dataset under `recordings/`, one folder per episode with its own mcap bag and an `episode.json` manifest. Start it next to a running follower and leave it running:
+
+```bash
+ros2 launch so_arm_bringup record_replay.launch.py              # leader arm as the action (default)
+ros2 launch so_arm_bringup record_replay.launch.py source:=ext  # teleop IK or your own node
+```
+
+Open a session once, then record as many episodes as you like. Start the leader first: the follower follows it only after 2 s of steady messages, and until then nothing useful is recorded.
+
+```bash
+ros2 service call /session/start so_arm_interfaces/srv/StartSession "{dataset: pick_cube}"
+ros2 service call /episode/start so_arm_interfaces/srv/StartEpisode "{task: pick up the cube}"
+ros2 service call /episode/end so_arm_interfaces/srv/EndEpisode "{outcome: success}"   # success, failure or discarded
+ros2 service call /session/stop std_srvs/srv/Trigger
+```
+
+The same controls exist as `std_srvs/srv/SetBool` services for buttons (a Foxglove panel, a joystick): the dataset, the task and the replay episode are node parameters, not request fields.
+
+| Parameter | Meaning |
+|---|---|
+| `dataset` | Dataset name; also used by `/session` and `/replay` (set at launch with `dataset:=`) |
+| `task` | Task text of the next episode |
+| `replay_episode` | Episode to replay; `-1` = the newest |
+
+| Service (`SetBool`) | `true` | `false` |
+|---|---|---|
+| `/session` | opens a session on `dataset` | closes it |
+| `/episode` | starts an episode with `task` | ends it as success |
+| `/episode/accept`, `/episode/fail`, `/episode/discard` | ends the episode as success, failure or discarded | refused |
+| `/replay` | replays `dataset` / `replay_episode` | stops the replay |
+
+```bash
+ros2 param set /record_replay_node dataset pick_cube
+ros2 param set /record_replay_node task "pick up the cube"
+ros2 service call /session std_srvs/srv/SetBool "{data: true}"
+ros2 service call /episode std_srvs/srv/SetBool "{data: true}"
+ros2 service call /episode/accept std_srvs/srv/SetBool "{data: true}"
+```
+
+A discarded episode is moved aside (`episode_000003.discarded-<time>`) and its index is used again. Reopening a dataset adds to it; the fps must match. Each episode stores the follower's `joint_states` (the observation), the action stream of the chosen source (`/leader/joint_states` for `leader`), `joint_commands`, the wrist camera's `image_raw/compressed` and `camera_info`, and the follower's status topics, all with receive times. The manifest lists the streams, the cameras, the task, the outcome and the message count of each topic, and names any stream that stayed empty. `recorder_status` (a `DiagnosticStatus`) and the latched `session_active` and `episode_active` topics show the state. Converting an episode to a LeRobot dataset (parquet and mp4) is not part of this package yet.
+
+Replay plays an episode's action stream on `joint_commands_ext`, the follower's external input:
+
+```bash
+ros2 service call /replay/start so_arm_interfaces/srv/ReplayEpisode "{dataset: pick_cube, episode: -1}"   # -1 = newest
+ros2 service call /replay/stop std_srvs/srv/Trigger
+```
+
+The node publishes the first sample for 2.5 s (so the leader watchdog accepts the input), switches the follower to `ext` (`moveit` and `use_leader` off), waits until the arm is at the first sample, plays at the recorded timing and then gives the previous source back. It stops on an e-stop, on `replay/stop` and if the follower stops following the replay input. While it runs, the joystick IK (`teleop_ik_node`) publishes nothing on `joint_commands_ext` (it yields on the latched `replay_active` topic). The follower stack must be running, and an episode cannot be replayed while another is recorded.
 
 ## Leader arm
 
@@ -379,7 +427,7 @@ teleop with `ext`, red = e-stop.
 
 ## Wrist camera
 
-SO101 only, and only with `wrist_camera_urdf:=true` (the URDF mount must exist for the driver to have somewhere physical to point at). `opencv_camera_node` publishes `image_raw` (and a compressed stream) in the `wrist_camera_optical_frame` published by `robot_state_publisher`. `wrist_camera_calibration.yaml` is a placeholder derived from the camera's FOV, not a real calibration — replace it with `camera_info_url:=<path>` once you've calibrated your unit.
+SO101 only, and only with `wrist_camera_urdf:=true` (the URDF mount must exist for the driver to have somewhere physical to point at). `opencv_camera_node` publishes `image_raw` and `image_raw/compressed` (`publish_raw: false` in `wrist_camera.yaml` turns the raw one off) in the `wrist_camera_optical_frame` published by `robot_state_publisher`. `wrist_camera_calibration.yaml` is a placeholder derived from the camera's FOV, not a real calibration — replace it with `camera_info_url:=<path>` once you've calibrated your unit.
 
 ## Droop compensator calibration
 
@@ -463,9 +511,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff` and then every package's tests insid
   servo goal to the present position before the torque comes back (see the design document of
   `sts_hardware_interface`).
 
-Teach-and-repeat records the realized joint states rather than the commanded targets, so a replay reproduces what the arm actually did.
-
-**Tests.** Unit and config tests cover the bag recorder/player round trip, the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack (the follower in teleop mode, the teleop nodes and the IK output on `joint_commands_ext`), `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
+**Tests.** Unit and config tests cover the dataset store and episode manifests, the recorder's sessions and episodes with real mcap files, the replay run,  the camera node's graceful no-device handling, and that every launch file's arguments (including `namespace`) and yaml configs are consistent. The integration tests cover the composed teleop stack (the follower in teleop mode, the teleop nodes and the IK output on `joint_commands_ext`), `follower.launch.py` (stack in `moveit` mode, `move_group` serving `/move_action`, no teleop nodes), and a `namespace:=arm1` teleop launch that checks nodes sit under `/arm1` exactly once, controllers and joint states are there, and every TF frame carries the `arm1/` prefix.
 
 For the expanded launch audit, set `SO_ARM_TEST_MATRIX=full` when running
 `test_six_dof_launch.py`. It covers SO100, normal SO101 and 6DOF SO101; teleop and MoveIt;

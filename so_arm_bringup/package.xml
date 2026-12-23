@@ -35,6 +35,7 @@
   <exec_depend>python3-yaml</exec_depend>
 
   <exec_depend>so_arm_control</exec_depend>
+  <exec_depend>so_arm_interfaces</exec_depend>
   <exec_depend>so_arm_description</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
