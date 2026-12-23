@@ -1,22 +1,8 @@
-# joy_teleop (follower.launch.py): always running, in every mode. It subscribes to /joy, which
-# comes from outside (a joy_node on this computer or another one, such as a Steam Deck), and
-#   - publishes geometry_msgs/TwistStamped on `target_teleop` and std_msgs/Float64 on
-#     `gripper_teleop`, the target twist and the gripper value for the joystick IK
-#     (teleop_ik_node, so_arm_control's teleop.launch.py);
-#   - calls the Triggers of bool_toggle_node (config/follower.yaml), so the buttons switch modes.
-# A controller of another type: pass your own file as `joy_teleop_config:=<yaml>`; it only needs the
-# keys it changes.
-#
-# Button and axis numbers are for a Steam Deck used as a generic joystick (not through Steam
-# Input). L1 (4) is the deadman for the sticks. The numbers for the mode buttons are a first
-# choice: check them with `ros2 topic echo /joy` and change them here. The mode buttons are plain
-# presses; the e-stop (B) always works.
+# joy_teleop (follower.launch.py): turns /joy into target_teleop / gripper_teleop and button toggles.
+# Numbers are for a Steam Deck as a generic joystick; check yours with `ros2 topic echo /joy`.
+# Pass your own file as `joy_teleop_config:=<yaml>`. The joy_node settings below apply with `joy:=true`;
+# keep autorepeat above 0 so a held stick keeps sending.
 
-# The controller driver's settings: used only with `joy:=true`, or as the parameter file of a
-# joy_node you start yourself:
-#   ros2 run joy joy_node --ros-args --params-file joy_teleop.yaml
-# The sticks need autorepeat above 0: the joystick IK moves its target by twist times the time
-# between /joy messages, so a steadily held stick must keep sending.
 /**/joy_node:
   ros__parameters:
     device_id: 0

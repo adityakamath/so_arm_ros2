@@ -1,22 +1,8 @@
-# Parameters of droop_compensator that belong to one particular arm. This is the only file to edit to
-# fit the compensator to your own SO-101 or SO-100 (procedure: so_arm_control's README,
-# "Automated fitting"). control.launch.py merges the block for the running model and hardware type into
-# the controller's parameters; everything else is in control.yaml.
-#
-# Per compensated joint (shoulder_lift, elbow_flex, wrist_flex, in that order):
-#   offset = tau(q) / k_eff + dir * friction_offset - bias
-#   tau(q)           gravity torque of the URDF at the commanded pose (N*m)
-#   k_eff            effective stiffness of the servo (N*m/rad), must be positive
-#   friction_offset  rad, applied in the direction of the last commanded motion (backlash/friction)
-#   bias             rad, direction-independent offset
-#   command_min/max  optional, rad: the offset never takes a command outside this range (default:
-#                    the URDF joint limits)
-#
-# real:   fitted on the real arm against the URDF's gravity torque
-# mujoco: the simulated servos' own stiffness, no friction or bias. For the SO-101, control.launch.py derives
-#         the simulated stiffness from the `real` k_eff above (so_arm_mujoco's xacro applies a floor and scaling)
-#         and sets this block's k_eff to the result, so there is nothing to fit or enter for the simulation.
-# mock:   the mock hardware does not droop, so the controller only passes commands through
+# Per-arm droop compensator parameters (procedure: so_arm_control's README, "Automated fitting").
+# offset = tau(q) / k_eff + dir * friction_offset - bias, per joint (shoulder_lift, elbow_flex,
+# wrist_flex); command_min/max optionally bound the corrected command. `real` is fitted on the arm,
+# `mujoco` is derived by control.launch.py, `mock` passes commands through.
+
 so101:
   real:
     enabled: true

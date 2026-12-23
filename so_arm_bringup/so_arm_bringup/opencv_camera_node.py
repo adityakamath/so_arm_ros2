@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
 """
-Publish camera images and calibration using OpenCV VideoCapture.
+Publish camera images and calibration with OpenCV VideoCapture (cross-platform).
 
-Generic OpenCV-`VideoCapture`-based camera driver, not wrist-specific in its own code - see
-wrist_camera.launch.py/wrist_camera.yaml for this repo's one deployment of it.
-
-Cross-platform via cv2.VideoCapture (V4L2 on Linux, AVFoundation on macOS) instead of
-usb_cam/v4l2_camera, which are Linux-only and unavailable on Pixi for osx-arm64.
-
-Shape follows LeRobot's own OpenCVCamera: a daemon thread keeps `latest_frame` current; the
-ROS publish timer just reads it non-blocking, instead of calling cv2.VideoCapture.read() itself.
-
-No image_transport/camera_info_manager (neither has Python bindings in this ROS 2 install) -
-Image publishes raw on `image_raw` (the topic name image_transport itself expects); CameraInfo
-is parsed directly from the standard camera_calibration YAML format.
+A daemon thread keeps the latest frame; the timer publishes `image_raw` and CameraInfo parsed from
+a camera_calibration YAML. See wrist_camera.launch.py for the deployment.
 """
 
 import sys

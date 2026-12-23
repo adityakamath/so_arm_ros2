@@ -1,22 +1,9 @@
 #!/usr/bin/env python3
 """
-The numeric half of the droop calibration (droop_calibration_node).
+The numeric half of the droop calibration (droop_calibration_node), without ROS.
 
-No ROS dependency, so it is unit-tested on its own: the pose sweep schedule, the per-joint
-least-squares fit and its sanity checks, the compensator-on/off comparison, and the editor that
-writes a fit into so_arm_control's droop_compensator.yaml without touching its comments or other
-blocks.
-
-The model is the one droop_compensator applies to every position command:
-
-    offset = tau(q) / k_eff + dir * friction_offset - bias
-
-With the compensator off, the arm settles `error = achieved - target` away from a command, which
-is the negative of that offset:
-
-    error = -tau * a - dir * w + b        (a = 1 / k_eff, w = friction_offset, b = bias)
-
-tau is the URDF's gravity torque at the *achieved* pose and dir the sign of the joint's last move.
+Sweep schedule, per-joint least-squares fit and sanity checks, the on/off comparison, and the
+YAML editor. Model: `error = -tau * a - dir * w + b` (a = 1 / k_eff, w = friction_offset, b = bias).
 """
 
 from dataclasses import dataclass

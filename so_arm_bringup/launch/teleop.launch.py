@@ -1,20 +1,9 @@
 #!/usr/bin/env python3
 """
-SO-ARM joystick IK + gripper for a follower stack that is already running.
+Joystick IK and gripper for a follower that is already running.
 
-Starts only teleop_ik_node. It integrates the target twist that joy_teleop publishes (joy_teleop
-and the target visualizer always run inside follower.launch.py, which also has the buttons that
-switch modes) and publishes joint positions on joint_commands_ext, the external input of the
-follower. That topic is the only interface: an external autonomous node can publish there instead,
-with this launch not started.
-
-The workflow, from any machines on the same Zenoh network: follower.launch.py on the follower's
-computer (MoveIt by default), leader.launch.py on the leader's, and this launch on the teleop
-computer. Put the follower in teleop mode with your own node as the source: moveit:=false
-use_leader:=false (or the `moveit` and `use_leader` services, or the joystick buttons). The
-follower does the control, the droop compensation and the writing to the hardware, the mock or
-MuJoCo. This file starts no controller, no joint-state switch, no e-stop node and no joy node:
-run `ros2 run joy joy_node` on the machine with the controller plugged in.
+Starts only teleop_ik_node: it integrates the twist from joy_teleop and publishes joint positions
+on `joint_commands_ext`. Use `moveit:=false use_leader:=false` on the follower so this is the source.
 """
 
 from launch import LaunchDescription

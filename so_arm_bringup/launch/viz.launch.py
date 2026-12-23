@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
 """
-Visualisation for a running follower: RViz with the MotionPlanning panel and foxglove_bridge.
+RViz (MotionPlanning panel) and foxglove_bridge for a running follower.
 
-Start `follower.launch.py` first (it runs move_group); this only adds the viewers, so it can be
-started, closed and restarted without touching the arm, from this computer or another one on the
-same Zenoh network. `rviz:=false` / `foxglove:=false` leave either one out (both start by
-default). foxglove_bridge serves Foxglove on ws://127.0.0.1:8765, so don't also run it separately
-(`pixi run foxglove`) or the port is taken. The panel plans and executes while MoveIt is in
-control (`teleop` false); while the arm tracks a leader or your own node it still shows the
-arm, and plans execute once `teleop` is false again.
-
-Use the same model, 6dof, pgripper, namespace and frame_prefix as the follower. The RViz setup
-(fixed frame, move_group namespace) is built by so_arm_moveit's move_group.launch.py, which this
-includes with move_group:=false so only RViz starts.
+Start follower.launch.py first; `rviz:=false` / `foxglove:=false` skip either. Use the same model,
+6dof, pgripper, namespace and frame_prefix as the follower. Foxglove is on ws://127.0.0.1:8765.
 """
 
 from ament_index_python.packages import get_package_share_directory

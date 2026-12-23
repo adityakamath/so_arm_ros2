@@ -1,16 +1,9 @@
 #!/usr/bin/env python3
 """
-Launch MoveIt planning and RViz against the arm's control stack.
+Launch MoveIt move_group and RViz for so100/so101 against a running control stack.
 
-MoveIt move_group + RViz for so100/so101. Plans against whatever is publishing joint_states and
-executes through so_arm_control's controllers. Run it next to a control stack that was started
-in the `moveit` controller mode (`controller_mode:=moveit`) - so_arm_bringup's follower.launch.py
-does that - or pass launch_control:=true to bring that stack up too. Nothing here changes the mode
-of a running stack.
-
-namespace:=leader mirrors so_arm_bringup's leader.launch.py convention: every node is pushed into
-/leader and tf frames carry the "leader/" prefix. MoveIt's model has no prefix option, so the
-prefix is baked into the URDF/SRDF link names here to match robot_state_publisher's frame_prefix.
+Run it next to a stack in the `moveit` controller mode (follower.launch.py does that) or pass
+launch_control:=true. `namespace:=leader` pushes everything into /leader with "leader/" frames.
 """
 
 import subprocess

@@ -1,13 +1,7 @@
-# Which motion controllers are active in each mode. Two controllers can't command the same joint
-# at once, so every motion controller is loaded but only the selected mode's are activated.
-#
-#   teleop - the default: the six-joint so_arm_controller that teleop, record/replay and the
-#            bridge send to
-#   moveit - MoveIt plans and executes: arm trajectories + the gripper action
-#
-# control.launch.py starts in `controller_mode:=<mode>`; each launch path (teleop, moveit)
-# starts its stack in its own mode and nothing switches it afterwards. (Same shape as a
-# ros-controls/foreman scenario's profiles, should that replace this later.)
+# Which motion controllers are active per mode (all are loaded; two cannot command a joint at once).
+# teleop: so_arm_controller; moveit: arm trajectory controller + gripper action.
+# control.launch.py starts in `controller_mode:=<mode>`.
+
 default_mode: teleop
 
 # Active in every mode; not motion controllers. droop_compensator is chained in front of

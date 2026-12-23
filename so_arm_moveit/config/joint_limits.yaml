@@ -1,24 +1,8 @@
-# MoveIt's velocity/acceleration limits. Position limits are not repeated here - MoveIt reads
-# them from the URDF. The URDF's own <limit velocity> is a deliberate 1e6 placeholder and its
-# ros2_control max_velocity is by default the servo protocol maximum (65535 steps/s = 100.5 rad/s, i.e.
-# no cap; see *_max_velocity_steps in so_arm_description/config/urdf_config.yaml). The velocity limit
-# below is what MoveIt plans with; the acceleration limits come from the repo's MuJoCo motor model.
-#
-# max_velocity: 4.71 rad/s = the STS3215 no-load speed at 12 V (3072 steps/s, 45 rpm), the speed the
-#   real motor cannot exceed. The MuJoCo motor model saturates higher (8.07 rad/s =
-#   forcerange / damping, 8.537717 / 1.057835), so it is not used here: a plan above 4.71 rad/s would
-#   only lag the motor.
-# max_acceleration: per joint, (effort - gravity torque - friction loss) / the joint's diagonal
-#   mass-matrix entry, taken as the 5th percentile over 3000 random poses within the joint
-#   limits of so_arm_mujoco's so101 model, using the URDF's effort (max_torque_nm = 2.942 N*m,
-#   the STS3215 datasheet figure) rather than MuJoCo's identified 8.54 N*m, to stay
-#   conservative. Rounded down. The shoulder joints carry the most inertia, so they get the least.
-# max_jerk: 200 rad/s^3 for every joint is a chosen value, not derived - about 0.2-0.4 s to ramp
-#   up to max_acceleration. Used by AddRuckigTrajectorySmoothing; lower it for gentler motion.
-# Recompute if the MuJoCo identification or the URDF effort changes.
-#
-# These are the robot's limits; the scaling factors below are what planning actually uses
-# (0.2 -> about 0.94 rad/s). Raise them in the MotionPlanning panel or per request.
+# MoveIt's velocity, acceleration and jerk limits (position limits come from the URDF).
+# max_velocity 4.71 rad/s = STS3215 no-load speed at 12 V; max_acceleration from the MuJoCo motor
+# model (5th percentile over random poses, rounded down); max_jerk 200 is chosen, not derived.
+# The scaling factors below are what planning uses; raise them in RViz or per request.
+
 default_velocity_scaling_factor: 0.2
 default_acceleration_scaling_factor: 0.2
 

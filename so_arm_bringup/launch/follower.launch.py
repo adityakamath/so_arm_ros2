@@ -1,54 +1,11 @@
 #!/usr/bin/env python3
 """
-Launch one arm with MoveIt, an optional wrist camera and the joystick buttons.
+Launch one arm: control stack, MoveIt, optional wrist camera, joystick buttons and the guards.
 
-so_arm_control's control.launch.py plus so_arm_moveit's move_group.launch.py and the wrist camera.
-The arm starts at the rest pose set in so_arm_description's urdf_config.yaml (the hardware's
-initial position) and MoveIt plans and executes through the arm trajectory controller (controller
-mode `moveit`).
-
-Who commands the arm is explicit, one at a time (teleop_manager_node), with two switches:
-
-  moveit true             MoveIt plans and executes, in RViz or from your own code (the default).
-  moveit false            so_arm_controller writes joint positions to the arm. Two sources are
-                          always subscribed: the leader arm's /leader/joint_states, and your own
-                          node's sensor_msgs/JointState on `joint_commands_ext` (the joystick IK
-                          of teleop.launch.py, visual servoing, a learned policy,
-                          ...; any subset of the joints, capped at ext.max_velocity).
-    use_leader true       the leader arm writes (the default).
-    use_leader false      `joint_commands_ext` writes.
-
-Each is a launch argument (`moveit:=false`, `use_leader:=false`) for the start-up value and a
-SetBool service (`moveit`, `use_leader`) to change it while running; the latched `moveit_active`
-and `use_leader_active` topics report the current state, and bool_toggle_node wraps each in a
-Trigger (`moveit_toggle`, `use_leader_toggle`) for the joystick buttons. Starting teleop stops
-MoveIt's controllers and starts so_arm_controller; stopping reverses it. It is refused while the
-e-stop is active or while MoveIt is executing, and `use_leader` is refused while MoveIt is in
-control. Teleop goes through a joint_state_switch_node (speed-limited ramp, freezes on the e-stop)
-and joint_trajectory_bridge (joint limits, self-collision check). The leader arm itself is always
-started separately (leader.launch.py, under /leader), on this computer or another one on the same
-Zenoh network; if it is not running, the arm goes to the rest pose. RViz with the MotionPlanning
-panel is the separate viz.launch.py; it works whoever is in control.
-
-The follower always starts at the rest pose. While the leader is followed and stops publishing for
-`timeout` seconds (config/leader_watchdog.yaml, default 1), leader_watchdog_node sends the
-follower back to the rest pose (the gripper stays where it was); it follows the leader again once
-that has published steadily for `resume_after` seconds (default 2). Set `moveit` to true to
-use MoveIt again. Your own node's joint_commands_ext is guarded the same way: if it goes silent,
-`ext_on_stale` (rest by default, or hold, none) decides what the arm does, and
-the teleop diagnostic on `/diagnostics` reports it
-(`diagnostic_aggregator:=true` also starts diagnostic_aggregator).
-`follower_config:=<yaml>` overrides the defaults in config/follower.yaml and leader_watchdog.yaml.
-
-target_visualizer_node always runs too: its marker sits at the joystick IK's target while
-teleop.launch.py runs, and on the end effector otherwise. joy_teleop always runs, in every mode
-(config/joy_teleop.yaml): the sticks publish `target_teleop`
-and `gripper_teleop` for the joystick IK (teleop.launch.py), and the buttons
-call the toggles. The joy node itself starts with `joy:=true`; otherwise run
-`ros2 run joy joy_node` on the machine with the controller plugged in. `joy_teleop_config:=<yaml>`
-overrides the mapping for another controller.
-
-Needs MoveIt installed (see so_arm_moveit's README); so_arm_bringup doesn't depend on it.
+MoveIt is in control by default; `moveit:=false` hands the arm to the leader arm or your own node on
+`joint_commands_ext` (`use_leader` picks which). Both are launch arguments and SetBool services,
+and leader_watchdog_node sends the arm to rest when the selected input goes silent. Needs MoveIt;
+see so_arm_bringup's README for the modes, topics and config files.
 """
 
 from ament_index_python.packages import get_package_share_directory

@@ -1,12 +1,8 @@
 """
-Extract the ElRobot parallel gripper from its STEP assembly into gripper_link STL files (metres).
+Extract the ElRobot parallel gripper from its STEP assembly into gripper_link STL files.
 
-    pip install cascadio trimesh numpy scipy
-    python3 extract_pgripper_meshes.py Gripper.stp OUTPUT_DIR
-
-Gripper.stp is hardware/pgripper/STEP/Gripper.stp of norma-core/norma-core (commit
-78dd9f3774f16d0be0f5c7409943dbabc0d4096e). Also writes pgripper_params.json with the joint origins
-and the joint origins that pgripper.module.xacro uses. See ../meshes/so101/pgripper/README.md.
+`python3 extract_pgripper_meshes.py Gripper.stp OUTPUT_DIR` (needs cascadio, trimesh, numpy, scipy);
+also writes pgripper_params.json. See ../meshes/so101/pgripper/README.md.
 """
 
 import json

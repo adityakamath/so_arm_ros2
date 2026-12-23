@@ -1,14 +1,6 @@
-# Loaded alongside mujoco_ros2_control_plugins.yaml only for SO101 + wrist_camera_urdf:=true
-# (see control.launch.py) - so100 has no wrist_cam camera in its MJCF (mjcf/so_arm.mjcf.xacro),
-# and this plugin errors on a camera name with nothing in the model to attach to.
-#
-# Package: mujoco_ros2_control_plugins (apt: ros-<distro>-mujoco-ros2-control-plugins), not
-# mujoco_ros2_plugins - a different, upstream package from the e-stop plugin above.
-#
-# Topics/frame match the real driver (so_arm_bringup's opencv_camera_node + wrist_camera.yaml)
-# Topics are relative so each arm inherits its ROS namespace. control.launch.py
-# prefixes frame_name to match robot_state_publisher's explicit TF frame prefix. No depth_topic: unlike pantilt_ros2's OAK-D,
-# the wrist camera is a plain 2D webcam with no depth stream to simulate.
+# Loaded with the main plugins file for SO101 + wrist_camera_urdf:=true only (so100 has no camera).
+# Topics match the real driver (opencv_camera_node), relative to the arm's namespace; no depth.
+
 /**:
   ros__parameters:
     mujoco_plugins:
