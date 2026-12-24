@@ -174,7 +174,6 @@ class TestControlLaunchArgs:
         'model',
         '6dof',
         'pgripper',
-        'allow_unverified_hardware',
         'serial_port',
         'use_mock',
         'use_sim_time',

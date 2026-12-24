@@ -9,7 +9,7 @@
        (gripper_joint) by an equality constraint, like the URDF's mimic joints. -->
   <xacro:arg name="pgripper" default="false"/>
   <xacro:property name="pg" value="${'$(arg pgripper)' == 'true'}"/>
-  <xacro:property name="pgripper_pinion_upper" value="2.17"/>
+  <xacro:property name="pgripper_pinion_upper" value="2.15"/>
   <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
   <xacro:property name="pg_mount_pos" value="${'0 0 0' if pg else '-0.0150 0.0240 -0.0315'}"/>
   <xacro:property name="pg_mount_quat" value="${'1 0 0 0' if pg else '0.499798 -0.5002 0.499802 -0.5002'}"/>

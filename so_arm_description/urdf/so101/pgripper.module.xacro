@@ -12,10 +12,10 @@
   axis, the jaws slide along X, and the wrist camera sits on the +Y side. With the roll at 0, +Y is the
   world -Y: the camera is on the side opposite to the stock camera and the jaws open in the vertical plane.
   gripper_joint is the pinion: 0 = jaws fully open (fingertips 50 mm apart), closing as the angle
-  increases, up to 2.17 rad, where the fingertips touch. The jaws mimic it at 11.5 mm per radian. The
+  increases, up to 2.15 rad, just before the model fingertips touch. The jaws mimic it at 11.5 mm per radian. The
   jaw closing direction matches the stock claw, where closed is the upper joint limit.
-  The pinion angle is not yet matched to a servo position (gripper_position_center_steps is left at 2048 and the
-  range is the ElRobot's), so real hardware needs calibrating before use.
+  Verify the pinion angle against the servo position on each physical gripper before use:
+  gripper_position_center_steps defaults to 2048 and the range comes from the model.
 
   Used in so101.urdf.xacro as <xacro:if value="$(arg pgripper)"> <xacro:so101_pgripper_links/> </xacro:if>,
   and the same for so101_pgripper_joints, so101_pgripper_camera_links and so101_pgripper_camera_joints
@@ -27,7 +27,7 @@
 
   <!-- Pinion range and ratio (ElRobot URDF: rev_motor_08 and its mimic joints). The ElRobot range ends at
        2.2028 rad, but in the self-collision model the fingertips first touch at 2.175 rad, so the
-       upper limit is 2.17: the largest angle that is collision-free. -->
+       upper limit is 2.15 to stay short of contact. -->
   <!-- The gripper is turned -180 degrees about the wrist roll axis from the stock gripper_link frame: at
        wrist_roll = 0 the jaws slide in the arm's vertical plane and the camera is on the -Y side, opposite
        to the stock camera. These are the wrist_roll_joint origin rotations of the standard wrist
@@ -37,7 +37,7 @@
   <xacro:property name="pgripper_roll_rpy_6dof" value="-3.141593 -1.570796 0"/>
 
   <xacro:property name="pgripper_pinion_lower" value="0"/>
-  <xacro:property name="pgripper_pinion_upper" value="2.17"/>
+  <xacro:property name="pgripper_pinion_upper" value="2.15"/>
   <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
   <xacro:property name="pgripper_jaw_travel" value="${pgripper_pinion_upper * pgripper_jaw_per_rad}"/>
 

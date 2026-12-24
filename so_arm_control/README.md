@@ -49,8 +49,7 @@ ros2 launch so_arm_control control.launch.py ros2_control_hardware_type:=mujoco 
 |----------|---------|---------|
 | `model` | `so101` | `so100` or `so101` |
 | `6dof` | `false` | SO101 only: enable the additional wrist yaw joint throughout the model and controllers |
-| `pgripper` | `false` | SO101 only: use the ElRobot parallel gripper (`gripper_joint` is its pinion, 0 = open, 2.17 rad = closed) instead of the stock claw. Independent of `6dof` |
-| `allow_unverified_hardware` | `false` | Allow `pgripper:=true` on real hardware. Without it the launch refuses: the pinion range is not calibrated against the servo. Temporary gate |
+| `pgripper` | `false` | SO101 only: use the ElRobot parallel gripper (`gripper_joint` is its pinion, 0 = open, 2.15 rad = closed) instead of the stock claw. Independent of `6dof` |
 | `serial_port` | `""` | Serial port; empty uses the xacro default (`/dev/ttySERVO`) |
 | `use_mock` | `""` | `true`/`false`; empty uses the xacro default (`false`) |
 | `use_sim_time` | hardware dependent | Defaults to `true` for MuJoCo, `false` for real/mock hardware |
@@ -151,7 +150,8 @@ flowchart LR
 
 - `enable_self_collision_check`, `collision_margin` and `intersection_margin` control the
   FCL-based check. A self-colliding target is clamped to a collision-free boundary, or dropped
-  if no clamp resolves it.
+  if no clamp resolves it. Mimic joints follow their driving joints in collision checks;
+  unsupported primitive collision geometry is not checked and is reported in a warning.
 - Joints omitted from a command hold their measured positions, for example when an external
   client's arm model has no gripper.
 - The bridge adds a `joint_trajectory_bridge: adjustments` status to `/diagnostics`

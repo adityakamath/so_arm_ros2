@@ -2,8 +2,8 @@
 """
 Launch one arm: control stack, MoveIt, optional wrist camera, joystick buttons and the guards.
 
-MoveIt is in control by default; `moveit:=false` hands the arm to the leader arm or your own node on
-`joint_commands_ext` (`use_leader` picks which). Both are launch arguments and SetBool services,
+MoveIt is in control by default; `moveit:=false` hands the arm to the leader arm or your own node
+on `joint_commands_ext` (`use_leader` picks which). Both are launch arguments and SetBool services,
 and leader_watchdog_node sends the arm to rest when the selected input goes silent. Needs MoveIt;
 see so_arm_bringup's README for the modes, topics and config files.
 """
@@ -52,7 +52,6 @@ def launch_setup(context):
             model=cfg('model'),
             **{'6dof': six_dof},
             pgripper=pgripper,
-            allow_unverified_hardware=cfg('allow_unverified_hardware'),
             serial_port=cfg('serial_port'),
             use_mock=cfg('use_mock'),
             use_sim_time=use_sim_time,
@@ -106,6 +105,8 @@ def launch_setup(context):
             'enabled_topic': 'moveit_active',
             'enabled_invert': True,
             'initial_use_leader': use_leader,
+            # The leader's stock claw and the pgripper's pinion run over different ranges.
+            'leader.gripper_remap': pgripper == 'true',
         }
         nodes = [
             Node(
@@ -351,15 +352,6 @@ def generate_launch_description():
                 description=(
                     'SO101 only: use the Norma Core ElRobot parallel gripper instead of the '
                     'stock claw.'
-                ),
-            ),
-            DeclareLaunchArgument(
-                'allow_unverified_hardware',
-                default_value='false',
-                choices=['true', 'false'],
-                description=(
-                    'Temporary gate: allow pgripper on real hardware although its pinion range '
-                    'is not calibrated against the servo yet. See so_arm_description README.'
                 ),
             ),
             DeclareLaunchArgument(

@@ -12,9 +12,12 @@ constructed synthetically. An unclamped path through this pose is a real self-co
 """
 
 import subprocess
+import xml.etree.ElementTree as ElementTree
 
 from ament_index_python.packages import get_package_share_directory
+import numpy as np
 import pytest
+from so_arm_control.utilities.collision_resolution import CollisionResolver
 from so_arm_control.utilities.self_collision_checker import SelfCollisionChecker
 
 
@@ -204,8 +207,9 @@ class TestParallelGripper:
 
     def test_jaws_close_with_the_pinion(self, pgripper_checker):
         open_pose = pgripper_checker._forward_kinematics({'gripper_joint': 0.0})
-        closed = pgripper_checker._forward_kinematics({'gripper_joint': 2.17})
-        travel = 2.17 * 0.0115
+        upper = pgripper_checker._joints['gripper_joint']['limit'][1]
+        closed = pgripper_checker._forward_kinematics({'gripper_joint': upper})
+        travel = upper * 0.0115
         left_shift = closed['left_jaw_link'][1] - open_pose['left_jaw_link'][1]
         right_shift = closed['right_jaw_link'][1] - open_pose['right_jaw_link'][1]
         # The jaws move toward each other, along the gripper's X axis.
@@ -214,10 +218,12 @@ class TestParallelGripper:
         assert right_shift @ gripper_x == pytest.approx(-travel, abs=1e-6)
 
     @pytest.mark.parametrize('pose', ('_REST', '_READY'))
-    @pytest.mark.parametrize('angle', (0.0, 1.1, 2.17))
+    @pytest.mark.parametrize('fraction', (0.0, 0.5, 1.0))
     def test_no_collision_at_any_gripper_angle_in_the_validated_range(
-        self, pgripper_checker, pose, angle
+        self, pgripper_checker, pose, fraction
     ):
+        lower, upper = pgripper_checker._joints['gripper_joint']['limit']
+        angle = lower + fraction * (upper - lower)
         joints = {**getattr(self, pose), 'gripper_joint': angle}
         assert pgripper_checker.check(joints) == []
 
@@ -226,3 +232,90 @@ class TestParallelGripper:
         for jaw in ('left_jaw_link', 'right_jaw_link'):
             assert not _pair_in(pgripper_checker.checked_pairs, 'gripper_link', jaw)
         assert not _pair_in(pgripper_checker.checked_pairs, 'gripper_link', 'gripper_pinion_link')
+
+
+# ── every URDF variant: the checker must give the resolver only joints it can command ──────────
+
+_VARIANTS = {
+    'so101': ('so101', []),
+    'so101_no_camera': ('so101', ['wrist_camera_urdf:=false']),
+    'so101_6dof': ('so101', ['6dof:=true']),
+    'pgripper': ('so101', ['pgripper:=true']),
+    'pgripper_6dof': ('so101', ['pgripper:=true', '6dof:=true']),
+    'pgripper_custom_range': (
+        'so101', ['pgripper:=true', 'pgripper_lower:=0.2', 'pgripper_upper:=1.5']
+    ),
+    'so100': ('so100', []),
+}
+
+
+def _xacro(model, args):
+    return subprocess.run(
+        [
+            'xacro',
+            f"{get_package_share_directory('so_arm_description')}/urdf/{model}/{model}.urdf.xacro",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+@pytest.fixture(scope='module', params=list(_VARIANTS))
+def variant_checker(request):
+    model, args = _VARIANTS[request.param]
+    return SelfCollisionChecker(_xacro(model, args))
+
+
+class TestEveryVariant:
+
+    def test_it_builds_and_the_robot_does_not_start_in_collision(self, variant_checker):
+        assert variant_checker.checked_pairs
+        assert variant_checker.check({}) == []
+        assert variant_checker.unsupported_collision_links == []
+
+    def test_only_commandable_joints_decide_a_collision(self, variant_checker):
+        # A mimic joint (a gripper's jaw) is neither commanded nor measured: the resolver can
+        # only move the joint that drives it, so joints_between must name that one.
+        mimics = variant_checker.mimic_joints
+        for pair, joints in variant_checker.joints_between_cache.items():
+            assert joints, pair
+            assert not (joints & mimics), (pair, joints & mimics)
+
+    def test_mimic_joint_driver_is_commandable(self, variant_checker):
+        # The bridge drops mimic joints from what it checks; the checker alone follows an
+        # explicit value, as before.
+        for name in variant_checker.mimic_joints:
+            assert variant_checker._driver_joint(name) not in variant_checker.mimic_joints
+
+
+def test_a_jaw_collision_is_resolved_by_clamping_not_rejected():
+    """The pinion gripper's jaws are mimic joints: a collision of a jaw must still clamp."""
+    checker = SelfCollisionChecker(_xacro('so101', ['pgripper:=true']))
+    arm = ['shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_flex_joint', 'wrist_flex_joint',
+           'wrist_roll_joint']
+    names = [*arm, 'gripper_joint']
+    rng = np.random.default_rng(3)
+    target = None
+    for _ in range(4000):
+        pose = {n: float(rng.uniform(*checker._joints[n]['limit'])) for n in arm}
+        found = checker.check({**pose, 'gripper_joint': 0.0})
+        if found and all(any('jaw' in link for link in pair) for pair in found):
+            target = pose
+            break
+    assert target is not None, 'no pose where only a jaw collides'
+    current = {'shoulder_pan_joint': 0.0, 'shoulder_lift_joint': 1.72, 'elbow_flex_joint': -1.55,
+               'wrist_flex_joint': -0.99, 'wrist_roll_joint': 0.0, 'gripper_joint': 0.0}
+    values = {**target, 'gripper_joint': 0.0}
+    assert CollisionResolver(checker, names).resolve(values, current)
+    assert checker.check(values) == []
+
+
+def test_a_slanted_joint_axis_is_normalised():
+    urdf = """<robot name="r"><link name="a"/><link name="b"/>
+      <joint name="j" type="revolute"><parent link="a"/><child link="b"/>
+      <axis xyz="0 2 0"/><limit lower="-1" upper="1" effort="1" velocity="1"/></joint></robot>"""
+    checker = SelfCollisionChecker.__new__(SelfCollisionChecker)
+    SelfCollisionChecker._parse_joints(checker, ElementTree.fromstring(urdf))
+    assert checker._joints['j']['axis'] == pytest.approx((0.0, 1.0, 0.0))

@@ -370,7 +370,7 @@ def _pgripper_pose_by_urdf(urdf, pinion):
     return poses
 
 
-@pytest.mark.parametrize('pinion', [0.0, 2.17])
+@pytest.mark.parametrize('pinion', [0.0, 2.15])
 def test_pgripper_bodies_match_urdf_with_the_jaws_following_the_pinion(pgripper, pinion):
     urdf, model, data = pgripper
     ratio = float(urdf.find("./joint[@name='left_jaw_joint']/mimic").get('multiplier'))

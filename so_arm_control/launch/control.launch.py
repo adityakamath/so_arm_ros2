@@ -49,14 +49,6 @@ def _continue_startup(event, context, *, next_spawner=None):
     ]
 
 
-# Temporary gate (see so101_roadmap.md): remove it once the pgripper's pinion range is calibrated.
-PGRIPPER_REAL_HARDWARE = (
-    'pgripper is blocked on real hardware: its pinion range is not calibrated against the servo, '
-    'so the jaws could be driven into a stop. Calibrate it (so_arm_description README, "Optional '
-    'SO101 parallel gripper") or pass allow_unverified_hardware:=true at your own risk.'
-)
-
-
 def launch_setup(context):
     # Resolve launch options once. An empty use_mock/serial_port keeps the YAML value.
     model = LaunchConfiguration('model').perform(context)
@@ -196,13 +188,6 @@ def launch_setup(context):
         urdf_args['use_mock'] = use_mock
 
     mock_enabled = str(urdf_args.get('use_mock', False)).lower() in ('true', '1')
-    if (
-        pgripper
-        and hardware_type == 'real'
-        and not mock_enabled
-        and LaunchConfiguration('allow_unverified_hardware').perform(context) != 'true'
-    ):
-        raise ValueError(PGRIPPER_REAL_HARDWARE)
     urdf_args['ros2_control_hardware_type'] = hardware_type
     if hardware_type == 'mujoco':
         urdf_args.update(mujoco_model=mujoco_model, mujoco_headless=mujoco_headless)
@@ -390,15 +375,6 @@ def generate_launch_description():
             choices=['true', 'false'],
             description=(
                 'SO101 only: use the Norma Core ElRobot parallel gripper instead of the stock claw'
-            ),
-        ),
-        DeclareLaunchArgument(
-            'allow_unverified_hardware',
-            default_value='false',
-            choices=['true', 'false'],
-            description=(
-                'Temporary gate: allow pgripper on real hardware although its pinion range is '
-                'not calibrated against the servo yet. See so_arm_description README.'
             ),
         ),
         DeclareLaunchArgument(

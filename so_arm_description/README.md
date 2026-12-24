@@ -58,7 +58,7 @@ Pass these to `xacro` as `name:=value`. The launch files fill most of them in fr
 | `<joint>_position_center_steps` (same joints; SO101 also `wrist_yaw` with `6dof`) | `2048` | The raw encoder step (0–4095) that is 0 rad on that joint, set per joint. Joint states and the joint limits are relative to it, and `sts_hardware_interface` writes the limits to each servo relative to it. See [Calibrating the joint centres](#calibrating-the-joint-centres) |
 | `deadband` | `10` | Position insensitive-area (steps, one step is 0.088°); `urdf_config.yaml` sets 4, which held the SO101 without hunting. Raise it if a joint wobbles at rest |
 | `shoulder_pan_lower`, `_upper`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…`, `gripper_…` (both arms; each has its own values in `urdf_config.yaml`) | the calibrated limits in `*.control.xacro` | Joint limits in rad: the URDF's own and, through `sts_hardware_interface`, the angle limits written to each servo's EEPROM at startup. Set them to what your calibration allows; a limit that is too tight stops a joint short of its target |
-| `pgripper_lower`, `pgripper_upper` | `0`, `2.17` | SO101 only, with `pgripper:=true`: the pinion's joint limits in rad, used instead of `gripper_lower`/`gripper_upper` (which describe the stock claw and are ignored with the pinion gripper). Without `pgripper:=true` they do nothing |
+| `pgripper_lower`, `pgripper_upper` | `0`, `2.15` | SO101 only, with `pgripper:=true`: the pinion's joint limits in rad, used instead of `gripper_lower`/`gripper_upper` (which describe the stock claw and are ignored with the pinion gripper). Without `pgripper:=true` they do nothing |
 | `shoulder_pan_initial_position`, `shoulder_lift_…`, `elbow_flex_…`, `wrist_flex_…`, `wrist_roll_…` (both arms) | *(empty: omitted)* | Start pose in rad: the arm is sent there at startup instead of to zero (position mode only). Supplied by this package's `config/urdf_config.yaml`: set for the SO101, commented out for the SO100 (which starts at zero); empty means zero |
 | `ros2_control_hardware_type` | `real` | Hardware plugin: `real`, `mujoco` or `mock_components` |
 | `mujoco_model`, `mujoco_headless` | `""`, `false` | `mujoco` only: the generated MJCF and whether to skip the viewer |
@@ -179,9 +179,10 @@ the parallel gripper goes. With `pgripper:=false` the output is unchanged.
 - **Links:** `gripper_link` (base, covers and servo, in the stock `gripper_link` frame: `-Z` is the tool
   direction), `gripper_pinion_link`, `left_jaw_link` and `right_jaw_link`. `moving_jaw_link` is gone.
 - **`gripper_joint`** is the pinion, still the one joint `ros2_control` drives. It is **0 when the jaws
-  are fully open** (fingertips 50 mm apart) and closes as the angle grows, up to 2.17 rad, where the fingertips touch. That is the
+  are fully open** (fingertips 50 mm apart) and closes as the angle grows, up to 2.15 rad, just before
+  the model's fingertips touch. That is the
   direction of the stock claw, where closed is the upper limit. The default limits follow the pinion;
-  `gripper_lower` and `gripper_upper` still override them.
+  `pgripper_lower` and `pgripper_upper` override them.
 - **Jaws:** `left_jaw_joint` and `right_jaw_joint` are prismatic and mimic the pinion at 11.5 mm per
   radian (25 mm each at full travel). They are not in `ros2_control`.
 - **Camera:** `wrist_camera_urdf:=true` adds the ElRobot 27 mm camera mount, which fits the Innomaker
@@ -191,10 +192,10 @@ the parallel gripper goes. With `pgripper:=false` the output is unchanged.
   camera straight along the tool, 62 mm off the axis, where the stock mount tilts it inward.
 - **End effector:** `end_effector_link` stays on the axis at the stock depth.
 
-This is the description only. The launch files, MoveIt, MuJoCo and teleop do not know the option yet,
-and real hardware is **not** calibrated for it: `gripper_position_center_steps` is left at 2048, so the servo centre is
-a pinion angle of 0, fully open. Check how the pinion sits on the servo horn and set the limits before
-you drive a real gripper.
+The launch files, MoveIt, MuJoCo and teleop support this option. The default
+`gripper_position_center_steps` is 2048, so servo centre corresponds to pinion angle 0, fully open.
+Check the servo centre and limits for each physical gripper before driving it; the default model
+limits do not establish that a particular installation is calibrated.
 
 ## Regenerating the pre-built URDFs
 

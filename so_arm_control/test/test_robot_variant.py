@@ -305,19 +305,13 @@ def test_pgripper_joint_lists_and_range_come_from_the_pgripper_urdf():
     robot = _robot_description(manager, context)
     limit = robot.find("joint[@name='gripper_joint']/limit")
     # The stock claw range from urdf_config.yaml must not reach the pinion.
-    assert (float(limit.get('lower')), float(limit.get('upper'))) == (0.0, 2.17)
+    assert (float(limit.get('lower')), float(limit.get('upper'))) == (0.0, 2.15)
     movable = {j.get('name') for j in robot.findall('joint') if j.get('type') == 'revolute'}
     selected = yaml.safe_load(Path(manager['parameters'][1]).read_text())
     joints = selected['/**/joint_state_broadcaster']['ros__parameters']['joints']
     assert set(joints) == movable
 
 
-def test_pgripper_is_refused_on_real_hardware_unless_overridden():
+def test_pgripper_launches_on_real_hardware_without_an_override():
     arguments = {'model': 'so101', 'pgripper': 'true', 'ros2_control_hardware_type': 'real'}
-    with pytest.raises(ValueError, match='allow_unverified_hardware'):
-        _capture_launch('so_arm_control', 'control.launch.py', **arguments)
-    _capture_launch(
-        'so_arm_control', 'control.launch.py', allow_unverified_hardware='true', **arguments
-    )
-    # Mock hardware needs no override.
-    _capture_launch('so_arm_control', 'control.launch.py', use_mock='true', **arguments)
+    _capture_launch('so_arm_control', 'control.launch.py', **arguments)

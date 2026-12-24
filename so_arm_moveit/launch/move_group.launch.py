@@ -237,9 +237,6 @@ def launch_setup(context):
             'model': model,
             '6dof': str(six_dof).lower(),
             'pgripper': str(pgripper).lower(),
-            'allow_unverified_hardware': LaunchConfiguration('allow_unverified_hardware').perform(
-                context
-            ),
             'use_sim_time': str(use_sim_time).lower(),
             'use_mock': LaunchConfiguration('use_mock').perform(context),
             'wrist_camera_urdf': wrist_camera_urdf,
@@ -266,12 +263,6 @@ def generate_launch_description():
                 default_value='false',
                 choices=['true', 'false'],
                 description='SO101 only: use the Norma Core ElRobot parallel gripper',
-            ),
-            DeclareLaunchArgument(
-                'allow_unverified_hardware',
-                default_value='false',
-                choices=['true', 'false'],
-                description='launch_control only: allow pgripper on real hardware (temp. gate)',
             ),
             DeclareLaunchArgument(
                 'namespace', default_value='', description='ROS namespace for this arm'

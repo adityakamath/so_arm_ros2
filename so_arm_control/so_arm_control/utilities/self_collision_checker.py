@@ -86,9 +86,14 @@ class SelfCollisionChecker:
     def _parse_link_meshes(self, root) -> dict:
         """Return link -> collision meshes (path, xyz, rpy, scale) from the URDF."""
         link_meshes: dict[str, list] = {}  # link -> [(mesh_path, xyz, rpy, scale), ...]
+        # Links whose <collision> has a primitive (box, cylinder, sphere): not modelled here, so
+        # they are never checked. Exposed so the caller can say so instead of staying silent.
+        self.unsupported_collision_links: list[str] = []
         for link in root.findall('link'):
             meshes = []
             for coll in link.findall('collision'):
+                if coll.find('geometry/mesh') is None and coll.find('geometry') is not None:
+                    self.unsupported_collision_links.append(link.get('name'))
                 xyz, rpy = _origin_xyz_rpy(coll.find('origin'))
                 mesh_el = coll.find('geometry/mesh')
                 if mesh_el is not None:
@@ -116,11 +121,18 @@ class SelfCollisionChecker:
             xyz, rpy = _origin_xyz_rpy(joint.find('origin'))
             axis_el = joint.find('axis')
             if axis_el is not None:
-                axis = tuple(float(x) for x in axis_el.get('xyz').split())
+                axis = np.array([float(x) for x in axis_el.get('xyz').split()])
+                length = np.linalg.norm(axis)
+                # The rotation formula needs a unit axis; URDF does not require one.
+                axis = tuple(axis / length) if length > 0 else (1.0, 0.0, 0.0)
             else:
-                axis = (1, 0, 0)
+                axis = (1.0, 0.0, 0.0)
             limit_el = joint.find('limit')
-            if limit_el is not None:
+            if (
+                limit_el is not None
+                and limit_el.get('lower') is not None
+                and limit_el.get('upper') is not None
+            ):
                 limit = (float(limit_el.get('lower')), float(limit_el.get('upper')))
             else:
                 limit = None
@@ -144,6 +156,7 @@ class SelfCollisionChecker:
             }
             self._children_of.setdefault(parent, []).append(joint.get('name'))
 
+        self.mimic_joints = {name for name, j in self._joints.items() if j['mimic'] is not None}
         all_children = {j['child'] for j in self._joints.values()}
         all_parents = {j['parent'] for j in self._joints.values()}
         self._root_link = next(iter(all_parents - all_children))
@@ -202,9 +215,11 @@ class SelfCollisionChecker:
 
         # Pairs already touching at rest are a valid touch, not a collision - checked once since
         # non-adjacent links only get close by coincidence, not as a function of one joint.
+        # (A mimic joint is left out: it follows its source, so the pose stays consistent.)
         rest_pose = {
             name: min(max(0.0, j['limit'][0]), j['limit'][1]) if j['limit'] else 0.0
             for name, j in self._joints.items()
+            if j['mimic'] is None
         }
         non_adjacent = [
             (a, b) for a, b in candidate_pairs if frozenset((a, b)) not in adjacent_joint
@@ -224,12 +239,14 @@ class SelfCollisionChecker:
                 continue
             # Adjacent pair: a rest-pose check alone would wrongly exclude a pair that only
             # collides once its joint bends far enough - sweep its full limit range instead.
-            limit = self._joints[jname]['limit']
+            # A mimic joint only moves with its driver, so sweep the driver over its own range.
+            driver = self._driver_joint(jname)
+            limit = self._joints[driver]['limit']
             if limit is None:
                 self.checked_pairs.append((a, b))  # no range info - always check, safest default
                 continue
             lo, hi = limit
-            if any(self._collide({jname: angle}, [(a, b)]) for angle in np.linspace(lo, hi, 40)):
+            if any(self._collide({driver: angle}, [(a, b)]) for angle in np.linspace(lo, hi, 40)):
                 self.checked_pairs.append((a, b))
 
     def _build_joint_paths(self) -> None:
@@ -245,14 +262,41 @@ class SelfCollisionChecker:
                 self._joint_path_to[child] = self._joint_path_to[parent] + [jname]
                 frontier.append(child)
 
+    def _driver_joint(self, jname: str) -> str:
+        """The joint that really moves `jname`: itself, or the source of its (chain of) mimic."""
+        seen = set()
+        while self._joints[jname]['mimic'] is not None and jname not in seen:
+            seen.add(jname)
+            source = self._joints[jname]['mimic'][0]
+            if source not in self._joints:
+                break  # a mimic of a joint that does not exist: nothing can drive it
+            jname = source
+        return jname
+
     def joints_between(self, link_a: str, link_b: str) -> set:
-        """Joint names on the kinematic path between two links (their relative-pose DOF)."""
+        """
+        Joints that set the relative pose of two links, as the joints that can be commanded.
+
+        A mimic joint (a parallel gripper's jaws) cannot be commanded and is not measured; it is
+        replaced by the joint that drives it, so a collision can be resolved by moving that one.
+        """
         path_a = self._joint_path_to.get(link_a, [])
         path_b = self._joint_path_to.get(link_b, [])
         i = 0
         while i < len(path_a) and i < len(path_b) and path_a[i] == path_b[i]:
             i += 1
-        return set(path_a[i:]) | set(path_b[i:])
+        return {self._driver_joint(name) for name in (*path_a[i:], *path_b[i:])}
+
+    def _mimic_value(self, jname: str, joint_values: dict, _depth: int = 0) -> float:
+        """Value of a mimic joint from its source, which may itself be a mimic."""
+        source, multiplier, offset = self._joints[jname]['mimic']
+        if source in joint_values:
+            value = joint_values[source]
+        elif source in self._joints and self._joints[source]['mimic'] is not None and _depth < 8:
+            value = self._mimic_value(source, joint_values, _depth + 1)
+        else:
+            value = 0.0
+        return multiplier * value + offset
 
     def _forward_kinematics(self, joint_values: dict) -> dict:
         """
@@ -262,10 +306,9 @@ class SelfCollisionChecker:
         (m). A mimic joint follows the joint it mimics unless joint_values names it itself.
         """
         joint_values = dict(joint_values)
-        for jname, j in self._joints.items():
-            if j['mimic'] is not None and jname not in joint_values:
-                source, multiplier, offset = j['mimic']
-                joint_values[jname] = multiplier * joint_values.get(source, 0.0) + offset
+        for jname in self._joints:
+            if jname not in joint_values and self._joints[jname]['mimic'] is not None:
+                joint_values[jname] = self._mimic_value(jname, joint_values)
         transforms = {self._root_link: (np.eye(3), np.zeros(3))}
         frontier = [self._root_link]
         while frontier:

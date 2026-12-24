@@ -202,7 +202,6 @@ class TestFollowerLaunchArgs:
         'model',
         '6dof',
         'pgripper',
-        'allow_unverified_hardware',
         'serial_port',
         'use_mock',
         'use_sim_time',
@@ -237,6 +236,14 @@ class TestFollowerLaunchArgs:
             assert node in result['nodes']
             files = [item for item in result['parameters'][node] if isinstance(item, str)]
             assert files[0].endswith('joy_teleop.yaml') and files[-1] == '/tmp/mine.yaml', node
+
+    @pytest.mark.parametrize('pgripper', [False, True])
+    def test_leader_gripper_remap_is_enabled_only_for_parallel_gripper(self, pgripper):
+        result = _follower_actions(pgripper=str(pgripper).lower())
+        params = result['parameters']['joint_state_switch_node']
+        remap = next(item['leader.gripper_remap'] for item in params
+                     if isinstance(item, dict) and 'leader.gripper_remap' in item)
+        assert remap is pgripper
 
     @pytest.mark.parametrize('six_dof', [False, True])
     def test_watchdog_receives_the_bridge_joint_list(self, six_dof):

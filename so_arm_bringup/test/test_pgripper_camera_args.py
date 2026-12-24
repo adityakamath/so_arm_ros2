@@ -104,8 +104,6 @@ def test_the_camera_driver_is_gated_by_both_arguments_with_pgripper(
         wrist_camera_urdf=wrist_camera_urdf,
         ros2_control_hardware_type='real',
         use_mock='false',
-        # the real-hardware pgripper gate lives in control.launch.py, not in this condition
-        allow_unverified_hardware='true',
     )
     camera = [
         action

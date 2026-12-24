@@ -8,6 +8,7 @@ per-joint velocity limits from /robot_description, which smooths every handover.
 """
 
 import functools
+import math
 import xml.etree.ElementTree as ElementTree
 
 import rclpy
@@ -139,6 +140,23 @@ class JointStateSwitchNode(Node):
                 functools.partial(self._handle, name=name),
                 10,
             )
+        # Parallel gripper only: the leader's claw and the follower's pinion run over different
+        # ranges, both read from their own URDFs. `leader.gripper_remap` rescales the leader's
+        # gripper from its range onto the follower's (open = lower limit, closed = upper limit).
+        self.declare_parameter('leader.gripper_remap', False)
+        self.declare_parameter('leader.gripper_joint', 'gripper_joint')
+        self.declare_parameter('leader.robot_description_topic', '/leader/robot_description')
+        self._remap_gripper = bool(self.get_parameter('leader.gripper_remap').value)
+        self._gripper_joint = str(self.get_parameter('leader.gripper_joint').value)
+        self._leader_limits: dict[str, tuple[float, float]] = {}
+        if self._remap_gripper:
+            self.create_subscription(
+                String,
+                self.get_parameter('leader.robot_description_topic').value,
+                self._on_leader_description,
+                ROBOT_DESCRIPTION_QOS,
+            )
+        self._limits: dict[str, tuple[float, float]] = {}
         self._rest_active = False
         self.create_subscription(
             Bool,
@@ -175,12 +193,13 @@ class JointStateSwitchNode(Node):
         try:
             # joint_names=None: unlike joint_trajectory_bridge, this node doesn't know its own
             # joint set up front (inputs are forwarded verbatim, whatever names they carry).
-            max_velocity, _limits = parse_joint_velocity_and_limits(msg.data, joint_names=None)
+            max_velocity, limits = parse_joint_velocity_and_limits(msg.data, joint_names=None)
         except ElementTree.ParseError as exc:
             self.get_logger().error(f'Failed to parse robot_description as XML: {exc}')
             return
 
         self._max_velocity = max_velocity
+        self._limits = limits
         self.get_logger().info(f'Loaded per-joint velocity limits from URDF: {max_velocity}')
 
     def _active_input_name(self) -> str:
@@ -239,7 +258,44 @@ class JointStateSwitchNode(Node):
                 f'Ignoring invalid {name} joint command: {exc}', throttle_duration_sec=5.0
             )
             return
+        if name == 'leader' and self._remap_gripper and self._gripper_joint in positions:
+            positions = self._remapped_leader_gripper(positions)
         self._inputs[name]['latest'] = positions
+
+    def _on_leader_description(self, msg: String) -> None:
+        """Learn the leader's joint ranges from its own robot_description."""
+        try:
+            _velocity, limits = parse_joint_velocity_and_limits(msg.data, joint_names=None)
+        except ElementTree.ParseError as exc:
+            self.get_logger().error(f'Failed to parse the leader robot_description: {exc}')
+            return
+        self._leader_limits = limits
+        self.get_logger().info(
+            f'Leader {self._gripper_joint} range from its URDF: {limits.get(self._gripper_joint)}'
+        )
+
+    def _remapped_leader_gripper(self, positions: dict) -> dict:
+        """Rescale the leader's gripper range onto the follower's (open to closed)."""
+        positions = dict(positions)
+        leader = self._leader_limits.get(self._gripper_joint)
+        follower = self._limits.get(self._gripper_joint)
+        if (
+            leader is None
+            or follower is None
+            or not all(math.isfinite(value) for value in (*leader, *follower))
+            or leader[1] <= leader[0]
+            or follower[1] <= follower[0]
+        ):
+            self.get_logger().warning(
+                'Holding leader gripper: valid leader and follower ranges are not available',
+                throttle_duration_sec=5.0,
+            )
+            del positions[self._gripper_joint]
+            return positions
+        fraction = (positions[self._gripper_joint] - leader[0]) / (leader[1] - leader[0])
+        fraction = min(max(fraction, 0.0), 1.0)
+        positions[self._gripper_joint] = follower[0] + fraction * (follower[1] - follower[0])
+        return positions
 
     def _on_use_leader(
         self, request: SetBool.Request, response: SetBool.Response
@@ -273,6 +329,28 @@ class JointStateSwitchNode(Node):
         target = active['latest']
         if target is None:
             return  # nothing published on the forwarded input yet: the arm holds
+
+        if (
+            self._remap_gripper
+            and self._active_input_name() == 'leader'
+            and self._gripper_joint in target
+            and (self._last_output is None or self._gripper_joint not in self._last_output)
+        ):
+            measured = self._measured.get(self._gripper_joint)
+            if measured is None:
+                self.get_logger().warning(
+                    'Holding leader gripper until its measured position is available',
+                    throttle_duration_sec=5.0,
+                )
+                target = {
+                    name: value for name, value in target.items() if name != self._gripper_joint
+                }
+                if not target:
+                    return
+            else:
+                if self._last_output is None:
+                    self._last_output = dict(target)
+                self._last_output[self._gripper_joint] = measured
 
         if self._last_output is None:
             self._last_output = dict(target)

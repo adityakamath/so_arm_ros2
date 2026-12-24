@@ -468,7 +468,7 @@
     <child link="gripper_pinion_link"/>
     <origin rpy="0 0 0" xyz="0 0 -0.04845"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="2.942" lower="0" upper="2.17" velocity="1e6"/>
+    <limit effort="2.942" lower="0" upper="2.15" velocity="1e6"/>
   </joint>
   <!-- Both jaws close with the pinion: the left one (x = -14 mm) slides +X, the right one -X. -->
   <joint name="left_jaw_joint" type="prismatic">
@@ -476,7 +476,7 @@
     <child link="left_jaw_link"/>
     <origin rpy="0 0 0" xyz="-0.01400 0 -0.04845"/>
     <axis xyz="1 0 0"/>
-    <limit effort="10" lower="0" upper="0.024954999999999998" velocity="1e6"/>
+    <limit effort="10" lower="0" upper="0.024724999999999997" velocity="1e6"/>
     <mimic joint="gripper_joint" multiplier="0.0115" offset="0"/>
   </joint>
   <joint name="right_jaw_joint" type="prismatic">
@@ -484,7 +484,7 @@
     <child link="right_jaw_link"/>
     <origin rpy="0 0 0" xyz="0.01400 0 -0.04845"/>
     <axis xyz="-1 0 0"/>
-    <limit effort="10" lower="0" upper="0.024954999999999998" velocity="1e6"/>
+    <limit effort="10" lower="0" upper="0.024724999999999997" velocity="1e6"/>
     <mimic joint="gripper_joint" multiplier="0.0115" offset="0"/>
   </joint>
   <joint name="end_effector_joint" type="fixed">
@@ -622,7 +622,7 @@
       <param name="motor_id">6</param>
       <param name="operating_mode">0</param>
       <param name="min_position">0</param>
-      <param name="max_position">2.17</param>
+      <param name="max_position">2.15</param>
       <!-- Motor-specific, model-dependent parameter (per joint so different STS models can share this bus) -->
       <param name="max_velocity_steps">65535</param>
       <param name="max_velocity">100.5294309340855</param>

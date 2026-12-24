@@ -53,7 +53,7 @@ Used for the `pgripper:=true` option of `so101.urdf.xacro` (`urdf/so101/pgripper
   degree, which is CAD noise; the assembly frame, with exact axes, is used here.
 - Open and closed: at a pinion angle of 0 the fingertips are 50 mm apart (fully open). In the self-collision
   model the fingertips first touch at 2.175 rad (25.0 mm of travel per jaw), so the upper limit is
-  2.17 rad and not the simulation's 2.2028 rad. The closing direction matches the stock claw, where
+  2.15 rad and not the simulation's 2.2028 rad. The closing direction matches the stock claw, where
   closed is the upper joint limit.
 
 ## Not checked

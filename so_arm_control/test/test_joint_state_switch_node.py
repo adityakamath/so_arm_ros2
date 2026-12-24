@@ -24,6 +24,7 @@ METHODS = (
     '_on_enabled',
     '_on_measured',
     '_handle',
+    '_remapped_leader_gripper',
     '_on_use_leader',
     '_on_estop_change',
     '_on_timer',
@@ -67,6 +68,10 @@ def _make_double(node, *, max_velocity=None, period_s=0.02, use_leader=True):
         _enabled_invert=False,
         _rest_active=False,
         _use_leader=use_leader,
+        _remap_gripper=False,
+        _gripper_joint='gripper_joint',
+        _leader_limits={},
+        _limits={},
         get_logger=node.get_logger,
         get_clock=node.get_clock,
     )
@@ -205,3 +210,86 @@ class TestEnabled:
         double._last_output = {'j1': 3.0}
         double._on_enabled(Bool(data=True))
         assert double._enabled and double._last_output == {'j1': 0.25}
+
+
+class TestLeaderGripperRemap:
+    """The pgripper: the leader claw range from its URDF onto the pinion range from its URDF."""
+
+    @pytest.fixture
+    def double(self):
+        node = JointStateSwitchNode.__new__(JointStateSwitchNode)
+        rclpy_node = __import__('rclpy.node', fromlist=['Node']).Node
+        rclpy_node.__init__(node, 'switch_remap_test')
+        d = _make_double(node)
+        d._remap_gripper = True
+        d._limits = {'gripper_joint': (0.0, 2.15)}
+        d._leader_limits = {'gripper_joint': (-1.95, 0.225)}  # from the leader's own URDF
+        yield d
+        node.destroy_node()
+
+    def _leader(self, double, value):
+        msg = JointState(name=['shoulder_pan_joint', 'gripper_joint'], position=[0.3, value])
+        double._handle(msg, name='leader')
+        return double._inputs['leader']['latest']
+
+    @pytest.mark.parametrize(
+        'leader, pinion',
+        [(0.225, 2.15), (-1.95, 0.0), (-0.8625, 1.075), (0.5, 2.15), (-3.0, 0.0)],
+    )
+    def test_leader_gripper_is_rescaled_and_clamped(self, double, leader, pinion):
+        latest = self._leader(double, leader)
+        assert latest['gripper_joint'] == pytest.approx(pinion)
+        assert latest['shoulder_pan_joint'] == pytest.approx(0.3)  # other joints untouched
+
+    @pytest.mark.parametrize('missing', ('_limits', '_leader_limits'))
+    def test_gripper_holds_until_both_ranges_are_known(self, double, missing):
+        setattr(double, missing, {})
+        assert 'gripper_joint' not in self._leader(double, 0.0)
+
+    def test_other_ranges_follow_the_urdfs(self, double):
+        double._leader_limits = {'gripper_joint': (-1.0, 1.0)}
+        double._limits = {'gripper_joint': (0.0, 1.5)}
+        assert self._leader(double, 0.0)['gripper_joint'] == pytest.approx(0.75)
+
+    def test_gripper_ramps_from_measured_position_when_limits_arrive(self, double):
+        double._measured = {'gripper_joint': 0.1}
+        double._leader_limits = {}
+        self._leader(double, 0.225)
+        double._on_timer()
+        assert 'gripper_joint' not in double.published[-1].name
+
+        double._leader_limits = {'gripper_joint': (-1.95, 0.225)}
+        self._leader(double, 0.225)
+        double._on_timer()
+        output = double.published[-1]
+        actual = output.position[output.name.index('gripper_joint')]
+        assert actual == pytest.approx(0.1 + 2.0 * 0.02)
+
+    def test_gripper_waits_for_a_measured_position(self, double):
+        self._leader(double, 0.225)
+        double._on_timer()
+        assert 'gripper_joint' not in double.published[-1].name
+        double._measured = {'gripper_joint': 0.1}
+        double._on_timer()
+        output = double.published[-1]
+        assert output.position[output.name.index('gripper_joint')] == pytest.approx(0.14)
+
+    def test_initial_gripper_target_ramps_from_measured_position_with_input_cap(self, double):
+        double._measured = {'gripper_joint': 0.1}
+        double._inputs['leader']['max_velocity'] = 1.5
+        self._leader(double, 0.225)
+        double._on_timer()
+        output = double.published[-1]
+        assert output.position[output.name.index('gripper_joint')] == pytest.approx(0.13)
+
+    @pytest.mark.parametrize('bad_range', [(1.0, 0.0), (0.0, float('nan'))])
+    def test_invalid_follower_range_does_not_command_the_gripper(self, double, bad_range):
+        double._limits = {'gripper_joint': bad_range}
+        assert 'gripper_joint' not in self._leader(double, 0.0)
+
+    def test_ext_and_stock_claw_are_not_remapped(self, double):
+        msg = JointState(name=['gripper_joint'], position=[1.0])
+        double._handle(msg, name='ext')
+        assert double._inputs['ext']['latest']['gripper_joint'] == 1.0
+        double._remap_gripper = False
+        assert self._leader(double, 0.225)['gripper_joint'] == 0.225

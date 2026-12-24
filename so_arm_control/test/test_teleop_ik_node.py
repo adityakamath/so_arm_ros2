@@ -175,14 +175,14 @@ class TestComputeGripperTarget:
         node._gripper_raw = -1.0
         assert node._compute_gripper_target() == pytest.approx(0.0)
         # The parallel gripper (pgripper:=true) is fully open at its lower limit.
-        node._gripper_limit = (0.0, 2.17)
+        node._gripper_limit = (0.0, 2.15)
         node._gripper_open_fraction = 0.0
         node._gripper_raw = -1.0
         assert node._compute_gripper_target() == pytest.approx(0.0)
         node._gripper_raw = 1.0
-        assert node._compute_gripper_target() == pytest.approx(2.17)
+        assert node._compute_gripper_target() == pytest.approx(2.15)
         node._gripper_raw = 0.0
-        assert node._compute_gripper_target() == pytest.approx(1.085)
+        assert node._compute_gripper_target() == pytest.approx(1.075)
 
     @pytest.mark.parametrize('override, expected', ((None, 0.5), (0.0, 0.0)))
     def test_open_fraction_parameter_defaults_to_the_midpoint(self, override, expected):

@@ -280,7 +280,7 @@ def _check_the_6dof_and_pinion_defaults_come_from_the_modules():
     assert yaw == pytest.approx((-math.radians(70), math.radians(70)))
     flex = _limit(_process_urdf('so101', **{'6dof': 'true'}), 'wrist_flex_joint')
     assert flex == pytest.approx((-1.65806, math.radians(80)))
-    assert _limit(_process_urdf('so101', pgripper='true'), 'gripper_joint') == (0.0, 2.17)
+    assert _limit(_process_urdf('so101', pgripper='true'), 'gripper_joint') == (0.0, 2.15)
 
 
 def _check_so101_6dof_chain_meshes_and_control_interfaces(camera, mode):
@@ -453,8 +453,8 @@ def _check_so101_pgripper_pinion_and_jaws():
     assert pinion.find('parent').get('link') == 'gripper_link'
     assert pinion.find('child').get('link') == 'gripper_pinion_link'
     assert pinion.find('axis').get('xyz') == '0 0 -1'
-    assert _limit(root, 'gripper_joint') == (0.0, 2.17)
-    travel = 2.17 * 0.0115
+    assert _limit(root, 'gripper_joint') == (0.0, 2.15)
+    travel = 2.15 * 0.0115
     for name, side, axis in (('left_jaw_joint', -1, 1), ('right_jaw_joint', 1, -1)):
         jaw = root.find(f"joint[@name='{name}']")
         assert jaw.get('type') == 'prismatic'
@@ -482,12 +482,12 @@ def _check_so101_pgripper_limits_reach_the_servo_but_arm_limits_are_untouched():
         for p in root.find("ros2_control/joint[@name='gripper_joint']").findall('param')
     }
     assert float(params['min_position']) == 0.0
-    assert float(params['max_position']) == 2.17
+    assert float(params['max_position']) == 2.15
     # The pinion range has its own arguments; the stock claw's gripper_lower/_upper skip it.
     custom = _process_urdf('so101', pgripper='true', pgripper_lower='0.1', pgripper_upper='2.0')
     assert _limit(custom, 'gripper_joint') == (0.1, 2.0)
     claw = _process_urdf('so101', pgripper='true', gripper_lower='-1', gripper_upper='1')
-    assert _limit(claw, 'gripper_joint') == (0.0, 2.17)
+    assert _limit(claw, 'gripper_joint') == (0.0, 2.15)
 
 
 def _check_so101_pgripper_camera_sits_on_the_mount_and_looks_along_the_tool():

@@ -84,7 +84,7 @@ ros2 launch so_arm_bringup follower.launch.py 6dof:=true use_mock:=true wrist_ca
 ros2 launch so_arm_bringup follower.launch.py 6dof:=true use_mock:=true wrist_camera:=false
 ```
 
-`pgripper:=true` (SO101 only) selects the ElRobot parallel gripper in `follower.launch.py`, `teleop.launch.py` and `viz.launch.py`. It works with mock and MuJoCo hardware. On real hardware it is refused unless you add `allow_unverified_hardware:=true`, because its range is not calibrated. The follower refuses it with a leader arm. In teleop the gripper input is mapped across the pinion range, and `gripper_open_fraction` (default 0.5) sets where the gripper rests open. See [`so_arm_description`](../so_arm_description/README.md#optional-so101-parallel-gripper).
+`pgripper:=true` (SO101 only) selects the ElRobot parallel gripper in `follower.launch.py`, `teleop.launch.py` and `viz.launch.py`. It can be used with mock, MuJoCo and real hardware; calibrate and verify the servo centre and limits for each real gripper before driving it. With a leader arm, the leader's gripper range (from its URDF) is rescaled onto the pinion range. The gripper holds until both ranges are available. If there is no prior output for the gripper, it waits for its measured position and ramps from there. In teleop the gripper input is mapped across the pinion range, and `gripper_open_fraction` (`teleop.launch.py` sets 0.0 for the pinion gripper) sets where the gripper rests open. See [`so_arm_description`](../so_arm_description/README.md#optional-so101-parallel-gripper).
 
 Standalone `record_replay.launch.py` also accepts `model` and `6dof`; use values that
 match the arm. Replay requires the complete configured joint set, so a five-DOF

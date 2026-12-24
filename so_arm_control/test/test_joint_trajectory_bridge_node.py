@@ -52,6 +52,7 @@ class _FakeCollisionChecker:
     def __init__(self, collide_when, joints_between_cache=None):
         self.collide_when = collide_when
         self.joints_between_cache = joints_between_cache or {}
+        self.mimic_joints = frozenset()
         self.calls = []
 
     def check(self, joint_values, pairs=None):
@@ -154,6 +155,7 @@ class TestOnJointState:
             collide_when=lambda values: values['j1'] > 0.5,
             joints_between_cache={('linkA', 'linkB'): {'j1'}},
         )
+        bridge._collision_checker = checker
         bridge._collision_resolver = CollisionResolver(checker, ['j1'], bridge.get_logger())
         bridge._current_position = {'j1': 0.0}
         self._publish(bridge, ['j1'], [0.8])
@@ -186,6 +188,7 @@ class TestOnJointState:
             collide_when=lambda v: True,
             joints_between_cache={('linkA', 'linkB'): {'j2'}},  # j2 isn't commandable
         )
+        bridge._collision_checker = checker
         bridge._collision_resolver = CollisionResolver(checker, ['j1'], bridge.get_logger())
         self._publish(bridge, ['j1'], [1.0])
         assert bridge._published == []

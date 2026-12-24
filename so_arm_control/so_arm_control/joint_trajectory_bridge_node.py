@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bridge JointState to JointTrajectory with joint limits and collision resolution."""
 
+import hashlib
 import time
 import xml.etree.ElementTree as ElementTree
 
@@ -127,6 +128,13 @@ class JointTrajectoryBridge(Node):
             return
 
         self._max_velocity, self._limits = max_velocity, limits
+        # Fingerprint of the model in use, so a stale or foreign description (wrong gripper,
+        # wrong limits) is visible in the log.
+        description_id = hashlib.sha1(msg.data.encode()).hexdigest()[:8]
+        n_links = msg.data.count('<link ')
+        self.get_logger().info(
+            f'robot_description {description_id}: {n_links} links, limits {limits}'
+        )
         missing_limits = [name for name in self._joint_names if name not in limits]
         if missing_limits:
             self.get_logger().warning(
@@ -160,6 +168,12 @@ class JointTrajectoryBridge(Node):
                     self._joint_names,
                     self.get_logger(),
                 )
+                unsupported = self._collision_checker.unsupported_collision_links
+                if unsupported:
+                    self.get_logger().warning(
+                        'Primitive collision geometry is not self-collision checked for links: '
+                        f'{sorted(set(unsupported))}'
+                    )
                 n_pairs = len(self._collision_checker.checked_pairs)
                 self.get_logger().info(
                     f'Self-collision checker ready, checking {n_pairs} link pairs.'
@@ -229,6 +243,9 @@ class JointTrajectoryBridge(Node):
             # Starts from `current` so collision FK sees uncommanded joints' real position, not
             # a phantom 0, then overrides with the actual commanded values.
             joint_values = {**current, **dict(zip(self._joint_names, positions))}
+            # A mimic joint (a parallel gripper's jaw) follows its source: drop any value for it.
+            for mimic in self._collision_checker.mimic_joints:
+                joint_values.pop(mimic, None)
             if not self._collision_resolver.resolve(joint_values, current):
                 self._publish_adjustments(clamped, False, True)
                 return
