@@ -67,6 +67,64 @@ source install/setup.bash
 
 `sts_hardware_interface` is a plain package dependency, not a submodule — if you already have it built elsewhere in this workspace's `src/`, colcon will find that copy instead.
 
+### Pixi (RoboStack)
+
+Instead of `apt`, you can get ROS 2 from [RoboStack](https://robostack.github.io/) with [Pixi](https://pixi.sh). This was tried on an Apple Silicon Mac: build and `use_mock:=true` launch, without MoveIt. Make a workspace folder with this `pixi.toml`:
+
+```toml
+[workspace]
+name = "so_arm"
+channels = ["robostack-lyrical", "conda-forge"]
+platforms = ["osx-arm64"]  # add "linux-64" for Linux (not tried)
+
+[system-requirements]
+macos = "14.0"
+
+[dependencies]
+cmake = "*"
+compilers = "*"
+ninja = "*"
+pkg-config = "*"
+colcon-common-extensions = "*"
+numpy = "*"
+pyyaml = "*"
+scipy = "*"
+py-opencv = "*"
+ros-lyrical-ros-base = "*"
+ros-lyrical-rmw-zenoh-cpp = "*"
+ros-lyrical-ros2-control = "*"
+ros-lyrical-ros2-controllers = "*"
+ros-lyrical-pinocchio = "*"
+ros-lyrical-xacro = "*"
+ros-lyrical-joy = "*"
+ros-lyrical-joy-teleop = "*"
+ros-lyrical-cv-bridge = "*"
+ros-lyrical-diagnostic-aggregator = "*"
+ros-lyrical-rosbag2-py = "*"
+ros-lyrical-rosbag2-storage-mcap = "*"
+
+[pypi-dependencies]
+python-fcl = "*"
+numpy-stl = "*"
+```
+
+Clone `so_arm_ros2` and `sts_hardware_interface` into `src/` as above, then:
+
+```bash
+pixi run colcon build --packages-up-to so_arm_bringup --cmake-args -DBUILD_TESTING=OFF
+pixi shell
+source install/setup.bash
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+ros2 run rmw_zenoh_cpp rmw_zenohd &   # the Zenoh router
+ros2 launch so_arm_control control.launch.py use_mock:=true
+```
+
+The bootstrap script above uses `apt`; with Pixi, `[pypi-dependencies]` replaces it.
+
+The MuJoCo simulation needs more on macOS: RoboStack has no `mujoco_ros2_control` for Lyrical there, and its source does not build on macOS without changes. These steps do not cover it.
+
+Windows is not supported yet.
+
 ### Simulation (optional)
 
 `ros2_control_hardware_type:=mujoco` needs the MuJoCo packages, plus [`mujoco_ros2_plugins`](https://github.com/adityakamath/mujoco_ros2_plugins) for the simulated `/emergency_stop` (not vendored here — same "build alongside" pattern as `sts_hardware_interface` above):
