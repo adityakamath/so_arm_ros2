@@ -171,11 +171,15 @@ def launch_setup(context):
             plugin_params.append(
                 f'{pkg_mujoco}/config/mujoco_ros2_control_plugins_so101_camera.yaml'
             )
+            # The plugin resolves relative topics under its own sub-namespace, so give
+            # it full names to match the real driver's topics.
+            camera = 'mujoco_plugins.mujoco_camera_plugin.wrist_cam.'
+            topic_prefix = ros_namespace.rstrip('/')
             plugin_params.append(
                 {
-                    'mujoco_plugins.mujoco_camera_plugin.wrist_cam.frame_name': (
-                        f'{frame_prefix}wrist_camera_' 'optical_frame'
-                    ),
+                    f'{camera}frame_name': f'{frame_prefix}wrist_camera_optical_frame',
+                    f'{camera}image_topic': f'{topic_prefix}/image_raw',
+                    f'{camera}info_topic': f'{topic_prefix}/camera_info',
                 }
             )
 

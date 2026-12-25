@@ -202,10 +202,12 @@ def test_mujoco_launch_matches_urdf_joints_limits_and_camera(enabled, parent, na
     assert (urdf.find("link[@name='wrist_camera_mount_link']") is not None) == camera
     if camera:
         frame_prefix = f'{namespace}/' if namespace else ''
+        camera = 'mujoco_plugins.mujoco_camera_plugin.wrist_cam.'
+        topic_prefix = f'/{full_namespace}' if full_namespace else ''
         assert {
-            'mujoco_plugins.mujoco_camera_plugin.wrist_cam.frame_name': (
-                f'{frame_prefix}wrist_camera_' 'optical_frame'
-            ),
+            f'{camera}frame_name': f'{frame_prefix}wrist_camera_optical_frame',
+            f'{camera}image_topic': f'{topic_prefix}/image_raw',
+            f'{camera}info_topic': f'{topic_prefix}/camera_info',
         } in simulator['parameters']
         plugin_file = next(
             path
