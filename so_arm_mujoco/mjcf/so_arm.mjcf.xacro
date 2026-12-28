@@ -8,8 +8,11 @@
        number below). It replaces the stock claw and its camera mount. The jaws are slide joints tied to the pinion
        (gripper_joint) by an equality constraint, like the URDF's mimic joints. -->
   <xacro:arg name="pgripper" default="false"/>
+  <xacro:arg name="pgripper_lower" default="0"/>
+  <xacro:arg name="pgripper_upper" default="2.15"/>
   <xacro:property name="pg" value="${'$(arg pgripper)' == 'true'}"/>
-  <xacro:property name="pgripper_pinion_upper" value="2.15"/>
+  <xacro:property name="pgripper_pinion_lower" value="${float('$(arg pgripper_lower)')}"/>
+  <xacro:property name="pgripper_pinion_upper" value="${float('$(arg pgripper_upper)')}"/>
   <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
   <xacro:property name="pg_mount_pos" value="${'0 0 0' if pg else '-0.0150 0.0240 -0.0315'}"/>
   <xacro:property name="pg_mount_quat" value="${'1 0 0 0' if pg else '0.499798 -0.5002 0.499802 -0.5002'}"/>
@@ -344,7 +347,7 @@
         </xacro:unless>
         <xacro:if value="$(arg pgripper)">
           <body name="gripper_pinion_link" pos="0 0 -0.04845">
-            <joint axis="0 0 -1" name="gripper_joint" range="0 ${pgripper_pinion_upper}" class="sts3215"/>
+            <joint axis="0 0 -1" name="gripper_joint" range="${pgripper_pinion_lower} ${pgripper_pinion_upper}" class="sts3215"/>
             <inertial pos="0 0 -2.62439e-05" mass="0.00247908"
                       fullinertia="1.1667e-07 1.1667e-07 2.2034e-07 0 0 0"/>
             <geom class="visual" mesh="pgripper_gear" material="light_grey"/>
@@ -352,7 +355,7 @@
           </body>
           <!-- Each child body sits at its URDF joint origin, and its mesh is in that body's own frame. -->
           <body name="left_jaw_link" pos="-0.014 0 -0.04845">
-            <joint name="left_jaw_joint" type="slide" axis="1 0 0" range="0 ${pgripper_pinion_upper * pgripper_jaw_per_rad}"
+            <joint name="left_jaw_joint" type="slide" axis="1 0 0" range="${pgripper_pinion_lower * pgripper_jaw_per_rad} ${pgripper_pinion_upper * pgripper_jaw_per_rad}"
                    damping="0.5" armature="0.001"/>
             <inertial pos="-0.0134687 0.0022281 -0.0141989" mass="0.0124922"
                       fullinertia="5.5834e-06 3.1999e-06 4.1425e-06 -3.4705e-07 -1.1496e-07 -3.3986e-07"/>
@@ -360,7 +363,7 @@
             <geom class="collision" mesh="pgripper_jaw_a" material="light_grey"/>
           </body>
           <body name="right_jaw_link" pos="0.014 0 -0.04845">
-            <joint name="right_jaw_joint" type="slide" axis="-1 0 0" range="0 ${pgripper_pinion_upper * pgripper_jaw_per_rad}"
+            <joint name="right_jaw_joint" type="slide" axis="-1 0 0" range="${pgripper_pinion_lower * pgripper_jaw_per_rad} ${pgripper_pinion_upper * pgripper_jaw_per_rad}"
                    damping="0.5" armature="0.001"/>
             <inertial pos="0.0134687 -0.0022281 -0.0141989" mass="0.0124922"
                       fullinertia="5.5834e-06 3.1999e-06 4.1425e-06 -3.4705e-07 1.1496e-07 3.3986e-07"/>

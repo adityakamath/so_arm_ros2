@@ -39,7 +39,8 @@
   <xacro:property name="pgripper_pinion_lower" value="0"/>
   <xacro:property name="pgripper_pinion_upper" value="2.15"/>
   <xacro:property name="pgripper_jaw_per_rad" value="0.0115"/>
-  <xacro:property name="pgripper_jaw_travel" value="${pgripper_pinion_upper * pgripper_jaw_per_rad}"/>
+  <xacro:property name="pgripper_jaw_lower" value="${float('$(arg pgripper_lower)') * pgripper_jaw_per_rad}"/>
+  <xacro:property name="pgripper_jaw_upper" value="${float('$(arg pgripper_upper)') * pgripper_jaw_per_rad}"/>
 
   <!-- Joint origins in the gripper_link frame, from the STEP assembly: the pinion axis is the roll axis,
        the jaws slide along X, one at x = -14 mm and one at x = +14 mm. -->
@@ -147,7 +148,7 @@
       <child link="left_jaw_link"/>
       <origin xyz="${pgripper_left_jaw_xyz}" rpy="0 0 0"/>
       <axis xyz="1 0 0"/>
-      <limit lower="0" upper="${pgripper_jaw_travel}" effort="10" velocity="1e6"/>
+      <limit lower="${pgripper_jaw_lower}" upper="${pgripper_jaw_upper}" effort="10" velocity="1e6"/>
       <mimic joint="gripper_joint" multiplier="${pgripper_jaw_per_rad}" offset="0"/>
     </joint>
     <joint name="right_jaw_joint" type="prismatic">
@@ -155,7 +156,7 @@
       <child link="right_jaw_link"/>
       <origin xyz="${pgripper_right_jaw_xyz}" rpy="0 0 0"/>
       <axis xyz="-1 0 0"/>
-      <limit lower="0" upper="${pgripper_jaw_travel}" effort="10" velocity="1e6"/>
+      <limit lower="${pgripper_jaw_lower}" upper="${pgripper_jaw_upper}" effort="10" velocity="1e6"/>
       <mimic joint="gripper_joint" multiplier="${pgripper_jaw_per_rad}" offset="0"/>
     </joint>
     <joint name="end_effector_joint" type="fixed">

@@ -119,6 +119,10 @@ def launch_setup(context):
             'pgripper': str(pgripper).lower(),
             'wrist_camera_mjcf': wrist_camera,
         }
+        if pgripper:
+            for name in ('pgripper_lower', 'pgripper_upper'):
+                if name in urdf_args:
+                    mujoco_args[name] = urdf_args[name]
         if model == 'so101':
             mujoco_args.update(
                 {

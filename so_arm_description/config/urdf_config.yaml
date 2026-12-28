@@ -82,6 +82,9 @@ so101:
   wrist_roll_upper: 2.85
   gripper_lower: -1.95
   gripper_upper: 0.225
+  # Parallel gripper pinion limits, used instead of the stock gripper limits when pgripper is on.
+  pgripper_lower: 0.0
+  pgripper_upper: 2.15
 
   # Start pose (rad): sts_hardware_interface sends each joint here when the control stack starts
   # instead of to zero (Mode 0 only; mock mode also starts the simulated arm here), so every launch
