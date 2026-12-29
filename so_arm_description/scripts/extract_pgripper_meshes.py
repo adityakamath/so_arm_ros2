@@ -1,8 +1,8 @@
 """
 Extract the ElRobot parallel gripper from its STEP assembly into gripper_link STL files.
 
-`python3 extract_pgripper_meshes.py Gripper.stp OUTPUT_DIR` (needs cascadio, trimesh, numpy, scipy);
-also writes pgripper_params.json. See ../meshes/so101/pgripper/README.md.
+`python3 extract_pgripper_meshes.py Gripper.stp OUTPUT_DIR` (needs cascadio, trimesh, numpy, scipy)
+and also writes pgripper_params.json. See ../meshes/so101/pgripper/README.md.
 """
 
 import json

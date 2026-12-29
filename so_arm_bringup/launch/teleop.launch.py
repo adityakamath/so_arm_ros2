@@ -3,7 +3,7 @@
 Joystick IK and gripper for a follower that is already running.
 
 Starts only teleop_ik_node: it integrates the twist from joy_teleop and publishes joint positions
-on `joint_commands_ext`. Use `moveit:=false use_leader:=false` on the follower so this is the source.
+on `joint_commands_ext`. Use `moveit:=false use_leader:=false` on the follower to use this source.
 """
 
 from launch import LaunchDescription

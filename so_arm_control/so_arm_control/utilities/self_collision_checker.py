@@ -263,7 +263,7 @@ class SelfCollisionChecker:
                 frontier.append(child)
 
     def _driver_joint(self, jname: str) -> str:
-        """The joint that really moves `jname`: itself, or the source of its (chain of) mimic."""
+        """Return the joint that really moves `jname`: itself, or its (chain of) mimic source."""
         seen = set()
         while self._joints[jname]['mimic'] is not None and jname not in seen:
             seen.add(jname)

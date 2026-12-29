@@ -3,7 +3,8 @@
 The numeric half of the droop calibration (droop_calibration_node), without ROS.
 
 Sweep schedule, per-joint least-squares fit and sanity checks, the on/off comparison, and the
-YAML editor. Model: `error = -tau * a - dir * w + b` (a = 1 / k_eff, w = friction_offset, b = bias).
+YAML editor. Model: `error = -tau * a - dir * w + b`
+(a = 1 / k_eff, w = friction_offset, b = bias).
 """
 
 from dataclasses import dataclass
