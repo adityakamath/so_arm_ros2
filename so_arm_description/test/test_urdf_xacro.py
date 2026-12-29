@@ -272,10 +272,13 @@ def _check_the_6dof_wrist_yaw_keys_apply_with_6dof():
 
 
 def _check_the_6dof_and_pinion_defaults_come_from_the_modules():
-    # urdf_config.yaml has no 6-DoF or pinion keys yet: the modules' own defaults apply.
+    # urdf_config.yaml has no 6-DoF keys yet (the module's own defaults apply); its pinion range
+    # must match the module's.
     keys, sections = _urdf_config()
     names = set(keys) | set(sections['so101'])
-    assert not {n for n in names if 'wrist_yaw' in n or '6dof' in n or 'pgripper' in n}, names
+    assert not {n for n in names if 'wrist_yaw' in n or '6dof' in n}, names
+    so101 = sections['so101']
+    assert (so101['pgripper_lower'], so101['pgripper_upper']) == (0.0, 2.15)
     yaw = _limit(_process_urdf('so101', **{'6dof': 'true'}), 'wrist_yaw_joint')
     assert yaw == pytest.approx((-math.radians(70), math.radians(70)))
     flex = _limit(_process_urdf('so101', **{'6dof': 'true'}), 'wrist_flex_joint')

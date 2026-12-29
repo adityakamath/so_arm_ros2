@@ -476,7 +476,7 @@
     <child link="left_jaw_link"/>
     <origin rpy="0 0 0" xyz="-0.01400 0 -0.04845"/>
     <axis xyz="1 0 0"/>
-    <limit effort="10" lower="0" upper="0.024724999999999997" velocity="1e6"/>
+    <limit effort="10" lower="0.0" upper="0.024724999999999997" velocity="1e6"/>
     <mimic joint="gripper_joint" multiplier="0.0115" offset="0"/>
   </joint>
   <joint name="right_jaw_joint" type="prismatic">
@@ -484,7 +484,7 @@
     <child link="right_jaw_link"/>
     <origin rpy="0 0 0" xyz="0.01400 0 -0.04845"/>
     <axis xyz="-1 0 0"/>
-    <limit effort="10" lower="0" upper="0.024724999999999997" velocity="1e6"/>
+    <limit effort="10" lower="0.0" upper="0.024724999999999997" velocity="1e6"/>
     <mimic joint="gripper_joint" multiplier="0.0115" offset="0"/>
   </joint>
   <joint name="end_effector_joint" type="fixed">
